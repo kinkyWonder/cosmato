@@ -76,6 +76,9 @@ func send_roster(peer_id: int) -> void:
 
 func remove_player(peer_id: int, player: Player) -> void:
 	var slots: PackedInt32Array = inventories.get(peer_id, PackedInt32Array())
+	var state: Dictionary = equipment.get(peer_id, {})
+	if state.get("phase") == Catalog.Phase.THROW_LIT:
+		_release_lit_charge(peer_id, state, false)
 	inventories.erase(peer_id)
 	equipment.erase(peer_id)
 	departure.append({"slots": slots, "position": player.arena_position()})
@@ -85,6 +88,8 @@ func respawn(peer_id: int) -> void:
 	if not multiplayer.is_server() or not equipment.has(peer_id):
 		return
 	var state := equipment[peer_id]
+	if state.phase == Catalog.Phase.THROW_LIT:
+		_release_lit_charge(peer_id, state, false)
 	_begin(peer_id, state, Catalog.Phase.EMPTY, 0, 0.0)
 
 
@@ -258,7 +263,7 @@ func _apply_action(peer_id: int, life: int, action: int, slot: int, item_id: int
 		return
 	var kind := int(items[item_id].kind)
 	if kind == Catalog.Kind.DYNAMITE and action == Action.USE:
-		arena.try_throw(peer_id)
+		_start_throw(peer_id, pilot, state)
 	elif kind == Catalog.Kind.PISTOL:
 		if action == Action.USE:
 			_fire(peer_id, pilot, state, look)
@@ -329,6 +334,8 @@ func _advance(peer_id: int, delta: float) -> void:
 	var state := equipment[peer_id]
 	state.cooldown = maxf(0.0, float(state.cooldown) - delta)
 	if not pilot.can_use_items():
+		if state.phase == Catalog.Phase.THROW_LIT:
+			_release_lit_charge(peer_id, state, false)
 		if state.phase != Catalog.Phase.EMPTY:
 			_begin(peer_id, state, Catalog.Phase.EMPTY, 0, 0.0)
 		return
@@ -346,6 +353,8 @@ func _advance(peer_id: int, delta: float) -> void:
 				_set_aim(peer_id, pilot, state, false)
 		Catalog.Phase.RELOAD:
 			_advance_reload(peer_id, pilot, state, desired, delta)
+		Catalog.Phase.THROW_WINDUP, Catalog.Phase.THROW_LIT, Catalog.Phase.THROW_RECOVER:
+			_advance_throw(peer_id, pilot, state, delta)
 		_:
 			state.left = maxf(0.0, float(state.left) - delta)
 			if state.left > 0.0:
@@ -357,6 +366,39 @@ func _advance(peer_id: int, delta: float) -> void:
 					_begin(peer_id, state, Catalog.Phase.EMPTY, 0, 0.0)
 				Catalog.Phase.DROP:
 					_release_item(peer_id, pilot, state, slots)
+
+
+func _start_throw(peer_id: int, pilot: Player, state: Dictionary) -> void:
+	if arena.active_charges.has(peer_id):
+		return
+	var release: Dictionary = arena.charge_release_pose(pilot)
+	if release.is_empty():
+		return
+	state.charge_release = release
+	_begin(peer_id, state, Catalog.Phase.THROW_WINDUP, state.id, Catalog.THROW_WINDUP_TIME)
+
+
+func _advance_throw(peer_id: int, pilot: Player, state: Dictionary, delta: float) -> void:
+	if state.phase != Catalog.Phase.THROW_RECOVER:
+		var release: Dictionary = arena.charge_release_pose(pilot)
+		if not release.is_empty():
+			state.charge_release = release
+	state.left = maxf(0.0, float(state.left) - delta)
+	if state.left > 0.0001:
+		return
+	match int(state.phase):
+		Catalog.Phase.THROW_WINDUP:
+			_begin(peer_id, state, Catalog.Phase.THROW_LIT, state.id, Catalog.THROW_LIT_TIME)
+		Catalog.Phase.THROW_LIT:
+			_release_lit_charge(peer_id, state, true)
+			_begin(peer_id, state, Catalog.Phase.THROW_RECOVER, state.id, Catalog.THROW_RECOVER_TIME)
+		Catalog.Phase.THROW_RECOVER:
+			_begin(peer_id, state, Catalog.Phase.EMPTY, 0, 0.0)
+
+
+func _release_lit_charge(peer_id: int, state: Dictionary, thrown: bool) -> void:
+	var lit_for := Catalog.THROW_LIT_TIME - float(state.left)
+	arena.release_charge(peer_id, state.charge_release, lit_for, thrown)
 
 
 func _advance_reload(peer_id: int, pilot: Player, state: Dictionary, desired: int, delta: float) -> void:
@@ -414,6 +456,12 @@ func _duration(phase: int) -> float:
 			return Catalog.DROP_TIME
 		Catalog.Phase.RELOAD:
 			return Catalog.RELOAD_TIME
+		Catalog.Phase.THROW_WINDUP:
+			return Catalog.THROW_WINDUP_TIME
+		Catalog.Phase.THROW_LIT:
+			return Catalog.THROW_LIT_TIME
+		Catalog.Phase.THROW_RECOVER:
+			return Catalog.THROW_RECOVER_TIME
 	return 0.0
 
 

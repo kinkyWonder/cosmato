@@ -87,7 +87,10 @@ func present_item(kind: int, view: Transform3D, hand: int, visible_item: bool, w
 	var reach_at := primary - shoulder_at
 	world.origin += reach_at.limit_length(0.391) - reach_at
 	held_visual.global_transform = world
-	ItemMotion.move_pistol_parts(held_visual, phase, age, hand, kick)
+	if kind == Catalog.Kind.DYNAMITE:
+		ItemMotion.show_held_charge(held_visual, phase, age)
+	elif kind == Catalog.Kind.PISTOL:
+		ItemMotion.move_pistol_parts(held_visual, phase, age, hand, kick)
 	var targets := ItemMotion.arm_targets(world, kind, hand, phase, age)
 	for side in range(2):
 		if side != hand and (kind != Catalog.Kind.PISTOL or Limbs.loss(limb_mask, side) != Limbs.Loss.INTACT):

@@ -1,11 +1,17 @@
 extends RefCounted
 
 const Catalog := preload("res://item_catalog.gd")
+const Charge := preload("res://arena_charge.gd")
 
 const MAIN_GRIP := Vector3(0, -0.051, -0.021)
 const SUPPORT_GRIP := Vector3(-0.031, -0.035, -0.066)
 const MAG_SEAT := Vector3(0, -0.108, -0.022)
 const SIGHT := Vector3(0.0, -Catalog.REAR.y, -Catalog.SIGHT_DEPTH)
+const CHARGE_READY := Vector3(0.22, -0.24, -0.48)
+const CHARGE_IGNITION := Vector3(0.19, -0.36, -0.56)
+const CHARGE_RELEASE := Vector3(0.16, -0.18, -0.45)
+const CHARGE_READY_YAW := -0.40
+const CHARGE_IGNITION_PITCH := 0.36
 
 
 static func carry(kind: int, phase: int, age: float, hand: int, stride: float,
@@ -14,7 +20,9 @@ static func carry(kind: int, phase: int, age: float, hand: int, stride: float,
 	var weight := Catalog.carry_weight(phase, age)
 	var up := Vector3(Catalog.HIP.x * side, Catalog.HIP.y, Catalog.HIP.z)
 	if kind == Catalog.Kind.DYNAMITE:
-		up = Vector3(0.23 * side, -0.22, -0.35)
+		if phase >= Catalog.Phase.THROW_WINDUP:
+			return _charge_throw(phase, age, side)
+		up = CHARGE_READY * Vector3(side, 1, 1)
 	var rest := Vector3(0.27 * side, -0.58, -0.25)
 	var advance := Catalog.eased(age / Catalog.DROP_TIME) if phase == Catalog.Phase.DROP else 0.0
 	var base := rest.lerp(up, weight).lerp(SIGHT, aim * weight)
@@ -22,6 +30,8 @@ static func carry(kind: int, phase: int, age: float, hand: int, stride: float,
 	base += Vector3(0.047 * side, -0.16, 0.04) * lowered
 	var angle := Vector3(-0.44 * (1.0 - weight) - advance * 0.34 - 0.51 * lowered,
 		0.16 * side * (1.0 - weight), 0.19 * side * (1.0 - weight) + lowered * 0.19 * side)
+	if kind == Catalog.Kind.DYNAMITE:
+		angle += Vector3(0.0, CHARGE_READY_YAW * side, -0.18 * side)
 	if phase == Catalog.Phase.RELOAD:
 		var dip := Catalog.eased(age / 0.28) * (1.0 - Catalog.eased((age - 1.10) / 0.43))
 		base += Vector3(-0.109 * side, 0.089, -0.106) * dip
@@ -29,6 +39,38 @@ static func carry(kind: int, phase: int, age: float, hand: int, stride: float,
 	base += Vector3(twist * 0.009, 0.016, 0.053) * kick
 	angle += Vector3(0.28, 0.035 * twist, 0.060 * twist) * kick
 	return Transform3D(Basis.from_euler(angle), base)
+
+
+static func _charge_throw(phase: int, age: float, side: float) -> Transform3D:
+	var position: Vector3
+	var angle: float
+	var yaw := -0.04
+	match phase:
+		Catalog.Phase.THROW_WINDUP:
+			var progress := Catalog.eased(age / Catalog.THROW_WINDUP_TIME)
+			position = CHARGE_READY.lerp(CHARGE_IGNITION, progress)
+			angle = CHARGE_IGNITION_PITCH * progress
+			yaw = lerpf(CHARGE_READY_YAW, -0.25, progress)
+		Catalog.Phase.THROW_LIT:
+			var progress := Catalog.eased(age / Catalog.THROW_LIT_TIME)
+			position = CHARGE_IGNITION.lerp(CHARGE_RELEASE, progress)
+			position.y += sin(progress * PI) * 0.13
+			angle = lerpf(CHARGE_IGNITION_PITCH, 0.05, progress)
+			yaw = lerpf(-0.25, -0.04, progress)
+		_:
+			var progress := Catalog.eased(age / Catalog.THROW_RECOVER_TIME)
+			position = CHARGE_RELEASE.lerp(Vector3(0.27, -0.56, -0.32), progress)
+			position.z -= sin(progress * PI) * 0.10
+			angle = lerpf(0.05, -0.32, progress)
+	position.x *= side
+	return Transform3D(Basis.from_euler(Vector3(angle, yaw * side, -0.18 * side)), position)
+
+
+static func show_held_charge(item: Node3D, phase: int, age: float) -> void:
+	item.visible = phase != Catalog.Phase.THROW_RECOVER
+	var bundle := item.get_node("Bundle") as Node3D
+	var remaining := Charge.FUSE_SECONDS - age if phase == Catalog.Phase.THROW_LIT else -1.0
+	Charge.update_fuse(bundle, remaining)
 
 
 static func kick_at(age: float) -> float:
@@ -44,7 +86,7 @@ static func arm_targets(pose: Transform3D, kind: int, hand: int,
 		phase := Catalog.Phase.READY, age := 0.0) -> Array[Vector3]:
 	var spread := 1.0 if hand == 1 else -1.0
 	if kind == Catalog.Kind.DYNAMITE:
-		return [pose * Vector3(0, -0.041, 0.021), pose * Vector3(-0.11 * spread, -0.07, 0.019)]
+		return [pose * Vector3(0.102 * spread, -0.057, 0.086), pose.origin]
 	var support := Vector3(SUPPORT_GRIP.x * spread, SUPPORT_GRIP.y, SUPPORT_GRIP.z)
 	if phase == Catalog.Phase.RELOAD:
 		if age < 0.31:

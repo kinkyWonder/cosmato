@@ -6,6 +6,8 @@ const Player := preload("res://player.gd")
 const Limbs := preload("res://pilot_limbs.gd")
 const Charge := preload("res://arena_charge.gd")
 const ChargeScene := preload("res://arena_charge.tscn")
+const Catalog := preload("res://item_catalog.gd")
+const ItemMotion := preload("res://item_motion.gd")
 const Effects := preload("res://arena_fx.gd")
 const Wave := preload("res://blast_wave.gd")
 const WAVE_RADIUS := Wave.RADIUS
@@ -36,7 +38,7 @@ var blood_time := 0.0
 
 func _ready() -> void:
 	charge_spawner.spawn_function = _make_charge
-	clearance.radius = 0.12
+	clearance.radius = 0.17
 	add_child(ragdolls)
 	add_child(blood)
 
@@ -238,47 +240,53 @@ func _change_held(peer_id: int, held: bool) -> void:
 		sync_state.rpc(peer_id, current.mask, current.life, held)
 
 
-func try_throw(peer_id: int) -> void:
-	var pilot := _pilot(peer_id)
-	if not pilot or not pilot.can_use_items() or active_charges.has(peer_id):
-		return
-	var yaw := pilot.look_yaw if peer_id == 1 else pilot.net_yaw
-	var pitch := pilot.look_pitch if peer_id == 1 else pilot.net_pitch
-	var origin := pilot.arena_position()
-	var launch := Basis.from_euler(Vector3(pitch, yaw, 0.0)) * Vector3.FORWARD
-	var right := Basis(Vector3.UP, yaw) * Vector3.RIGHT
-	var side := 1.0 if Limbs.throwing_hand(pilot.limb_mask) == Limbs.Limb.RIGHT_ARM else -1.0
-	var chest := origin + Vector3.UP * (1.34 - Limbs.height_drop(pilot.limb_mask))
+func charge_release_pose(pilot: Player) -> Dictionary:
+	var yaw := pilot.look_yaw if pilot.is_multiplayer_authority() else pilot.net_yaw
+	var pitch := pilot.look_pitch if pilot.is_multiplayer_authority() else pilot.net_pitch
+	var eye := pilot.arena_position() + Vector3.UP * pilot.inventory_eye_height()
+	var view := Transform3D(Basis.from_euler(Vector3(clampf(pitch, -Player.MAX_PITCH, Player.MAX_PITCH), yaw, 0.0)), eye)
+	var hand_pose := ItemMotion.carry(Catalog.Kind.DYNAMITE, Catalog.Phase.THROW_LIT,
+		Catalog.THROW_LIT_TIME, pilot.firing_hand(), 0.0)
+	var release := view * hand_pose
+	var chest := eye - Vector3.UP * 0.20
 	var space := get_world_3d().direct_space_state
 	var query := PhysicsShapeQueryParameters3D.new()
 	query.shape = clearance
 	query.collision_mask = 1
 	query.transform.origin = chest
 	if not space.intersect_shape(query, 1).is_empty():
-		return
-	query.motion = launch * 0.66 + right * 0.23 * side
+		return {}
+	query.motion = release.origin - chest
 	var travel := space.cast_motion(query)[0]
-	if travel < 0.25:
+	if travel < 1.0:
+		release.origin = chest + query.motion * maxf(0.0, travel - 0.05)
+	return {"pose": release, "motion": -view.basis.z * 9.2 + Vector3.UP * 1.55, "clear": travel >= 0.25}
+
+
+func release_charge(peer_id: int, release: Dictionary, lit_for: float, thrown: bool) -> void:
+	if release.is_empty() or active_charges.has(peer_id):
 		return
-	var spawn_at := chest + query.motion * minf(travel * 0.96, 1.0)
-	var charge := charge_spawner.spawn({"id": next_charge, "owner": peer_id, "position": spawn_at,
-		"motion": launch * 10.0 + Vector3.UP * 1.55, "yaw": yaw}) as Charge
+	var launched: bool = thrown and release.clear
+	var charge := charge_spawner.spawn({"id": next_charge, "owner": peer_id, "pose": release.pose,
+		"motion": release.motion if launched else Vector3.ZERO,
+		"remaining": maxf(0.01, Charge.FUSE_SECONDS - lit_for)}) as Charge
 	if charge:
 		next_charge += 1
-		throw_feedback.rpc(peer_id)
+		if launched:
+			throw_feedback.rpc(peer_id)
 
 
 func _make_charge(data: Dictionary) -> Node:
 	var charge := ChargeScene.instantiate() as Charge
 	charge.name = "Charge%d" % data.id
 	charge.owner_id = data.owner
-	charge.position = data.position
-	charge.rotation.y = data.yaw
+	charge.transform = data.pose
+	charge.remaining = data.remaining
 	charge.net_transform = charge.transform
 	if multiplayer.is_server():
 		active_charges[charge.owner_id] = charge
 		charge.linear_velocity = data.motion
-		charge.angular_velocity = Vector3(3.2, 1.0, 2.3)
+		charge.angular_velocity = charge.basis.x * 0.65
 		charge.burned_out.connect(_detonate)
 	return charge
 

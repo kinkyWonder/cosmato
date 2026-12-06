@@ -3,8 +3,8 @@
 [ext_resource type="Script" path="res://arena_charge.gd" id="1"]
 
 [sub_resource type="PhysicsMaterial" id="Bounce"]
-friction = 0.72
-bounce = 0.36
+friction = 0.90
+bounce = 0.12
 
 [sub_resource type="CapsuleShape3D" id="Collision"]
 radius = 0.102
@@ -17,11 +17,15 @@ properties/0/replication_mode = 1
 properties/1/path = NodePath(".:remaining")
 properties/1/spawn = true
 properties/1/replication_mode = 1
+properties/2/path = NodePath(".:settled_pose")
+properties/2/spawn = true
+properties/2/replication_mode = 2
 
 [node name="Charge" type="RigidBody3D"]
 collision_layer = 0
 collision_mask = 1
 continuous_cd = true
+angular_damp = 3.2
 physics_material_override = SubResource("Bounce")
 script = ExtResource("1")
 

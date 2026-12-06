@@ -1,7 +1,7 @@
 extends RefCounted
 
 enum Kind { NONE, DYNAMITE, PISTOL }
-enum Phase { EMPTY, DRAW, READY, HOLSTER, DROP, RELOAD }
+enum Phase { EMPTY, DRAW, READY, HOLSTER, DROP, RELOAD, THROW_WINDUP, THROW_LIT, THROW_RECOVER }
 
 const Models := preload("res://models.gd")
 const Charge := preload("res://arena_charge.gd")
@@ -12,6 +12,9 @@ const DROP_TIME := 0.23
 const RELOAD_TIME := 1.53
 const RELOAD_INSERT := 0.99
 const FIRE_INTERVAL := 0.23
+const THROW_WINDUP_TIME := 0.20
+const THROW_LIT_TIME := 0.35
+const THROW_RECOVER_TIME := 0.38
 const FRONT := Vector3(0, 0.076, -0.176)
 const REAR := Vector3(0, 0.076, -0.010)
 const MUZZLE := Vector3(0, 0.035, -0.220)
@@ -21,7 +24,12 @@ const SIGHT_DEPTH := 0.37
 
 static func build(kind: int) -> Node3D:
 	if kind == Kind.DYNAMITE:
-		return Charge.build_bundle()
+		var grip := Node3D.new()
+		var bundle := Charge.build_bundle()
+		bundle.name = "Bundle"
+		bundle.scale = Vector3.ONE * 0.82
+		grip.add_child(bundle)
+		return grip
 	var item := Node3D.new()
 	if kind != Kind.PISTOL:
 		return item
@@ -111,4 +119,6 @@ static func carry_weight(phase: int, age: float) -> float:
 			return 1.0 - eased(age / DROP_TIME) * 0.36
 		Phase.EMPTY:
 			return 0.0
+		Phase.THROW_RECOVER:
+			return 1.0 - eased(age / THROW_RECOVER_TIME)
 	return 1.0
