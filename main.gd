@@ -1,6 +1,7 @@
 extends Node
 
 const Models := preload("res://models.gd")
+const LanDiscovery := preload("res://lan_discovery.gd")
 const PlayerScene := preload("res://player.tscn")
 const Room := preload("res://room.gd")
 const PORT := 7000
@@ -18,7 +19,8 @@ var local_player
 var paused := false
 var join_remaining := 0.0
 var guest_color := 0
-var host_address := ""
+var active_room := ""
+var discovery := LanDiscovery.new()
 
 
 func _ready() -> void:
@@ -27,20 +29,25 @@ func _ready() -> void:
 	multiplayer.connected_to_server.connect(_request_spawn)
 	multiplayer.connection_failed.connect(_on_connection_failed)
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
-	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	get_window().focus_exited.connect(_on_focus_exited)
+	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	ui.host_requested.connect(_host_room)
 	ui.join_requested.connect(_join_room)
 	ui.cancel_requested.connect(_leave_room)
 	ui.resume_requested.connect(_set_paused.bind(false))
 	ui.exit_requested.connect(_leave_room)
+	discovery.rooms_changed.connect(ui.set_rooms)
+	add_child(discovery)
+	_browse_rooms()
 
 
 func _process(delta: float) -> void:
-	if session == Session.JOINING:
+	if session == Session.HOST:
+		discovery.occupied = not multiplayer.get_peers().is_empty()
+	elif session == Session.JOINING:
 		join_remaining -= delta
 		if join_remaining <= 0.0:
-			_leave_room("Комната не ответила. Проверь IPv4 хоста и подключение к Wi-Fi.")
+			_leave_room("Комната не ответила. Выбери её снова или проверь подключение к Wi-Fi.")
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -56,29 +63,36 @@ func _host_room(color_id: int) -> void:
 	if peer.create_server(PORT, 1) != OK:
 		ui.show_menu("Не удалось открыть UDP-порт %d. Возможно, комната уже запущена." % PORT)
 		return
+	if discovery.start_host() != OK:
+		peer.close()
+		ui.show_menu("Не удалось запустить поиск комнаты на хосте.")
+		_browse_rooms()
+		return
 	session = Session.HOST
 	multiplayer.multiplayer_peer = peer
-	host_address = _local_ipv4()
+	active_room = discovery.room_name
 	var player := spawner.spawn({"peer_id": 1, "slot": 0, "color_id": color_id})
-	_enter_game(player, "Хост   /   IPv4 %s   /   UDP %d" % [host_address, PORT])
+	_enter_game(player, "Твоя комната · %s" % active_room)
 
 
-func _join_room(address: String, color_id: int) -> void:
+func _join_room(room_id: String, color_id: int) -> void:
 	if session != Session.MENU:
 		return
-	if not address.is_valid_ip_address() or address.contains(":"):
-		ui.show_menu("Введи локальный IPv4 хоста, например 192.168.1.24.")
+	var room: Dictionary = discovery.rooms.get(room_id, {})
+	if room.is_empty() or room.seats >= 2:
+		ui.show_menu("Эта комната больше недоступна.")
 		return
 	var peer := ENetMultiplayerPeer.new()
-	if peer.create_client(address, PORT) != OK:
-		ui.show_menu("Не удалось начать подключение. Проверь адрес и попробуй снова.")
+	if peer.create_client(room.address, PORT) != OK:
+		ui.show_menu("Не удалось начать подключение. Выбери комнату и попробуй снова.")
 		return
 	session = Session.JOINING
 	join_remaining = JOIN_TIMEOUT
 	guest_color = color_id
-	host_address = address
+	active_room = room.name
+	discovery.stop()
 	multiplayer.multiplayer_peer = peer
-	ui.set_linking(true, "Подключение к %s…" % host_address)
+	ui.set_linking(true, "Подключение к %s…" % active_room)
 
 
 func _request_spawn() -> void:
@@ -114,7 +128,7 @@ func _make_player(data: Dictionary) -> Node:
 func _on_player_spawned(player: Node) -> void:
 	if session == Session.JOINING and player.is_multiplayer_authority():
 		session = Session.GUEST
-		_enter_game(player, "Гость   /   Хост %s" % host_address)
+		_enter_game(player, "Комната · %s" % active_room)
 
 
 func _on_peer_disconnected(peer_id: int) -> void:
@@ -126,7 +140,7 @@ func _on_peer_disconnected(peer_id: int) -> void:
 
 func _on_connection_failed() -> void:
 	if session == Session.JOINING:
-		_leave_room("Не удалось подключиться. Проверь, что хост запустил комнату.")
+		_leave_room("Не удалось подключиться. Возможно, комната уже закрыта или занята.")
 
 
 func _on_server_disconnected() -> void:
@@ -158,6 +172,12 @@ func _leave_room(message := "") -> void:
 	menu_camera.make_current()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	ui.show_menu(message)
+	_browse_rooms()
+
+
+func _browse_rooms() -> void:
+	if discovery.start_browser() != OK:
+		ui.show_menu("Не удалось начать поиск локальных комнат.")
 
 
 func _set_paused(value: bool) -> void:
@@ -167,14 +187,3 @@ func _set_paused(value: bool) -> void:
 	local_player.input_enabled = not value
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if value else Input.MOUSE_MODE_CAPTURED
 	ui.show_pause(value)
-
-
-func _local_ipv4() -> String:
-	for address in IP.get_local_addresses():
-		if address.is_valid_ip_address() and not address.contains(":"):
-			var parts := address.split(".")
-			if parts[0] == "192" and parts[1] == "168":
-				return address
-			if parts[0] == "10" or (parts[0] == "172" and int(parts[1]) in range(16, 32)):
-				return address
-	return "см. ipconfig"

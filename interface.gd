@@ -1,18 +1,18 @@
 extends CanvasLayer
 
 signal host_requested(color_id: int)
-signal join_requested(address: String, color_id: int)
+signal join_requested(room_id: String, color_id: int)
 signal cancel_requested
 signal resume_requested
 signal exit_requested
 
 const Models := preload("res://models.gd")
-const TEXT := Color("#edf5f8")
-const MUTED := Color("#a5bac6")
-const ACCENT := Color("#b7c8d6")
-const INK := Color("#101d28")
-const PANEL := Color("#162632")
-const BORDER := Color("#375162")
+const TEXT := Color("#edeff0")
+const MUTED := Color("#aeb5b6")
+const ACCENT := Color("#a7bdb7")
+const INK := Color("#1b1e20")
+const PANEL := Color("#272b2e")
+const BORDER := Color("#41484b")
 
 var selected_color := 0
 var color_buttons: Array[Button] = []
@@ -21,7 +21,9 @@ var preview_model: Node3D
 var main_menu: Control
 var overlay: Control
 var hud: Control
-var address: LineEdit
+var room_list: ItemList
+var aim_dot: Panel
+var linking_room := false
 var status: Label
 var connection_info: Label
 var host_button: Button
@@ -35,6 +37,7 @@ func _ready() -> void:
 	_build_hud()
 	_build_overlay()
 	_choose_color(0)
+	set_rooms([])
 	show_menu()
 
 
@@ -52,12 +55,45 @@ func show_menu(message := "") -> void:
 
 func set_linking(linking: bool, message: String) -> void:
 	status.text = message
+	linking_room = linking
 	host_button.disabled = linking
-	join_button.disabled = linking
-	address.editable = not linking
+	_update_join_button()
 	cancel_button.visible = linking
 	for button in color_buttons:
 		button.disabled = linking
+
+
+func set_rooms(rooms: Array) -> void:
+	var selected := _selected_room()
+	room_list.clear()
+	if rooms.is_empty():
+		room_list.add_item("Пока нет комнат. Поиск идёт автоматически.", null, false)
+		room_list.set_item_custom_fg_color(0, MUTED)
+	else:
+		rooms.sort_custom(func(a: Dictionary, b: Dictionary):
+			if a.seats != b.seats:
+				return a.seats < b.seats
+			if a.name != b.name:
+				return a.name.naturalnocasecmp_to(b.name) < 0
+			return a.id < b.id)
+		for room: Dictionary in rooms:
+			var index := room_list.add_item("%s   ·   %d/2" % [room.name, room.seats])
+			room_list.set_item_metadata(index, room.id)
+			room_list.set_item_disabled(index, room.seats >= 2)
+			if room.id == selected and room.seats < 2:
+				room_list.select(index)
+	_update_join_button()
+
+
+func _selected_room() -> String:
+	var selection := room_list.get_selected_items()
+	if selection.is_empty():
+		return ""
+	return str(room_list.get_item_metadata(selection[0]))
+
+
+func _update_join_button() -> void:
+	join_button.disabled = linking_room or _selected_room().is_empty()
 
 
 func enter_game(info: String) -> void:
@@ -70,6 +106,7 @@ func enter_game(info: String) -> void:
 
 func show_pause(paused: bool) -> void:
 	overlay.visible = paused
+	aim_dot.visible = not paused
 
 
 func _choose_color(index: int) -> void:
@@ -86,7 +123,7 @@ func _choose_color(index: int) -> void:
 
 func _build_menu() -> void:
 	main_menu = _layer()
-	_shade(main_menu, Color("#0a1422c4"))
+	_shade(main_menu, Color("#121314cc"))
 	var center := CenterContainer.new()
 	main_menu.add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -95,9 +132,8 @@ func _build_menu() -> void:
 	columns.add_theme_constant_override("separation", 20)
 	center.add_child(columns)
 	var menu := _card(columns, 390)
-	var title := _label(menu, "Room Link", 50)
-	title.add_theme_color_override("font_color", ACCENT)
-	_label(menu, "Одна комната на двоих по Wi-Fi", 17, MUTED)
+	_label(menu, "Room Link", 44)
+	_label(menu, "Игра вдвоём по локальной сети", 16, MUTED)
 	_gap(menu, 10)
 	_label(menu, "Цвет костюма", 20)
 	var choices := HBoxContainer.new()
@@ -113,27 +149,25 @@ func _build_menu() -> void:
 
 	host_button = _button(menu, "Создать комнату", true)
 	host_button.pressed.connect(func(): host_requested.emit(selected_color))
-	var join_row := HBoxContainer.new()
-	join_row.add_theme_constant_override("separation", 8)
-	menu.add_child(join_row)
-	address = LineEdit.new()
-	address.placeholder_text = "IPv4 хоста"
-	address.max_length = 15
-	address.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	address.add_theme_font_size_override("font_size", 16)
-	address.add_theme_color_override("font_color", TEXT)
-	address.add_theme_color_override("font_placeholder_color", MUTED)
-	address.add_theme_stylebox_override("normal", _style(INK, BORDER))
-	address.add_theme_stylebox_override("read_only", _style(INK, BORDER))
-	address.text_submitted.connect(func(_text: String): _request_join())
-	join_row.add_child(address)
-	join_button = _button(join_row, "Подключиться")
+	_label(menu, "Локальные комнаты", 18)
+	room_list = ItemList.new()
+	room_list.custom_minimum_size = Vector2(0, 105)
+	room_list.add_theme_font_size_override("font_size", 16)
+	room_list.add_theme_color_override("font_color", TEXT)
+	room_list.add_theme_stylebox_override("panel", _style(INK, BORDER))
+	room_list.add_theme_stylebox_override("selected", _style(Color("#364742"), ACCENT))
+	room_list.add_theme_stylebox_override("selected_focus", _style(Color("#364742"), ACCENT))
+	room_list.add_theme_constant_override("v_separation", 9)
+	room_list.item_selected.connect(func(_index: int): _update_join_button())
+	room_list.item_activated.connect(func(_index: int): _request_join())
+	menu.add_child(room_list)
+	join_button = _button(menu, "Подключиться")
 	join_button.pressed.connect(_request_join)
 	cancel_button = _button(menu, "Отмена")
 	cancel_button.pressed.connect(func(): cancel_requested.emit())
 	status = _label(menu, "", 15, ACCENT)
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	status.custom_minimum_size.y = 44
+	status.custom_minimum_size.y = 36
 
 	var gallery := _card(columns, 382)
 	_label(gallery, "Пилот", 20)
@@ -158,9 +192,9 @@ func _build_preview(parent: Container) -> void:
 	var environment := WorldEnvironment.new()
 	var settings := Environment.new()
 	settings.background_mode = Environment.BG_COLOR
-	settings.background_color = Color("#192e3d")
+	settings.background_color = Color("#292e32")
 	settings.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	settings.ambient_light_color = Color("#d0e8ff")
+	settings.ambient_light_color = Color("#eef0f1")
 	settings.ambient_light_energy = 0.75
 	environment.environment = settings
 	preview.add_child(environment)
@@ -188,20 +222,23 @@ func _build_hud() -> void:
 	left.add_theme_stylebox_override("panel", _style(INK, BORDER))
 	hud.add_child(left)
 	connection_info = _label(left, "", 15)
-	var cross := Label.new()
-	cross.text = "+"
-	cross.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	cross.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	cross.add_theme_font_size_override("font_size", 22)
-	cross.add_theme_color_override("font_color", Color("#e0fffce0"))
-	cross.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hud.add_child(cross)
-	cross.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	aim_dot = Panel.new()
+	aim_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var dot_style := StyleBoxFlat.new()
+	dot_style.bg_color = Color.WHITE
+	dot_style.set_corner_radius_all(2)
+	aim_dot.add_theme_stylebox_override("panel", dot_style)
+	hud.add_child(aim_dot)
+	aim_dot.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	aim_dot.offset_left = -2.0
+	aim_dot.offset_right = 2.0
+	aim_dot.offset_top = -2.0
+	aim_dot.offset_bottom = 2.0
 
 
 func _build_overlay() -> void:
 	overlay = _layer()
-	_shade(overlay, Color("#0a1422bf"))
+	_shade(overlay, Color("#121314c9"))
 	var center := CenterContainer.new()
 	overlay.add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -215,7 +252,7 @@ func _build_overlay() -> void:
 
 func _request_join() -> void:
 	if not join_button.disabled:
-		join_requested.emit(address.text.strip_edges(), selected_color)
+		join_requested.emit(_selected_room(), selected_color)
 
 
 func _layer() -> Control:
@@ -271,9 +308,9 @@ func _button(parent: Container, value: String, primary := false) -> Button:
 	button.add_theme_color_override("font_hover_color", INK if primary else TEXT)
 	button.add_theme_color_override("font_pressed_color", INK)
 	button.add_theme_stylebox_override("normal", _style(ACCENT if primary else INK, BORDER))
-	button.add_theme_stylebox_override("hover", _style(Color("#cddce8") if primary else Color("#294355"), ACCENT))
+	button.add_theme_stylebox_override("hover", _style(Color("#bbcec8") if primary else Color("#343d3d"), ACCENT))
 	button.add_theme_stylebox_override("pressed", _style(ACCENT, ACCENT))
-	button.add_theme_stylebox_override("hover_pressed", _style(Color("#cddce8"), ACCENT))
+	button.add_theme_stylebox_override("hover_pressed", _style(Color("#bbcec8"), ACCENT))
 	button.add_theme_stylebox_override("focus", _style(Color.TRANSPARENT, ACCENT))
 	button.add_theme_stylebox_override("disabled", _style(PANEL, BORDER))
 	parent.add_child(button)
