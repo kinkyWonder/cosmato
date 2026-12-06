@@ -14,6 +14,7 @@ enum Session { MENU, HOST, JOINING, GUEST }
 
 @onready var players: Node3D = $Players
 @onready var spawner: MultiplayerSpawner = $Spawner
+@onready var room: Room = $Room
 @onready var menu_camera: Camera3D = $Room/MenuCamera
 @onready var inventory = $Inventory
 @onready var arena = $Arena
@@ -113,6 +114,7 @@ func _host_room(color_id: int) -> void:
 	discovery.start_host()
 	session = Session.HOST
 	multiplayer.multiplayer_peer = peer
+	room.generate_cover()
 	var player := spawner.spawn({"peer_id": 1, "slot": 0, "color_id": color_id, "ears": ui.selected_ears})
 	arena.track_spawn(player)
 	inventory.add_player(1)
@@ -172,12 +174,19 @@ func register_guest(color_id: int, client_version: String, ears := false) -> voi
 		return
 	if color_id < 0 or color_id >= Models.COLOR_NAMES.size():
 		color_id = 0
+	receive_cover.rpc_id(peer_id, room.cover_layout)
 	inventory.add_player(peer_id)
 	var player := spawner.spawn({"peer_id": peer_id, "slot": 1, "color_id": color_id, "ears": ears})
 	arena.track_spawn(player)
 	arena.send_roster(peer_id)
 	inventory.send_roster(peer_id)
 	chat.send_history(peer_id)
+
+
+@rpc("authority", "call_remote", "reliable")
+func receive_cover(layout: PackedVector3Array) -> void:
+	if session == Session.JOINING or session == Session.GUEST:
+		room.set_cover(layout)
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -250,6 +259,7 @@ func _leave_room(message := "") -> void:
 	local_player = null
 	inventory.stop()
 	arena.clear()
+	room.set_cover(PackedVector3Array())
 	chat_open = false
 	ui.chat_view.set_open(false)
 	chat.clear()

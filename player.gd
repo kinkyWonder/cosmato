@@ -22,6 +22,7 @@ const LOOK_SPEED := 0.0024
 const DEFAULT_SENSITIVITY := 3.0
 const MAX_PITCH := 1.40
 const EYE_HEIGHT := 1.57
+const CAPSULE_RADIUS := 0.35
 const STANDING_HEIGHT := 1.72
 const CROUCH_DROP := 0.36
 const CROUCH_SPEED := 1.85
