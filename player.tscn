@@ -50,6 +50,9 @@ properties/10/replication_mode = 1
 properties/11/path = NodePath(".:net_sprinting")
 properties/11/spawn = false
 properties/11/replication_mode = 1
+properties/12/path = NodePath(".:net_crouched")
+properties/12/spawn = false
+properties/12/replication_mode = 1
 
 [node name="Player" type="CharacterBody3D"]
 collision_layer = 2

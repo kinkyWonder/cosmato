@@ -8,10 +8,13 @@ signal resume_requested
 signal respawn_requested
 signal exit_requested
 signal sensitivity_changed(value: float)
+signal binding_changed(action: String, code: int)
+signal bindings_reset
 
 const LanDiscovery := preload("res://lan_discovery.gd")
 const Catalog := preload("res://item_catalog.gd")
 const Inventory := preload("res://room_inventory.gd")
+const Controls := preload("res://room_controls.gd")
 const SLOT_SIZE := 46.0
 const SLOT_GAP := 8
 const RoomChatView := preload("res://room_chat_view.gd")
@@ -38,6 +41,7 @@ var hotbar: HBoxContainer
 var slot_panels: Array[Panel] = []
 var slot_icons: Array[ColorRect] = []
 var slot_counts: Array[Label] = []
+var slot_keys: Array[Label] = []
 var inactive_slot_style: StyleBoxFlat
 var active_slot_style: StyleBoxFlat
 var direct_toggle: Button
@@ -52,12 +56,21 @@ var join_button: Button
 var cancel_button: Button
 var sensitivity_slider: HSlider
 var sensitivity_value: Label
+var settings_layer: Control
+var settings_categories: Control
+var controls_page: Control
+var binding_status: Label
+var binding_cancel: Button
+var binding_buttons: Dictionary[String, Button] = {}
+var binding_action := ""
+var controls_hint: Label
 
 
 func _ready() -> void:
 	_build_menu()
 	_build_hud()
 	_build_overlay()
+	_build_settings()
 	_choose_color(0)
 	set_rooms([])
 	show_menu()
@@ -69,6 +82,7 @@ func _process(delta: float) -> void:
 
 
 func show_menu(message := "") -> void:
+	_close_settings()
 	main_menu.show()
 	hud.hide()
 	overlay.hide()
@@ -129,12 +143,15 @@ func _update_join_button() -> void:
 
 
 func enter_game() -> void:
+	_close_settings()
 	main_menu.hide()
 	hud.show()
 	overlay.hide()
 
 
 func show_pause(paused: bool) -> void:
+	if not paused:
+		_close_settings()
 	overlay.visible = paused
 	aim_dot.visible = not paused
 	hotbar.visible = not paused
@@ -230,6 +247,7 @@ func _build_menu() -> void:
 	direct_button.pressed.connect(_request_direct)
 	cancel_button = _button(menu, "Отмена")
 	cancel_button.pressed.connect(func(): cancel_requested.emit())
+	_button(menu, "Настройки").pressed.connect(_open_settings)
 	status = _label(menu, "", 15, ACCENT)
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status.custom_minimum_size.y = 36
@@ -238,7 +256,8 @@ func _build_menu() -> void:
 	_label(gallery, "Пилот", 20)
 	_build_preview(gallery)
 	_label(gallery, "Версия %s" % LanDiscovery.game_version(), 14, MUTED)
-	_label(gallery, "WASD — движение   /   Мышь — обзор\nShift — бег   /   Пробел — прыжок\nЛКМ — бросить динамит", 15, MUTED)
+	controls_hint = _label(gallery, "", 15, MUTED)
+	controls_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 
 func _build_preview(parent: Container) -> void:
@@ -327,6 +346,9 @@ func _build_hotbar() -> void:
 		number.add_theme_color_override("font_color", MUTED)
 		number.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		panel.add_child(number)
+		slot_keys.append(number)
+		number.clip_text = true
+		number.size.x = SLOT_SIZE - 12
 		var icon := ColorRect.new()
 		icon.color = ACCENT
 		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -369,6 +391,29 @@ func _build_overlay() -> void:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var menu := _card(center, 325)
 	_label(menu, "Пауза", 36)
+	_button(menu, "Продолжить", true).pressed.connect(func(): resume_requested.emit())
+	_button(menu, "Настройки").pressed.connect(_open_settings)
+	_button(menu, "Возродиться").pressed.connect(func(): respawn_requested.emit())
+	_button(menu, "Выйти из комнаты").pressed.connect(func(): exit_requested.emit())
+
+
+func _build_settings() -> void:
+	settings_layer = _layer()
+	_shade(settings_layer, Color("#121314"))
+	var center := CenterContainer.new()
+	settings_layer.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var categories := _card(center, 325)
+	settings_categories = categories.get_parent()
+	_label(categories, "Настройки", 36)
+	_button(categories, "Управление", true).pressed.connect(func():
+		settings_categories.hide()
+		controls_page.show())
+	_button(categories, "Назад").pressed.connect(_close_settings)
+
+	var menu := _card(center, 440)
+	controls_page = menu.get_parent()
+	_label(menu, "Управление", 32)
 	var sensitivity_row := HBoxContainer.new()
 	menu.add_child(sensitivity_row)
 	var caption := _label(sensitivity_row, "Чувствительность мыши", 16, MUTED)
@@ -384,10 +429,113 @@ func _build_overlay() -> void:
 		sensitivity_value.text = "%.1f" % value
 		sensitivity_changed.emit(value))
 	menu.add_child(sensitivity_slider)
-	_gap(menu, 8)
-	_button(menu, "Продолжить", true).pressed.connect(func(): resume_requested.emit())
-	_button(menu, "Возродиться").pressed.connect(func(): respawn_requested.emit())
-	_button(menu, "Выйти из комнаты").pressed.connect(func(): exit_requested.emit())
+
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size.y = 315
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	menu.add_child(scroll)
+	var rows := VBoxContainer.new()
+	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(rows)
+	for action: String in Controls.ACTIONS:
+		var row := HBoxContainer.new()
+		rows.add_child(row)
+		_label(row, Controls.ACTIONS[action], 16).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var button := _button(row, "")
+		button.custom_minimum_size.x = 150
+		button.pressed.connect(_capture_binding.bind(action))
+		binding_buttons[action] = button
+
+	var status_row := HBoxContainer.new()
+	menu.add_child(status_row)
+	binding_status = _label(status_row, "", 15, ACCENT)
+	binding_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	binding_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	binding_status.custom_minimum_size.y = 26
+	binding_cancel = _button(status_row, "Отмена")
+	binding_cancel.pressed.connect(_cancel_binding)
+	_button(menu, "Восстановить назначения").pressed.connect(func(): bindings_reset.emit())
+	_button(menu, "Назад").pressed.connect(_show_settings_categories)
+
+
+func _open_settings() -> void:
+	var focused := get_viewport().gui_get_focus_owner()
+	if focused:
+		focused.release_focus()
+	_show_settings_categories()
+	settings_layer.show()
+
+
+func _close_settings() -> void:
+	settings_layer.hide()
+	_cancel_binding()
+
+
+func _show_settings_categories() -> void:
+	_cancel_binding()
+	controls_page.hide()
+	settings_categories.show()
+
+
+func _capture_binding(action: String) -> void:
+	binding_action = action
+	binding_cancel.show()
+	binding_status.text = "Нажми клавишу, кнопку мыши или прокрути колесо"
+
+
+func _cancel_binding() -> void:
+	binding_action = ""
+	binding_status.text = ""
+	binding_cancel.hide()
+
+
+func handle_settings_input(event: InputEvent) -> bool:
+	if not settings_layer.visible:
+		return false
+	if binding_action.is_empty():
+		if not event.is_action_pressed("ui_cancel"):
+			return false
+		if controls_page.visible:
+			_show_settings_categories()
+		else:
+			_close_settings()
+		return true
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT \
+			and binding_cancel.get_global_rect().has_point(event.position):
+		return false
+	var code := Controls.event_code(event)
+	if code == 0:
+		return false
+	if event.is_pressed() and not event.is_echo():
+		var error := Controls.conflict(binding_action, code)
+		if error.is_empty():
+			var action := binding_action
+			Controls.assign(action, code)
+			refresh_bindings()
+			binding_changed.emit(action, code)
+		else:
+			show_settings_error(error)
+	return true
+
+
+func show_settings_error(message: String) -> void:
+	binding_status.text = message
+
+
+func refresh_bindings() -> void:
+	_cancel_binding()
+	for action: String in binding_buttons:
+		binding_buttons[action].text = Controls.binding_text(action)
+	for index in range(slot_keys.size()):
+		slot_keys[index].text = Controls.binding_text("inventory_slot_%d" % (index + 1))
+		slot_keys[index].tooltip_text = slot_keys[index].text
+	controls_hint.text = "%s — слоты   /   %s — действие с предметом\n%s — прицел   /   %s — перезарядка" % [
+		" · ".join([Controls.binding_text("inventory_slot_1"), Controls.binding_text("inventory_slot_2"),
+			Controls.binding_text("inventory_slot_3")]),
+		Controls.binding_text("inventory_throw"), Controls.binding_text("weapon_aim"),
+		Controls.binding_text("weapon_reload"),
+	]
 
 
 func set_sensitivity(value: float) -> void:

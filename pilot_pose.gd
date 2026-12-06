@@ -139,7 +139,8 @@ func restore_rest() -> void:
 
 func update_pose(
 		delta: float, body_yaw: float, look_yaw: float, look_pitch: float,
-		speed: float, grounded: bool, vertical_speed: float, bank: float, stagger := Vector2.ZERO) -> void:
+		speed: float, grounded: bool, vertical_speed: float, bank: float,
+		stagger := Vector2.ZERO, crouched := false) -> void:
 	var blend := 1.0 - exp(-17.0 * delta)
 	displayed_body_yaw = wrapf(lerp_angle(displayed_body_yaw, body_yaw, blend), -PI, PI)
 	model.rotation.y = angle_difference(look_yaw, displayed_body_yaw)
@@ -173,7 +174,8 @@ func update_pose(
 	var support_side := 1.0 if Limbs.loss(limb_mask, Limbs.Limb.LEFT_LEG) == Limbs.Loss.INTACT else -1.0
 	var lean := (0.055 + 0.115 * absf(gait)) * support_side if limping else 0.0
 	torso.rotation.z = lerpf(torso.rotation.z, bank * 0.18 + lean, blend)
-	torso.rotation.x = lerpf(torso.rotation.x, -(stride * 0.10 + landing_weight * 0.15), blend)
+	var crouch_lean := 0.26 if crouched and legs == 2 else 0.0
+	torso.rotation.x = lerpf(torso.rotation.x, -(stride * 0.10 + landing_weight * 0.15) - crouch_lean, blend)
 
 	var tuck := 0.0
 	var brace := 0.0
@@ -193,7 +195,10 @@ func update_pose(
 		var thigh := stride_thigh + tuck * (0.53 + 0.11 * side) + brace * 0.15 + landing_weight * 0.35
 		var knee := stride_knee - tuck * (0.74 - 0.13 * side) - brace * 0.29 - landing_weight * 0.72
 		var arm := swing * 0.40 + launch * 0.24 * side + tuck * 0.26 + brace * 0.36
-		if low:
+		if crouched and legs == 2:
+			thigh = 1.12 + swing * 0.52
+			knee = -2.24 + swing * 0.32
+		elif low:
 			thigh = 0.96 + swing * 0.30
 			knee = -1.96 - maxf(0.0, swing) * 0.50
 			arm = 0.23 + swing * 0.46
@@ -221,4 +226,6 @@ func update_pose(
 		foot_height_from_hips = model.to_local(boots[support_index].global_position).y - hips.position.y
 	var floor_fit := rest_foot_height - foot_height_from_hips
 	var target_hips := hips_y if low else maxf(hips_y, floor_fit - Limbs.height_drop(limb_mask)) if grounded else rest_hips_height
+	if crouched and legs == 2:
+		target_hips = floor_fit
 	hips.position.y = lerpf(hips.position.y, target_hips, blend)

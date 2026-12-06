@@ -5,6 +5,7 @@ const LanDiscovery := preload("res://lan_discovery.gd")
 const Player := preload("res://player.gd")
 const PlayerScene := preload("res://player.tscn")
 const Room := preload("res://room.gd")
+const Controls := preload("res://room_controls.gd")
 const SETTINGS_PATH := "user://settings.cfg"
 const PORT := 7000
 const JOIN_TIMEOUT := 9.0
@@ -24,6 +25,7 @@ var local_player
 var paused := false
 var chat_open := false
 var settings := ConfigFile.new()
+var controls := Controls.new()
 var sensitivity := Player.DEFAULT_SENSITIVITY
 var join_remaining := 0.0
 var guest_color := 0
@@ -48,6 +50,8 @@ func _ready() -> void:
 	arena.respawned.connect(_on_arena_respawn)
 	ui.exit_requested.connect(_leave_room)
 	ui.sensitivity_changed.connect(_set_sensitivity)
+	ui.binding_changed.connect(_save_binding)
+	ui.bindings_reset.connect(_reset_bindings)
 	ui.chat_view.submitted.connect(_send_chat)
 	chat.history_received.connect(ui.chat_view.replace_history)
 	chat.message_received.connect(ui.chat_view.show_message)
@@ -70,15 +74,25 @@ func _process(delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if ui.handle_settings_input(event):
+		get_viewport().set_input_as_handled()
+		return
+	if ui.settings_layer.visible:
+		return
+	if is_instance_valid(local_player) and not paused and not chat_open:
+		Controls.track_wheel(event)
 	if chat_open and event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
 		_set_chat_open(false)
+	elif is_instance_valid(local_player) and paused and event.is_action_pressed("game_pause"):
+		get_viewport().set_input_as_handled()
+		_set_paused(false)
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not is_instance_valid(local_player) or chat_open:
+	if not is_instance_valid(local_player) or chat_open or ui.settings_layer.visible:
 		return
-	if event.is_action_pressed("ui_cancel"):
+	if event.is_action_pressed("game_pause"):
 		get_viewport().set_input_as_handled()
 		_set_paused(not paused)
 	elif not paused:
@@ -295,6 +309,8 @@ func _load_settings() -> void:
 		var stored: Variant = settings.get_value("controls", "mouse_sensitivity", Player.DEFAULT_SENSITIVITY)
 		if (stored is float or stored is int) and is_finite(float(stored)):
 			sensitivity = clampf(float(stored), 0.5, 6.0)
+	controls.load_bindings(settings)
+	ui.refresh_bindings()
 	ui.set_sensitivity(sensitivity)
 
 
@@ -303,4 +319,20 @@ func _set_sensitivity(value: float) -> void:
 	if is_instance_valid(local_player):
 		local_player.mouse_sensitivity = value
 	settings.set_value("controls", "mouse_sensitivity", value)
-	settings.save(SETTINGS_PATH)
+	_save_settings()
+
+
+func _save_binding(action: String, code: int) -> void:
+	settings.set_value("bindings", action, code)
+	_save_settings()
+
+
+func _reset_bindings() -> void:
+	controls.restore_defaults(settings)
+	ui.refresh_bindings()
+	_save_settings()
+
+
+func _save_settings() -> void:
+	if settings.save(SETTINGS_PATH) != OK:
+		ui.show_settings_error("Не удалось сохранить настройки")

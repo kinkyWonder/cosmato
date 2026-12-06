@@ -146,7 +146,8 @@ func _receive_room(text: String, address: String, now: int) -> bool:
 	if id.length() != 16 or not id.is_valid_hex_number() or fields[2] not in ["1", "2"]:
 		return false
 	var version := fields[3]
-	if version.length() > 16 or version.is_empty() or not version.replace(".", "").is_valid_int():
+	var version_number := version.get_slice("-", 0)
+	if version.length() > 32 or not version_number.replace(".", "").is_valid_int():
 		return false
 	var seats := int(fields[2])
 

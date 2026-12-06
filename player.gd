@@ -9,6 +9,7 @@ const Blood := preload("res://arena_blood.gd")
 const BlastFeedback := preload("res://blast_feedback.gd")
 const PilotPose := preload("res://pilot_pose.gd")
 const Limbs := preload("res://pilot_limbs.gd")
+const Controls := preload("res://room_controls.gd")
 enum Posture { UPRIGHT, RAGDOLL, RECOVERING }
 const WALK_SPEED := 3.4
 const SPRINT_SPEED := 5.8
@@ -21,6 +22,9 @@ const LOOK_SPEED := 0.0024
 const DEFAULT_SENSITIVITY := 3.0
 const MAX_PITCH := 1.40
 const EYE_HEIGHT := 1.57
+const STANDING_HEIGHT := 1.72
+const CROUCH_DROP := 0.36
+const CROUCH_SPEED := 1.85
 
 const IDLE_HEAD_RANGE := deg_to_rad(30.0)
 const WALK_HEAD_RANGE := deg_to_rad(16.0)
@@ -44,6 +48,7 @@ const TURN_BRAKING := 11.0
 @export var net_motion := Vector3.ZERO
 @export var net_body_epoch := 0
 @export var net_sprinting := false
+@export var net_crouched := false
 
 var color_id := 0
 var ears_enabled := false
@@ -58,6 +63,8 @@ var blast_feedback: BlastFeedback
 var throw_recoil := 0.0
 var eye_height := EYE_HEIGHT
 var input_enabled := false
+var crouched := false
+var standing_clearance := CapsuleShape3D.new()
 var mouse_sensitivity := DEFAULT_SENSITIVITY
 var camera: Camera3D
 var pose: PilotPose
@@ -112,6 +119,7 @@ func _ready() -> void:
 	pose = PilotPose.new(model, net_body_yaw)
 	pose.set_loadout(limb_mask, charge_selected)
 	collider.shape = collider.shape.duplicate()
+	standing_clearance.radius = (collider.shape as CapsuleShape3D).radius
 	if not local:
 		return
 
@@ -146,6 +154,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _physics_process(delta: float) -> void:
 	if not is_multiplayer_authority():
+		if posture == Posture.UPRIGHT and net_life == arena_life and net_body_epoch == body_epoch:
+			_set_crouched(net_crouched)
 		return
 
 	if posture != Posture.UPRIGHT:
@@ -157,17 +167,26 @@ func _physics_process(delta: float) -> void:
 	rotation.y = look_yaw
 	var grounded := is_on_floor()
 	var legs := Limbs.full_legs(limb_mask)
+	var wants_crouch := input_enabled and legs == 2 and Controls.held("crouch")
+	if wants_crouch or (crouched and not _has_standing_clearance()):
+		_set_crouched(true)
+	else:
+		_set_crouched(false)
+	net_crouched = crouched
 	var direction := Vector2.ZERO
 	if input_enabled and Limbs.supports(limb_mask) > 0:
-		direction = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
-	var sprinting := input_enabled and legs == 2 and not direction.is_zero_approx() 		and held_phase != Catalog.Phase.RELOAD and not wants_item_sight() and Input.is_action_pressed("sprint")
+		direction = Controls.movement()
+	var sprinting := input_enabled and legs == 2 and not crouched and not direction.is_zero_approx() \
+		and held_phase != Catalog.Phase.RELOAD and not wants_item_sight() and Controls.held("sprint")
 	net_sprinting = sprinting
 	var target_speed := SPRINT_SPEED if sprinting else Limbs.walking_speed(limb_mask)
+	if crouched:
+		target_speed = minf(CROUCH_SPEED, target_speed)
 	var move_direction := basis * Vector3(direction.x, 0.0, direction.y)
 	var horizontal := Vector2(velocity.x, velocity.z) - applied_drift
 	var target := Vector2(move_direction.x, move_direction.z) * target_speed
 
-	var jumping := grounded and input_enabled and legs == 2 and Input.is_action_just_pressed("jump")
+	var jumping := grounded and input_enabled and legs == 2 and not crouched and Input.is_action_just_pressed("jump")
 	horizontal = _steer(horizontal, target, sprinting, grounded and not jumping, delta)
 	blast_drift = blast_drift.move_toward(Vector2.ZERO, (13.0 if grounded else 4.2) * delta)
 	applied_drift = blast_drift
@@ -251,7 +270,7 @@ func _process(delta: float) -> void:
 		return
 	if is_multiplayer_authority():
 		pose.update_pose(delta, net_body_yaw, rotation.y, look_pitch, net_speed, net_grounded,
-			net_vertical_speed, net_bank, stagger)
+			net_vertical_speed, net_bank, stagger, crouched)
 		_update_camera(delta)
 	else:
 		_update_remote_model(delta)
@@ -282,7 +301,9 @@ func _update_camera(delta: float) -> void:
 
 	var camera_origin := previous_position.lerp(global_position, Engine.get_physics_interpolation_fraction())
 	var sideways := Vector3.RIGHT.rotated(Vector3.UP, view_yaw) * (sway * gait_amount * 0.53 - camera_bank * 0.023)
-	eye_height = lerpf(eye_height, EYE_HEIGHT - Limbs.height_drop(limb_mask), 1.0 - exp(-10.0 * delta))
+	eye_height = lerpf(eye_height, inventory_eye_height(), 1.0 - exp(-16.0 * delta))
+	if crouched:
+		eye_height = minf(eye_height, inventory_eye_height() + 0.045)
 	blast_feedback.advance(delta)
 	throw_recoil = move_toward(throw_recoil, 0.0, delta * 5.2)
 	var height := eye_height + rise - landing_dip - absf(camera_bank) * 0.022
@@ -305,11 +326,11 @@ func _update_remote_model(delta: float) -> void:
 	rotation.y = wrapf(lerp_angle(rotation.y, net_yaw, pose_blend), -PI, PI)
 	display_bank = lerpf(display_bank, clampf(net_bank, -1.0, 1.0), pose_blend)
 	pose.update_pose(delta, net_body_yaw, rotation.y, clampf(net_pitch, -MAX_PITCH, MAX_PITCH),
-		clampf(net_speed, 0.0, SPRINT_SPEED), net_grounded, net_vertical_speed, display_bank, stagger)
+		clampf(net_speed, 0.0, SPRINT_SPEED), net_grounded, net_vertical_speed, display_bank, stagger, net_crouched)
 
 
 func inventory_eye_height() -> float:
-	return EYE_HEIGHT - Limbs.height_drop(limb_mask)
+	return EYE_HEIGHT - stance_drop()
 
 
 func present_item(data: Dictionary) -> void:
@@ -332,7 +353,8 @@ func has_two_hands() -> bool:
 
 
 func wants_item_sight() -> bool:
-	return input_enabled and is_on_floor() and can_use_items() and held_kind == Catalog.Kind.PISTOL 		and held_phase == Catalog.Phase.READY and Input.is_action_pressed("weapon_aim")
+	return input_enabled and is_on_floor() and can_use_items() and held_kind == Catalog.Kind.PISTOL \
+		and held_phase == Catalog.Phase.READY and Controls.held("weapon_aim")
 
 
 func point_flinch(impulse: Vector3) -> void:
@@ -484,10 +506,30 @@ func _display_physical_pose(delta: float) -> void:
 
 func _set_stance() -> void:
 	var shape := collider.shape as CapsuleShape3D
-	var height := 1.72 - Limbs.height_drop(limb_mask)
+	var height := STANDING_HEIGHT - stance_drop()
 	shape.height = height
 	collider.position.y = height * 0.5
 	collider.set_deferred("disabled", posture != Posture.UPRIGHT)
+
+
+func stance_drop() -> float:
+	return maxf(Limbs.height_drop(limb_mask), CROUCH_DROP if crouched else 0.0)
+
+
+func _set_crouched(value: bool) -> void:
+	if crouched != value:
+		crouched = value
+		_set_stance()
+
+
+func _has_standing_clearance() -> bool:
+	standing_clearance.height = STANDING_HEIGHT - Limbs.height_drop(limb_mask)
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = standing_clearance
+	query.collision_mask = collision_mask
+	# Lift the test capsule slightly to avoid treating floor contact as an obstruction.
+	query.transform.origin = global_position + Vector3.UP * (standing_clearance.height * 0.5 + safe_margin * 2.0)
+	return get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
 
 
 
@@ -535,6 +577,8 @@ func apply_arena_state(mask: int, life: int, held: bool) -> void:
 		held_serial = -1
 		held_aim = false
 		net_sprinting = false
+		net_crouched = false
+		crouched = false
 		sight_weight = 0.0
 		lower_weight = 0.0
 		pistol_age = 10.0
