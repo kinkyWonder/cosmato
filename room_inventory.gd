@@ -4,6 +4,8 @@ signal slots_changed(kinds: PackedInt32Array, selected: int, rounds: PackedInt32
 
 const Player := preload("res://player.gd")
 const Catalog := preload("res://item_catalog.gd")
+const FX := preload("res://pistol_fx.gd")
+const Motion := preload("res://item_motion.gd")
 const DropScene := preload("res://dropped_item.tscn")
 const Drop := preload("res://dropped_item.gd")
 const SLOT_COUNT := 3
@@ -12,7 +14,7 @@ const DROP_REACH := 0.75
 const MIN_DROP_REACH := 0.34
 const WORLD_AND_ITEMS := 5
 
-enum Action { PICKUP, DROP, USE, SELECT }
+enum Action { PICKUP, DROP, USE, SELECT, AIM, RELOAD, CANCEL }
 
 @onready var arena = $"../Arena"
 @onready var players: Node3D = $"../Players"
@@ -21,6 +23,7 @@ enum Action { PICKUP, DROP, USE, SELECT }
 
 var local_player: Player
 var selected_slot := 0
+var aim_sent := false
 var local_slots := PackedInt32Array([0, 0, 0])
 var local_kinds := PackedInt32Array([0, 0, 0])
 var local_rounds := PackedInt32Array([0, 0, 0])
@@ -45,6 +48,7 @@ func enter(player: Player) -> void:
 	local_player = player
 	selected_slot = 0
 	local_actions.clear()
+	aim_sent = false
 	if multiplayer.is_server():
 		_send_slots(multiplayer.get_unique_id())
 	else:
@@ -111,6 +115,9 @@ func handle_input(event: InputEvent) -> bool:
 		return true
 	if not local_player.can_use_items():
 		return false
+	if event.is_action_pressed("weapon_reload"):
+		local_actions.append(Vector2i(Action.RELOAD, selected_slot))
+		return true
 	if event.is_action_pressed("inventory_throw"):
 		local_actions.append(Vector2i(Action.USE, selected_slot))
 		return true
@@ -145,17 +152,35 @@ func _physics_process(delta: float) -> void:
 
 
 func _flush_input() -> void:
-	if is_instance_valid(local_player) and local_player.input_enabled:
-		for action in local_actions:
-			var id := _aimed_item() if action.x == Action.PICKUP else local_slots[action.y]
-			var look := Vector2(local_player.view_yaw, local_player.view_pitch)
-			if action.x == Action.PICKUP and id <= 0:
-				continue
-			if multiplayer.is_server():
-				_apply_action(1, local_player.arena_life, action.x, action.y, id, look)
-			else:
-				request_action.rpc_id(1, local_player.arena_life, action.x, action.y, id, look)
+	if is_instance_valid(local_player):
+		var aim := local_player.wants_item_sight()
+		if aim != aim_sent:
+			aim_sent = aim
+			_submit(Action.AIM, selected_slot, int(aim))
+		if local_player.input_enabled:
+			for action in local_actions:
+				var id := _aimed_item() if action.x == Action.PICKUP else local_slots[action.y]
+				if action.x == Action.PICKUP and id <= 0:
+					continue
+				_submit(action.x, action.y, id)
 	local_actions.clear()
+
+
+func cancel_controls() -> void:
+	local_actions.clear()
+	aim_sent = false
+	if multiplayer.has_multiplayer_peer() and is_instance_valid(local_player):
+		_submit(Action.CANCEL, selected_slot, 0)
+
+
+func _submit(action: int, slot: int, id: int) -> void:
+	var look := Vector2(local_player.view_yaw + local_player.shot_turn.x,
+		local_player.view_pitch + local_player.shot_turn.y)
+	if multiplayer.is_server():
+		_apply_action(1, local_player.arena_life, action, slot, id, look)
+	else:
+		request_action.rpc_id(1, local_player.arena_life, action, slot, id, look)
+
 
 
 func _aimed_item() -> int:
@@ -200,7 +225,7 @@ func _emit_slots() -> void:
 	slots_changed.emit(local_kinds, selected_slot, local_rounds)
 
 
-func _apply_action(peer_id: int, life: int, action: int, slot: int, item_id: int, _look: Vector2) -> void:
+func _apply_action(peer_id: int, life: int, action: int, slot: int, item_id: int, look: Vector2) -> void:
 	var pilot := _pilot(peer_id)
 	if not pilot or pilot.arena_life != life or not equipment.has(peer_id) or slot < 0 or slot >= SLOT_COUNT:
 		return
@@ -209,18 +234,93 @@ func _apply_action(peer_id: int, life: int, action: int, slot: int, item_id: int
 	if action == Action.SELECT:
 		state.wish = slot
 		return
+	if action == Action.CANCEL:
+		if state.phase == Catalog.Phase.RELOAD:
+			_begin(peer_id, state, Catalog.Phase.READY, state.id, 0.0)
+		_set_aim(peer_id, pilot, state, false)
+		return
+	if action == Action.AIM:
+		_set_aim(peer_id, pilot, state, item_id == 1)
+		return
 	if not pilot.can_use_items():
 		return
 	if action == Action.PICKUP:
 		_pickup(peer_id, pilot, slots, slot, item_id)
 		return
-	if state.phase != Catalog.Phase.READY or state.slot != slot or state.wish != slot or state.id != item_id:
+	if state.slot != slot or state.wish != slot or state.id != item_id or item_id <= 0:
 		return
-	if action == Action.DROP:
+	if action == Action.DROP and state.phase in [Catalog.Phase.READY, Catalog.Phase.RELOAD]:
 		if _drop_position(pilot) is Vector3:
 			_begin(peer_id, state, Catalog.Phase.DROP, item_id, Catalog.DROP_TIME)
-	elif action == Action.USE and int(items[item_id].kind) == Catalog.Kind.DYNAMITE:
+		return
+	if state.phase != Catalog.Phase.READY:
+		return
+	var kind := int(items[item_id].kind)
+	if kind == Catalog.Kind.DYNAMITE and action == Action.USE:
 		arena.try_throw(peer_id)
+	elif kind == Catalog.Kind.PISTOL:
+		if action == Action.USE:
+			_fire(peer_id, pilot, state, look)
+		elif action == Action.RELOAD and pilot.has_two_hands() and pilot.net_grounded and not pilot.net_sprinting 				and int(items[item_id].ammo) < Catalog.MAGAZINE:
+			state.inserted = false
+			_begin(peer_id, state, Catalog.Phase.RELOAD, item_id, Catalog.RELOAD_TIME)
+
+
+func _set_aim(peer_id: int, pilot: Player, state: Dictionary, enabled: bool) -> void:
+	var kind := int(items.get(state.id, {}).get("kind", Catalog.Kind.NONE))
+	var aim: bool = enabled and kind == Catalog.Kind.PISTOL and state.phase == Catalog.Phase.READY 		and pilot.can_use_items() and pilot.net_grounded
+	if state.aim != aim:
+		state.aim = aim
+		equip_update.rpc(peer_id, pilot.arena_life, _presentation(state, _duration(state.phase) - state.left))
+
+
+func _fire(peer_id: int, pilot: Player, state: Dictionary, look: Vector2) -> void:
+	if state.cooldown > 0.0 or not look.is_finite() or not pilot.net_grounded 			or pilot.net_sprinting or pilot.net_speed > 3.78:
+		return
+	var basis := Basis.from_euler(Vector3(clampf(look.y, -Player.MAX_PITCH, Player.MAX_PITCH),
+		wrapf(look.x, -PI, PI), 0.0))
+	var eye := pilot.arena_position() + Vector3.UP * pilot.inventory_eye_height()
+	var side := 1.0 if pilot.firing_hand() == 1 else -1.0
+	var grip := Vector3(Catalog.HIP.x * side, Catalog.HIP.y, Catalog.HIP.z)
+	if state.aim:
+		grip = Motion.SIGHT
+	var muzzle := eye + basis * (grip + Catalog.MUZZLE)
+	var entry := items[int(state.id)]
+	state.cooldown = Catalog.FIRE_INTERVAL
+	if int(entry.ammo) <= 0:
+		pistol_report.rpc(peer_id, pilot.arena_life, muzzle, -basis.z, false, {})
+		return
+	entry.ammo = int(entry.ammo) - 1
+	_send_slots(peer_id)
+	var hit := _trace_pistol(pilot, eye, muzzle, -basis.z)
+	pistol_report.rpc(peer_id, pilot.arena_life, hit.muzzle, hit.direction, true, hit.surface)
+
+
+func _trace_pistol(_pilot: Player, eye: Vector3, muzzle: Vector3, aim: Vector3) -> Dictionary:
+	var space := get_world_3d().direct_space_state
+	var cover := space.intersect_ray(PhysicsRayQueryParameters3D.create(eye, muzzle, 1))
+	if not cover.is_empty():
+		return {"muzzle": eye.lerp(cover.position, 0.90), "direction": aim,
+			"surface": {"position": cover.position, "normal": cover.normal}}
+	var desired := eye + aim * 36.0
+	var sight := space.intersect_ray(PhysicsRayQueryParameters3D.create(eye, desired, 1))
+	if not sight.is_empty():
+		desired = sight.position + aim * 0.012
+	var direction := muzzle.direction_to(desired)
+	var surface := space.intersect_ray(PhysicsRayQueryParameters3D.create(muzzle, desired, 1))
+	return {"muzzle": muzzle, "direction": direction,
+		"surface": {"position": surface.position, "normal": surface.normal} if not surface.is_empty() else {}}
+
+
+@rpc("authority", "call_local", "reliable")
+func pistol_report(peer_id: int, life: int, muzzle: Vector3, direction: Vector3, fired: bool, surface: Dictionary) -> void:
+	var pilot := _pilot(peer_id)
+	if pilot and pilot.arena_life == life and fired:
+		pilot.pistol_kick()
+	FX.shot(arena.effects, muzzle, direction, fired)
+	if not surface.is_empty():
+		FX.surface(arena.effects, surface.position, surface.normal)
+
 
 
 func _pickup(peer_id: int, pilot: Player, slots: PackedInt32Array, slot: int, id: int) -> void:
@@ -257,6 +357,10 @@ func _advance(peer_id: int, delta: float) -> void:
 		Catalog.Phase.READY:
 			if desired != state.id:
 				_begin(peer_id, state, Catalog.Phase.HOLSTER, state.id, Catalog.HOLSTER_TIME)
+			elif state.aim and not pilot.net_grounded:
+				_set_aim(peer_id, pilot, state, false)
+		Catalog.Phase.RELOAD:
+			_advance_reload(peer_id, pilot, state, desired, delta)
 		_:
 			state.left = maxf(0.0, float(state.left) - delta)
 			if state.left > 0.0:
@@ -268,6 +372,23 @@ func _advance(peer_id: int, delta: float) -> void:
 					_begin(peer_id, state, Catalog.Phase.EMPTY, 0, 0.0)
 				Catalog.Phase.DROP:
 					_release_item(peer_id, pilot, state, slots)
+
+
+func _advance_reload(peer_id: int, pilot: Player, state: Dictionary, desired: int, delta: float) -> void:
+	if desired != state.id:
+		_begin(peer_id, state, Catalog.Phase.HOLSTER, state.id, Catalog.HOLSTER_TIME)
+		return
+	if not pilot.has_two_hands() or not pilot.net_grounded:
+		_begin(peer_id, state, Catalog.Phase.READY, state.id, 0.0)
+		return
+	state.left = maxf(0.0, float(state.left) - delta)
+	if not state.inserted and Catalog.RELOAD_TIME - float(state.left) >= Catalog.RELOAD_INSERT:
+		items[int(state.id)].ammo = Catalog.MAGAZINE
+		state.inserted = true
+		_send_slots(peer_id)
+	if state.left <= 0.0:
+		_begin(peer_id, state, Catalog.Phase.READY, state.id, 0.0)
+
 
 
 func _release_item(peer_id: int, pilot: Player, state: Dictionary, slots: PackedInt32Array) -> void:
@@ -338,7 +459,8 @@ func _drop_position(pilot: Player) -> Variant:
 	if fraction < 1.0:
 		distance -= 0.025
 	if distance < MIN_DROP_REACH:
-		return null
+		return origin
+
 	return origin + forward * distance
 
 

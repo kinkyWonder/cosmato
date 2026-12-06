@@ -42,6 +42,7 @@ const TURN_BRAKING := 11.0
 @export var net_life := 0
 @export var net_motion := Vector3.ZERO
 @export var net_body_epoch := 0
+@export var net_sprinting := false
 
 var color_id := 0
 var ears_enabled := false
@@ -72,6 +73,12 @@ var held_kind := Catalog.Kind.NONE
 var held_phase := Catalog.Phase.EMPTY
 var held_age := 0.0
 var held_serial := -1
+var held_aim := false
+var sight_weight := 0.0
+var lower_weight := 0.0
+var pistol_age := 10.0
+var pistol_twist := 1.0
+var shot_turn := Vector2.ZERO
 var wound_emitters: Dictionary[int, Node3D] = {}
 @onready var collider: CollisionShape3D = $Collider
 
@@ -139,6 +146,7 @@ func _physics_process(delta: float) -> void:
 	if posture != Posture.UPRIGHT:
 		net_yaw = look_yaw
 		net_pitch = look_pitch
+		net_sprinting = false
 		return
 	previous_position = global_position
 	rotation.y = look_yaw
@@ -147,7 +155,8 @@ func _physics_process(delta: float) -> void:
 	var direction := Vector2.ZERO
 	if input_enabled and Limbs.supports(limb_mask) > 0:
 		direction = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
-	var sprinting := input_enabled and legs == 2 and Input.is_action_pressed("sprint")
+	var sprinting := input_enabled and legs == 2 and not direction.is_zero_approx() 		and held_phase != Catalog.Phase.RELOAD and not wants_item_sight() and Input.is_action_pressed("sprint")
+	net_sprinting = sprinting
 	var target_speed := SPRINT_SPEED if sprinting else Limbs.walking_speed(limb_mask)
 	var move_direction := basis * Vector3(direction.x, 0.0, direction.y)
 	var horizontal := Vector2(velocity.x, velocity.z) - applied_drift
@@ -246,6 +255,9 @@ func _process(delta: float) -> void:
 
 func _update_camera(delta: float) -> void:
 	var look_blend := 1.0 - exp(-27.0 * delta)
+	var kick := ItemMotion.kick_at(pistol_age)
+	shot_turn = Vector2(pistol_twist * kick * 0.016, kick * 0.067)
+	camera.fov = lerpf(77.0, 68.0, sight_weight)
 	view_yaw = wrapf(lerp_angle(view_yaw, look_yaw, look_blend), -PI, PI)
 	view_pitch = lerpf(view_pitch, look_pitch, look_blend)
 
@@ -272,7 +284,7 @@ func _update_camera(delta: float) -> void:
 	var shock_offset := Basis(Vector3.UP, view_yaw) * blast_feedback.displacement
 	var target_position := camera_origin + Vector3.UP * height + sideways + shock_offset
 	var target_rotation := Vector3(view_pitch - landing_dip * 0.43 + throw_recoil * 0.025 + stagger.x * 0.45,
-		view_yaw, roll + stagger.y * 0.44) + blast_feedback.rotation_kick
+		view_yaw + shot_turn.x, roll + stagger.y * 0.44) + Vector3(shot_turn.y, 0, pistol_twist * kick * 0.013) + blast_feedback.rotation_kick
 	camera_return *= exp(-12.0 * delta)
 	var blend := 1.0 - camera_return
 	camera.global_position = camera.global_position.lerp(target_position, blend)
@@ -302,18 +314,41 @@ func present_item(data: Dictionary) -> void:
 	held_serial = data.serial
 	held_kind = data.kind
 	held_phase = data.phase
+	held_aim = data.aim
+
+
+func firing_hand() -> int:
+	return Limbs.throwing_hand(limb_mask)
+
+
+func has_two_hands() -> bool:
+	return Limbs.loss(limb_mask, Limbs.Limb.LEFT_ARM) == Limbs.Loss.INTACT 		and Limbs.loss(limb_mask, Limbs.Limb.RIGHT_ARM) == Limbs.Loss.INTACT
+
+
+func wants_item_sight() -> bool:
+	return input_enabled and is_on_floor() and can_use_items() and held_kind == Catalog.Kind.PISTOL 		and held_phase == Catalog.Phase.READY and Input.is_action_pressed("weapon_aim")
+
+
+func pistol_kick() -> void:
+	pistol_age = 0.0
+	pistol_twist = -pistol_twist
 
 
 func _update_held(delta: float) -> void:
 	held_age += delta
-	var hand := Limbs.throwing_hand(limb_mask)
+	pistol_age += delta
+	var kick := ItemMotion.kick_at(pistol_age)
+	var hand := firing_hand()
 	var show_item := can_use_items() and held_phase != Catalog.Phase.EMPTY
-	var view := ItemMotion.carry(held_kind, held_phase, held_age, hand, sin(gait_phase) * gait_amount)
+	var aiming := wants_item_sight() if camera else held_aim and net_grounded
+	sight_weight = lerpf(sight_weight, 1.0 if show_item and aiming else 0.0, 1.0 - exp(-20.0 * delta))
+	lower_weight = lerpf(lower_weight, 1.0 if net_sprinting or not net_grounded else 0.0, 1.0 - exp(-17.0 * delta))
+	var view := ItemMotion.carry(held_kind, held_phase, held_age, hand, sin(gait_phase) * gait_amount,
+		sight_weight, kick * (1.0 if has_two_hands() else 1.25), lower_weight, pistol_twist)
 	var weight := Catalog.carry_weight(held_phase, held_age)
-	pose.present_item(held_kind, view, hand, show_item, weight)
+	pose.present_item(held_kind, view, hand, show_item, weight, held_phase, held_age, kick)
 	if held_view:
-		var two := Limbs.loss(limb_mask, Limbs.Limb.LEFT_ARM) == Limbs.Loss.INTACT 			and Limbs.loss(limb_mask, Limbs.Limb.RIGHT_ARM) == Limbs.Loss.INTACT
-		held_view.present(held_kind, view, hand, two, show_item)
+		held_view.present(held_kind, view, hand, has_two_hands(), show_item, held_phase, held_age, kick)
 
 
 
@@ -474,6 +509,12 @@ func apply_arena_state(mask: int, life: int, held: bool) -> void:
 		held_kind = Catalog.Kind.NONE
 		held_phase = Catalog.Phase.EMPTY
 		held_serial = -1
+		held_aim = false
+		net_sprinting = false
+		sight_weight = 0.0
+		lower_weight = 0.0
+		pistol_age = 10.0
+		shot_turn = Vector2.ZERO
 		net_motion = Vector3.ZERO
 		pose.restore_rest()
 		position = arena_spawn_at

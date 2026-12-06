@@ -45,6 +45,10 @@ static func build(kind: int) -> Node3D:
 	magazine.name = "Magazine"
 	magazine.position = Vector3(0, -0.086, -0.022)
 	item.add_child(magazine)
+	var loose := build_magazine()
+	loose.name = "LooseMagazine"
+	loose.hide()
+	item.add_child(loose)
 	return item
 
 

@@ -71,7 +71,7 @@ func set_loadout(mask: int, _held: bool) -> void:
 		thighs[side].get_node("ShortSleeve").visible = leg_state == Limbs.Loss.LOWER
 
 
-func present_item(kind: int, view: Transform3D, hand: int, visible_item: bool, weight: float) -> void:
+func present_item(kind: int, view: Transform3D, hand: int, visible_item: bool, weight: float, phase: int, age: float, kick: float) -> void:
 	if kind != held_kind:
 		model.remove_child(held_visual)
 		held_visual.queue_free()
@@ -83,7 +83,8 @@ func present_item(kind: int, view: Transform3D, hand: int, visible_item: bool, w
 		return
 	var world := head.global_transform.translated_local(Vector3(0, 0.155, -0.035)) * view
 	held_visual.global_transform = world
-	var targets := ItemMotion.arm_targets(world, kind, hand)
+	ItemMotion.move_pistol_parts(held_visual, phase, age, hand, kick)
+	var targets := ItemMotion.arm_targets(world, kind, hand, phase, age)
 	for side in range(2):
 		if side != hand and (kind != Catalog.Kind.PISTOL or Limbs.loss(limb_mask, side) != Limbs.Loss.INTACT):
 			continue

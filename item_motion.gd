@@ -4,9 +4,12 @@ const Catalog := preload("res://item_catalog.gd")
 
 const MAIN_GRIP := Vector3(0, -0.051, -0.021)
 const SUPPORT_GRIP := Vector3(-0.031, -0.035, -0.066)
+const MAG_SEAT := Vector3(0, -0.086, -0.022)
+const SIGHT := Vector3(0.0, -Catalog.REAR.y, -Catalog.SIGHT_DEPTH)
 
 
-static func carry(kind: int, phase: int, age: float, hand: int, stride: float) -> Transform3D:
+static func carry(kind: int, phase: int, age: float, hand: int, stride: float,
+		aim := 0.0, kick := 0.0, lowered := 0.0, twist := 1.0) -> Transform3D:
 	var side := 1.0 if hand == 1 else -1.0
 	var weight := Catalog.carry_weight(phase, age)
 	var up := Vector3(Catalog.HIP.x * side, Catalog.HIP.y, Catalog.HIP.z)
@@ -14,17 +17,70 @@ static func carry(kind: int, phase: int, age: float, hand: int, stride: float) -
 		up = Vector3(0.23 * side, -0.22, -0.35)
 	var rest := Vector3(0.27 * side, -0.58, -0.25)
 	var advance := Catalog.eased(age / Catalog.DROP_TIME) if phase == Catalog.Phase.DROP else 0.0
-	var position := rest.lerp(up, weight) + Vector3(0, stride * 0.018, -advance * 0.23)
-	var angle := Vector3(-0.44 * (1.0 - weight) - advance * 0.34, 0.16 * side * (1.0 - weight),
-		0.19 * side * (1.0 - weight))
-	return Transform3D(Basis.from_euler(angle), position)
+	var base := rest.lerp(up, weight).lerp(SIGHT, aim * weight)
+	base += Vector3(stride * 0.038, stride * 0.018, -advance * 0.23) * (1.0 - aim * 0.87)
+	base += Vector3(0.047 * side, -0.16, 0.04) * lowered
+	var angle := Vector3(-0.44 * (1.0 - weight) - advance * 0.34 - 0.51 * lowered,
+		0.16 * side * (1.0 - weight), 0.19 * side * (1.0 - weight) + lowered * 0.19 * side)
+	if phase == Catalog.Phase.RELOAD:
+		var dip := Catalog.eased(age / 0.28) * (1.0 - Catalog.eased((age - 1.10) / 0.43))
+		base += Vector3(0.027 * side, -0.056, 0.035) * dip
+		angle += Vector3(-0.23, -0.24 * side, 0.30 * side) * dip
+	base += Vector3(twist * 0.009, 0.016, 0.053) * kick
+	angle += Vector3(0.28, 0.035 * twist, 0.060 * twist) * kick
+	return Transform3D(Basis.from_euler(angle), base)
 
 
-static func arm_targets(pose: Transform3D, kind: int, hand: int) -> Array[Vector3]:
+static func kick_at(age: float) -> float:
+	if age < 0.039:
+		return Catalog.eased(age / 0.039)
+	if age >= 0.44:
+		return 0.0
+	var tail := age - 0.039
+	return exp(-12.4 * tail) * (0.77 + 0.23 * cos(tail * 24.0))
+
+
+static func arm_targets(pose: Transform3D, kind: int, hand: int,
+		phase := Catalog.Phase.READY, age := 0.0) -> Array[Vector3]:
 	var spread := 1.0 if hand == 1 else -1.0
 	if kind == Catalog.Kind.DYNAMITE:
 		return [pose * Vector3(0, -0.041, 0.021), pose * Vector3(-0.11 * spread, -0.07, 0.019)]
-	return [pose * MAIN_GRIP, pose * Vector3(SUPPORT_GRIP.x * spread, SUPPORT_GRIP.y, SUPPORT_GRIP.z)]
+	var support := Vector3(SUPPORT_GRIP.x * spread, SUPPORT_GRIP.y, SUPPORT_GRIP.z)
+	if phase == Catalog.Phase.RELOAD:
+		if age < 0.31:
+			support = support.lerp(MAG_SEAT, Catalog.eased(age / 0.31))
+		elif age < 1.07:
+			support = magazine_position(age, spread) - Vector3(0.031 * spread, 0.0, 0.0)
+		else:
+			support = MAG_SEAT.lerp(support, Catalog.eased((age - 1.07) / 0.37))
+	return [pose * MAIN_GRIP, pose * support]
+
+
+static func magazine_position(age: float, side: float) -> Vector3:
+	var pocket := Vector3(-0.21 * side, -0.27, 0.048)
+	var clear := MAG_SEAT + Vector3(-0.045 * side, -0.11, 0.02)
+	if age < 0.59:
+		var remove := Catalog.eased((age - 0.31) / 0.19)
+		return MAG_SEAT.lerp(clear, remove).lerp(pocket, Catalog.eased((age - 0.45) / 0.14))
+	var reach := pocket.lerp(clear, Catalog.eased((age - 0.65) / 0.23))
+	return reach.lerp(MAG_SEAT, Catalog.eased((age - 0.87) / 0.12))
+
+
+static func move_pistol_parts(item: Node3D, phase: int, age: float, hand: int, kick: float) -> void:
+	var clip := item.get_node_or_null("Magazine") as Node3D
+	if not clip:
+		return
+	var loose := item.get_node("LooseMagazine") as Node3D
+	var slide := item.get_node("Slide") as Node3D
+	var changing := phase == Catalog.Phase.RELOAD and age >= 0.31 and age < Catalog.RELOAD_INSERT
+	clip.visible = not changing
+	loose.visible = changing and (age < 0.55 or age >= 0.64)
+	if loose.visible:
+		loose.position = magazine_position(age, 1.0 if hand == 1 else -1.0)
+		loose.rotation.z = sin(clampf((age - 0.31) / 0.68, 0.0, 1.0) * PI) * (0.32 if hand == 1 else -0.32)
+	slide.position.z = kick * 0.037
+	if phase == Catalog.Phase.RELOAD:
+		slide.position.z += 0.020 * (Catalog.eased((age - 1.02) / 0.10) - Catalog.eased((age - 1.15) / 0.14))
 
 
 static func elbow_at(from: Vector3, to: Vector3, pole: Vector3, upper: float, lower: float) -> Vector3:

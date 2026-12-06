@@ -47,6 +47,10 @@ properties/10/path = NodePath(".:net_body_epoch")
 properties/10/spawn = false
 properties/10/replication_mode = 1
 
+properties/11/path = NodePath(".:net_sprinting")
+properties/11/spawn = false
+properties/11/replication_mode = 1
+
 [node name="Player" type="CharacterBody3D"]
 collision_layer = 2
 collision_mask = 1

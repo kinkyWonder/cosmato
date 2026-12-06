@@ -140,6 +140,10 @@ func show_pause(paused: bool) -> void:
 	hotbar.visible = not paused
 
 
+func show_sight(aiming: bool) -> void:
+	aim_dot.visible = not overlay.visible and not aiming
+
+
 func _choose_color(index: int) -> void:
 	selected_color = index
 	if preview_model:

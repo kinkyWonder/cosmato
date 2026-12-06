@@ -59,6 +59,8 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if is_instance_valid(local_player):
+		ui.show_sight(local_player.sight_weight > 0.54)
 	if session == Session.HOST:
 		discovery.occupied = not multiplayer.get_peers().is_empty()
 	elif session == Session.JOINING:
@@ -277,6 +279,8 @@ func _set_chat_open(value: bool) -> void:
 func _update_player_input() -> void:
 	var playable := not paused and not chat_open
 	local_player.input_enabled = playable
+	if not playable:
+		inventory.cancel_controls()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if playable else Input.MOUSE_MODE_VISIBLE
 
 
