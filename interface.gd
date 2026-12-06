@@ -138,7 +138,7 @@ func _build_menu() -> void:
 	var gallery := _card(columns, 382)
 	_label(gallery, "Пилот", 20)
 	_build_preview(gallery)
-	_label(gallery, "WASD  Движение   /   Мышь  Обзор", 15, MUTED)
+	_label(gallery, "WASD — движение   /   Мышь — обзор\nShift — бег   /   Пробел — прыжок", 15, MUTED)
 
 
 func _build_preview(parent: Container) -> void:
