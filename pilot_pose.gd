@@ -1,5 +1,6 @@
 extends RefCounted
 
+const PilotLeg := preload("res://pilot_leg.gd")
 const MAX_HEAD_YAW := deg_to_rad(56.0)
 
 var model: Node3D
@@ -10,6 +11,7 @@ var arms: Array[Node3D] = []
 var thighs: Array[Node3D] = []
 var knees: Array[Node3D] = []
 var boots: Array[Node3D] = []
+var sleeve_rigs: Array[Skeleton3D] = []
 
 var rest_hips_height: float
 var rest_foot_height: float
@@ -35,6 +37,7 @@ func _init(pilot: Node3D, body_yaw: float) -> void:
 		thighs.append(thigh)
 		knees.append(knee)
 		boots.append(knee.get_node("Boot"))
+		sleeve_rigs.append(thigh.get_node("SleeveRig"))
 	rest_hips_height = hips.position.y
 	rest_foot_height = model.to_local(boots[0].global_position).y
 	displayed_body_yaw = body_yaw
@@ -89,6 +92,7 @@ func update_pose(
 		var arm := swing * 0.40 + launch * 0.24 * side + tuck * 0.26 + brace * 0.36
 		thighs[i].rotation.x = lerpf(thighs[i].rotation.x, thigh, blend)
 		knees[i].rotation.x = lerpf(knees[i].rotation.x, knee, blend)
+		sleeve_rigs[i].set_bone_pose_rotation(PilotLeg.SHIN_BONE, knees[i].quaternion)
 		boots[i].rotation.x = lerpf(boots[i].rotation.x, -(thigh + knee) if grounded else -knee * 0.40, blend)
 		arms[i].rotation.x = lerpf(arms[i].rotation.x, arm, blend)
 		arms[i].rotation.z = side * (-0.13 - tuck * 0.09 - brace * 0.21)

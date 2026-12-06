@@ -10,6 +10,7 @@ const AIR_ACCELERATION := 4.0
 const GRAVITY := 14.5
 const JUMP_SPEED := 4.7
 const LOOK_SPEED := 0.0024
+const DEFAULT_SENSITIVITY := 3.0
 const MAX_PITCH := 1.40
 const EYE_HEIGHT := 1.57
 
@@ -34,6 +35,7 @@ const TURN_BRAKING := 11.0
 
 var color_id := 0
 var input_enabled := false
+var mouse_sensitivity := DEFAULT_SENSITIVITY
 var camera: Camera3D
 var pose: PilotPose
 
@@ -78,8 +80,9 @@ func _ready() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if input_enabled and event is InputEventMouseMotion:
-		look_yaw = wrapf(look_yaw - event.screen_relative.x * LOOK_SPEED, -PI, PI)
-		look_pitch = clampf(look_pitch - event.screen_relative.y * LOOK_SPEED, -MAX_PITCH, MAX_PITCH)
+		var look_speed := LOOK_SPEED * (mouse_sensitivity / DEFAULT_SENSITIVITY)
+		look_yaw = wrapf(look_yaw - event.screen_relative.x * look_speed, -PI, PI)
+		look_pitch = clampf(look_pitch - event.screen_relative.y * look_speed, -MAX_PITCH, MAX_PITCH)
 
 
 func _physics_process(delta: float) -> void:
@@ -176,7 +179,7 @@ func _update_camera(delta: float) -> void:
 
 	var step_speed := net_speed if input_enabled and net_grounded else 0.0
 	var run_amount := smoothstep(WALK_SPEED, SPRINT_SPEED, step_speed)
-	var target_bob := smoothstep(0.10, WALK_SPEED, step_speed) * lerpf(0.021, 0.048, run_amount)
+	var target_bob := smoothstep(0.10, WALK_SPEED, step_speed) * lerpf(0.021, 0.0336, run_amount)
 	gait_amount = lerpf(gait_amount, target_bob, 1.0 - exp(-13.0 * delta))
 	if step_speed > 0.10:
 		gait_phase = fposmod(gait_phase + TAU * step_speed * 0.25 * delta, TAU)

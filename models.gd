@@ -1,5 +1,7 @@
 extends RefCounted
 
+const PilotLeg := preload("res://pilot_leg.gd")
+
 const COLOR_NAMES := ["Оранжевый", "Голубой", "Оливковый", "Серый"]
 const COLORS := [Color("#cf7e49"), Color("#679cb8"), Color("#8d9560"), Color("#a3a4a8")]
 const DARK := Color("#24272d")
@@ -49,9 +51,8 @@ static func build(color_id: int) -> Node3D:
 		_ellipsoid(arm, Vector3(0.157, 0.161, 0.149), Vector3(0, -0.403, -0.013), DARK)
 
 		var thigh := _pivot(hips, "Thigh" + suffix, Vector3(side * 0.128, -0.025, 0))
-		capsule(thigh, 0.106, 0.382, Vector3(0, -0.13, 0), trim)
-		var knee := _pivot(thigh, "Knee", Vector3(0, -0.315, 0))
-		capsule(knee, 0.087, 0.342, Vector3(0, -0.137, 0), trim)
+		PilotLeg.build(thigh, trim)
+		var knee := _pivot(thigh, "Knee", Vector3(0, PilotLeg.KNEE_OFFSET, 0))
 		_ellipsoid(knee, Vector3(0.158, 0.142, 0.079), Vector3(0, -0.018, -0.066), DARK)
 		var boot := _pivot(knee, "Boot", Vector3(0, -0.293, 0))
 		_ellipsoid(boot, Vector3(0.194, 0.144, 0.265), Vector3(0, -0.044, -0.042), DARK)

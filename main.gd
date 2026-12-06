@@ -2,8 +2,10 @@ extends Node
 
 const Models := preload("res://models.gd")
 const LanDiscovery := preload("res://lan_discovery.gd")
+const Player := preload("res://player.gd")
 const PlayerScene := preload("res://player.tscn")
 const Room := preload("res://room.gd")
+const SETTINGS_PATH := "user://settings.cfg"
 const PORT := 7000
 const JOIN_TIMEOUT := 9.0
 
@@ -13,14 +15,17 @@ enum Session { MENU, HOST, JOINING, GUEST }
 @onready var spawner: MultiplayerSpawner = $Spawner
 @onready var menu_camera: Camera3D = $Room/MenuCamera
 @onready var inventory = $Inventory
+@onready var chat = $Chat
 @onready var ui = $Interface
 
 var session := Session.MENU
 var local_player
 var paused := false
+var chat_open := false
+var settings := ConfigFile.new()
+var sensitivity := Player.DEFAULT_SENSITIVITY
 var join_remaining := 0.0
 var guest_color := 0
-var active_room := ""
 var discovery := LanDiscovery.new()
 
 
@@ -38,6 +43,11 @@ func _ready() -> void:
 	ui.cancel_requested.connect(_leave_room)
 	ui.resume_requested.connect(_set_paused.bind(false))
 	ui.exit_requested.connect(_leave_room)
+	ui.sensitivity_changed.connect(_set_sensitivity)
+	ui.chat_view.submitted.connect(_send_chat)
+	chat.history_received.connect(ui.chat_view.replace_history)
+	chat.message_received.connect(ui.chat_view.show_message)
+	_load_settings()
 	inventory.slots_changed.connect(ui.set_inventory)
 	discovery.rooms_changed.connect(ui.set_rooms)
 	add_child(discovery)
@@ -53,14 +63,24 @@ func _process(delta: float) -> void:
 			_leave_room("Хост не ответил. Проверь общую сеть Wi-Fi или Radmin VPN.")
 
 
+func _input(event: InputEvent) -> void:
+	if chat_open and event.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()
+		_set_chat_open(false)
+
+
 func _unhandled_input(event: InputEvent) -> void:
-	if not is_instance_valid(local_player):
+	if not is_instance_valid(local_player) or chat_open:
 		return
 	if event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
 		_set_paused(not paused)
-	elif not paused and inventory.handle_input(event):
-		get_viewport().set_input_as_handled()
+	elif not paused:
+		if event.is_action_pressed("chat_open"):
+			get_viewport().set_input_as_handled()
+			_set_chat_open(true)
+		elif inventory.handle_input(event):
+			get_viewport().set_input_as_handled()
 
 
 func _host_room(color_id: int) -> void:
@@ -70,13 +90,12 @@ func _host_room(color_id: int) -> void:
 	if peer.create_server(PORT, 1) != OK:
 		ui.show_menu("Не удалось открыть UDP-порт %d. Возможно, комната уже запущена." % PORT)
 		return
-	var advertised := discovery.start_host() == OK
+	discovery.start_host()
 	session = Session.HOST
 	multiplayer.multiplayer_peer = peer
-	active_room = discovery.room_name if advertised else "Комната · вход по IP"
 	var player := spawner.spawn({"peer_id": 1, "slot": 0, "color_id": color_id})
 	inventory.add_player(1)
-	_enter_game(player, active_room)
+	_enter_game(player)
 
 
 func _join_room(room_id: String, color_id: int) -> void:
@@ -89,19 +108,19 @@ func _join_room(room_id: String, color_id: int) -> void:
 	if room.version != LanDiscovery.game_version():
 		ui.show_menu("У комнаты другая версия игры.")
 		return
-	_connect_to_room(room.address, room.name, color_id)
+	_connect_to_room(room.address, color_id)
 
 
 func _join_direct(address: String, color_id: int) -> void:
 	if session != Session.MENU:
 		return
 	if not address.is_valid_ip_address() or ":" in address:
-		ui.show_menu("Введи IPv4 хоста, который виден в игре или в Radmin VPN.")
+		ui.show_menu("Введи IPv4 хоста из ipconfig или Radmin VPN.")
 		return
-	_connect_to_room(address, "Прямое подключение", color_id)
+	_connect_to_room(address, color_id)
 
 
-func _connect_to_room(address: String, title: String, color_id: int) -> void:
+func _connect_to_room(address: String, color_id: int) -> void:
 	var peer := ENetMultiplayerPeer.new()
 	if peer.create_client(address, PORT) != OK:
 		ui.show_menu("Не удалось начать подключение. Проверь доступность хоста.")
@@ -109,7 +128,6 @@ func _connect_to_room(address: String, title: String, color_id: int) -> void:
 	session = Session.JOINING
 	join_remaining = JOIN_TIMEOUT
 	guest_color = color_id
-	active_room = title
 	discovery.stop()
 	multiplayer.multiplayer_peer = peer
 	ui.set_linking(true, "Подключение…")
@@ -134,6 +152,7 @@ func register_guest(color_id: int, client_version: String) -> void:
 		color_id = 0
 	inventory.add_player(peer_id)
 	spawner.spawn({"peer_id": peer_id, "slot": 1, "color_id": color_id})
+	chat.send_history(peer_id)
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -159,7 +178,7 @@ func _make_player(data: Dictionary) -> Node:
 func _on_player_spawned(player: Node) -> void:
 	if session == Session.JOINING and player.is_multiplayer_authority():
 		session = Session.GUEST
-		_enter_game(player, active_room)
+		_enter_game(player)
 
 
 func _on_peer_disconnected(peer_id: int) -> void:
@@ -185,14 +204,11 @@ func _on_focus_exited() -> void:
 		_set_paused(true)
 
 
-func _enter_game(player: Node, info: String) -> void:
+func _enter_game(player: Node) -> void:
 	local_player = player
+	local_player.mouse_sensitivity = sensitivity
 	inventory.enter(player)
-	var addresses := PackedStringArray()
-	if session == Session.HOST:
-		addresses = LanDiscovery.Interfaces.ipv4_addresses()
-		addresses.remove_at(addresses.find("127.0.0.1"))
-	ui.enter_game(info, addresses)
+	ui.enter_game()
 	_set_paused(false)
 
 
@@ -203,6 +219,9 @@ func _leave_room(message := "") -> void:
 		multiplayer.multiplayer_peer = null
 	local_player = null
 	inventory.stop()
+	chat_open = false
+	ui.chat_view.set_open(false)
+	chat.clear()
 	for player in players.get_children():
 		players.remove_child(player)
 		player.queue_free()
@@ -222,6 +241,41 @@ func _set_paused(value: bool) -> void:
 	if not is_instance_valid(local_player):
 		return
 	paused = value
-	local_player.input_enabled = not value
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if value else Input.MOUSE_MODE_CAPTURED
+	if paused and chat_open:
+		_set_chat_open(false)
+	_update_player_input()
 	ui.show_pause(value)
+
+
+func _set_chat_open(value: bool) -> void:
+	chat_open = value
+	_update_player_input()
+	ui.chat_view.set_open(value)
+
+
+func _update_player_input() -> void:
+	var playable := not paused and not chat_open
+	local_player.input_enabled = playable
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if playable else Input.MOUSE_MODE_VISIBLE
+
+
+func _send_chat(text: String) -> void:
+	if chat_open:
+		_set_chat_open(false)
+		chat.send(text)
+
+
+func _load_settings() -> void:
+	if settings.load(SETTINGS_PATH) == OK:
+		var stored: Variant = settings.get_value("controls", "mouse_sensitivity", Player.DEFAULT_SENSITIVITY)
+		if (stored is float or stored is int) and is_finite(float(stored)):
+			sensitivity = clampf(float(stored), 0.5, 6.0)
+	ui.set_sensitivity(sensitivity)
+
+
+func _set_sensitivity(value: float) -> void:
+	sensitivity = value
+	if is_instance_valid(local_player):
+		local_player.mouse_sensitivity = value
+	settings.set_value("controls", "mouse_sensitivity", value)
+	settings.save(SETTINGS_PATH)

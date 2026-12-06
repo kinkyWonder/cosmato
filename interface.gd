@@ -6,11 +6,13 @@ signal direct_requested(address: String, color_id: int)
 signal cancel_requested
 signal resume_requested
 signal exit_requested
+signal sensitivity_changed(value: float)
 
 const LanDiscovery := preload("res://lan_discovery.gd")
 const Inventory := preload("res://room_inventory.gd")
 const SLOT_SIZE := 46.0
 const SLOT_GAP := 8
+const RoomChatView := preload("res://room_chat_view.gd")
 const Models := preload("res://models.gd")
 const TEXT := Color("#edeff0")
 const MUTED := Color("#aeb5b6")
@@ -39,11 +41,12 @@ var direct_address: LineEdit
 var direct_button: Button
 var linking_room := false
 var status: Label
-var connection_info: Label
+var chat_view: RoomChatView
 var host_button: Button
 var join_button: Button
 var cancel_button: Button
-var pause_info: Label
+var sensitivity_slider: HSlider
+var sensitivity_value: Label
 
 
 func _ready() -> void:
@@ -119,11 +122,7 @@ func _update_join_button() -> void:
 	direct_button.disabled = linking_room or direct_address.text.strip_edges().is_empty()
 
 
-func enter_game(info: String, addresses := PackedStringArray()) -> void:
-	connection_info.text = info
-	pause_info.text = info if addresses.is_empty() else info + "
-IPv4 для прямого входа:
-" + ", ".join(addresses)
+func enter_game() -> void:
 	main_menu.hide()
 	hud.show()
 	overlay.hide()
@@ -266,12 +265,8 @@ func _build_preview(parent: Container) -> void:
 func _build_hud() -> void:
 	hud = _layer()
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var left := PanelContainer.new()
-	left.position = Vector2(20, 20)
-	left.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	left.add_theme_stylebox_override("panel", _style(INK, BORDER))
-	hud.add_child(left)
-	connection_info = _label(left, "", 15)
+	chat_view = RoomChatView.new()
+	hud.add_child(chat_view)
 	aim_dot = Panel.new()
 	aim_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var dot_style := StyleBoxFlat.new()
@@ -343,11 +338,29 @@ func _build_overlay() -> void:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var menu := _card(center, 325)
 	_label(menu, "Пауза", 36)
-	pause_info = _label(menu, "", 16, MUTED)
-	pause_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var sensitivity_row := HBoxContainer.new()
+	menu.add_child(sensitivity_row)
+	var caption := _label(sensitivity_row, "Чувствительность мыши", 16, MUTED)
+	caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sensitivity_value = _label(sensitivity_row, "3.0", 16, ACCENT)
+	sensitivity_slider = HSlider.new()
+	sensitivity_slider.min_value = 0.5
+	sensitivity_slider.max_value = 6.0
+	sensitivity_slider.step = 0.1
+	sensitivity_slider.value = 3.0
+	sensitivity_slider.custom_minimum_size.y = 25.0
+	sensitivity_slider.value_changed.connect(func(value: float):
+		sensitivity_value.text = "%.1f" % value
+		sensitivity_changed.emit(value))
+	menu.add_child(sensitivity_slider)
 	_gap(menu, 8)
 	_button(menu, "Продолжить", true).pressed.connect(func(): resume_requested.emit())
 	_button(menu, "Выйти из комнаты").pressed.connect(func(): exit_requested.emit())
+
+
+func set_sensitivity(value: float) -> void:
+	sensitivity_slider.set_value_no_signal(value)
+	sensitivity_value.text = "%.1f" % value
 
 
 func _request_join() -> void:
