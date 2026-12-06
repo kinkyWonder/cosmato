@@ -1,8 +1,8 @@
 extends Node3D
 
-const Catalog := preload("res://item_catalog.gd")
-const Models := preload("res://models.gd")
-const Motion := preload("res://item_motion.gd")
+const Catalog := preload("res://game/items/item_catalog.gd")
+const Models := preload("res://game/player/models.gd")
+const Motion := preload("res://game/items/item_motion.gd")
 
 var item: Node3D
 var kind := Catalog.Kind.NONE

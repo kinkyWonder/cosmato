@@ -2,7 +2,7 @@ extends Control
 
 signal submitted(text: String)
 
-const RoomChat := preload("res://room_chat.gd")
+const RoomChat := preload("res://game/network/room_chat.gd")
 const TEXT := Color("#edeff0")
 
 var preview_list: VBoxContainer

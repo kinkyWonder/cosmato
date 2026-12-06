@@ -1,7 +1,7 @@
 extends RigidBody3D
 
-const Catalog := preload("res://item_catalog.gd")
-const Focus := preload("res://item_focus.gdshader")
+const Catalog := preload("res://game/items/item_catalog.gd")
+const Focus := preload("res://game/items/item_focus.gdshader")
 
 @export var net_transform := Transform3D.IDENTITY
 

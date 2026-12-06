@@ -11,14 +11,14 @@ signal sensitivity_changed(value: float)
 signal binding_changed(action: String, code: int)
 signal bindings_reset
 
-const LanDiscovery := preload("res://lan_discovery.gd")
-const Catalog := preload("res://item_catalog.gd")
-const Inventory := preload("res://room_inventory.gd")
-const Controls := preload("res://room_controls.gd")
+const LanDiscovery := preload("res://game/network/lan_discovery.gd")
+const Catalog := preload("res://game/items/item_catalog.gd")
+const Inventory := preload("res://game/items/room_inventory.gd")
+const Controls := preload("res://game/ui/room_controls.gd")
 const SLOT_SIZE := 46.0
 const SLOT_GAP := 8
-const RoomChatView := preload("res://room_chat_view.gd")
-const Models := preload("res://models.gd")
+const RoomChatView := preload("res://game/ui/room_chat_view.gd")
+const Models := preload("res://game/player/models.gd")
 const TEXT := Color("#edeff0")
 const MUTED := Color("#aeb5b6")
 const ACCENT := Color("#a7bdb7")

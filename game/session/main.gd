@@ -1,11 +1,11 @@
 extends Node
 
-const Models := preload("res://models.gd")
-const LanDiscovery := preload("res://lan_discovery.gd")
-const Player := preload("res://player.gd")
-const PlayerScene := preload("res://player.tscn")
-const Room := preload("res://room.gd")
-const Controls := preload("res://room_controls.gd")
+const Models := preload("res://game/player/models.gd")
+const LanDiscovery := preload("res://game/network/lan_discovery.gd")
+const Player := preload("res://game/player/player.gd")
+const PlayerScene := preload("res://game/player/player.tscn")
+const Room := preload("res://game/arena/room.gd")
+const Controls := preload("res://game/ui/room_controls.gd")
 const SETTINGS_PATH := "user://settings.cfg"
 const PORT := 7000
 const JOIN_TIMEOUT := 9.0

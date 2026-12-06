@@ -1,7 +1,7 @@
 extends Node3D
 
-const Models := preload("res://models.gd")
-const Player := preload("res://player.gd")
+const Models := preload("res://game/player/models.gd")
+const Player := preload("res://game/player/player.gd")
 const HALF_WIDTH := 12.0
 const HALF_DEPTH := 9.0
 const SPAWNS := [Vector3(-5.4, 0.03, 5.2), Vector3(5.4, 0.03, 5.2)]

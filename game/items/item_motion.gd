@@ -1,7 +1,7 @@
 extends RefCounted
 
-const Catalog := preload("res://item_catalog.gd")
-const Charge := preload("res://arena_charge.gd")
+const Catalog := preload("res://game/items/item_catalog.gd")
+const Charge := preload("res://game/arena/arena_charge.gd")
 
 const MAIN_GRIP := Vector3(0, -0.051, -0.021)
 const SUPPORT_GRIP := Vector3(-0.031, -0.035, -0.066)

@@ -2,13 +2,13 @@ extends Node3D
 
 signal slots_changed(kinds: PackedInt32Array, selected: int, rounds: PackedInt32Array)
 
-const Player := preload("res://player.gd")
-const Catalog := preload("res://item_catalog.gd")
-const FX := preload("res://pistol_fx.gd")
-const Projectile := preload("res://arena_projectile.gd")
-const Motion := preload("res://item_motion.gd")
-const DropScene := preload("res://dropped_item.tscn")
-const Drop := preload("res://dropped_item.gd")
+const Player := preload("res://game/player/player.gd")
+const Catalog := preload("res://game/items/item_catalog.gd")
+const FX := preload("res://game/items/pistol_fx.gd")
+const Projectile := preload("res://game/arena/arena_projectile.gd")
+const Motion := preload("res://game/items/item_motion.gd")
+const DropScene := preload("res://game/items/dropped_item.tscn")
+const Drop := preload("res://game/items/dropped_item.gd")
 const SLOT_COUNT := 3
 const PICKUP_REACH := 2.0
 const DROP_REACH := 0.75

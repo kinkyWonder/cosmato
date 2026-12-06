@@ -1,10 +1,10 @@
 extends RefCounted
 
-const Models := preload("res://models.gd")
-const Blood := preload("res://arena_blood.gd")
-const Ragdoll := preload("res://pilot_ragdoll.gd")
-const Wave := preload("res://blast_wave.gd")
-const WaveShell := preload("res://shock_shell.gdshader")
+const Models := preload("res://game/player/models.gd")
+const Blood := preload("res://game/arena/arena_blood.gd")
+const Ragdoll := preload("res://game/player/pilot_ragdoll.gd")
+const Wave := preload("res://game/arena/blast_wave.gd")
+const WaveShell := preload("res://game/arena/shock_shell.gdshader")
 const RED := Color("#ce3f48")
 static var blast_sample: AudioStreamWAV
 static var echo_sample: AudioStreamWAV

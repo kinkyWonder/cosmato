@@ -1,9 +1,9 @@
 extends Node3D
 
-const Limbs := preload("res://pilot_limbs.gd")
-const Blood := preload("res://arena_blood.gd")
-const Projectile := preload("res://arena_projectile.gd")
-const Models := preload("res://models.gd")
+const Limbs := preload("res://game/player/pilot_limbs.gd")
+const Blood := preload("res://game/arena/arena_blood.gd")
+const Projectile := preload("res://game/arena/arena_projectile.gd")
+const Models := preload("res://game/player/models.gd")
 const LIMIT := 24
 
 var entries: Dictionary[int, Dictionary] = {}

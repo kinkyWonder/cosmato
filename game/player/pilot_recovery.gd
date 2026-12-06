@@ -1,6 +1,6 @@
 extends RefCounted
 
-const Limbs := preload("res://pilot_limbs.gd")
+const Limbs := preload("res://game/player/pilot_limbs.gd")
 
 var start: Array[Transform3D]
 var turning: Array[Transform3D] = []

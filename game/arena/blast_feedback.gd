@@ -1,7 +1,7 @@
 extends CanvasLayer
 
-const ArenaFx := preload("res://arena_fx.gd")
-const Vision := preload("res://concussion.gdshader")
+const ArenaFx := preload("res://game/arena/arena_fx.gd")
+const Vision := preload("res://game/arena/concussion.gdshader")
 const MAX_VISION_SECONDS := 4.0
 const WHITE_SECONDS := 0.66
 

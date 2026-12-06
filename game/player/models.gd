@@ -1,6 +1,6 @@
 extends RefCounted
 
-const PilotLeg := preload("res://pilot_leg.gd")
+const PilotLeg := preload("res://game/player/pilot_leg.gd")
 
 const COLOR_NAMES := ["Оранжевый", "Голубой", "Оливковый", "Серый"]
 const COLORS := [Color("#cf7e49"), Color("#679cb8"), Color("#8d9560"), Color("#a3a4a8")]

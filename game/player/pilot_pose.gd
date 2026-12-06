@@ -1,9 +1,9 @@
 extends RefCounted
 
-const PilotLeg := preload("res://pilot_leg.gd")
-const Limbs := preload("res://pilot_limbs.gd")
-const Catalog := preload("res://item_catalog.gd")
-const ItemMotion := preload("res://item_motion.gd")
+const PilotLeg := preload("res://game/player/pilot_leg.gd")
+const Limbs := preload("res://game/player/pilot_limbs.gd")
+const Catalog := preload("res://game/items/item_catalog.gd")
+const ItemMotion := preload("res://game/items/item_motion.gd")
 const MAX_HEAD_YAW := deg_to_rad(56.0)
 
 var model: Node3D

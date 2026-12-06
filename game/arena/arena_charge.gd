@@ -2,7 +2,7 @@ extends RigidBody3D
 
 signal burned_out(charge: RigidBody3D)
 
-const Models := preload("res://models.gd")
+const Models := preload("res://game/player/models.gd")
 const FUSE_SECONDS := 3.0
 const RED := Color("#b83c38")
 const WRAP := Color("#462c2b")

@@ -1,14 +1,14 @@
 [gd_scene load_steps=7 format=3]
 
-[ext_resource type="Script" path="res://main.gd" id="1"]
-[ext_resource type="Script" path="res://room.gd" id="2"]
-[ext_resource type="Script" path="res://interface.gd" id="3"]
+[ext_resource type="Script" path="res://game/session/main.gd" id="1"]
+[ext_resource type="Script" path="res://game/arena/room.gd" id="2"]
+[ext_resource type="Script" path="res://game/ui/interface.gd" id="3"]
 
-[ext_resource type="Script" path="res://room_inventory.gd" id="4"]
+[ext_resource type="Script" path="res://game/items/room_inventory.gd" id="4"]
 
-[ext_resource type="Script" path="res://room_chat.gd" id="5"]
+[ext_resource type="Script" path="res://game/network/room_chat.gd" id="5"]
 
-[ext_resource type="Script" path="res://room_arena.gd" id="6"]
+[ext_resource type="Script" path="res://game/arena/room_arena.gd" id="6"]
 
 [node name="RoomLink" type="Node"]
 script = ExtResource("1")

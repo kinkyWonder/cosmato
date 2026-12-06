@@ -2,7 +2,7 @@ extends Node
 
 signal rooms_changed(rooms: Array)
 
-const Interfaces := preload("res://lan_interfaces.gd")
+const Interfaces := preload("res://game/network/lan_interfaces.gd")
 const PORT := 7001
 const PROBE := "roomlink/2?"
 const RESPONSE := "roomlink/2"

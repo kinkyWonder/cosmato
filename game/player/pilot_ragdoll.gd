@@ -1,7 +1,7 @@
 extends Node3D
 
-const Limbs := preload("res://pilot_limbs.gd")
-const Models := preload("res://models.gd")
+const Limbs := preload("res://game/player/pilot_limbs.gd")
+const Models := preload("res://game/player/models.gd")
 const MASS := [12.0, 20.0, 4.5, 2.4, 1.65, 0.6, 2.4, 1.65, 0.6, 6.5, 3.6, 1.0, 6.5, 3.6, 1.0]
 const PADDING := [
 	Vector3(0, 0.02, 0), Vector3(0, 0.285, 0), Vector3(0, 0.153, 0),

@@ -1,6 +1,6 @@
 extends RefCounted
 
-const Room := preload("res://room.gd")
+const Room := preload("res://game/arena/room.gd")
 const RADIUS := 15.5
 const DURATION := 0.18
 const SPEED := RADIUS / DURATION

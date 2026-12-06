@@ -1,7 +1,7 @@
 extends RefCounted
 
-const Limbs := preload("res://pilot_limbs.gd")
-const Rig := preload("res://pilot_ragdoll.gd")
+const Limbs := preload("res://game/player/pilot_limbs.gd")
+const Rig := preload("res://game/player/pilot_ragdoll.gd")
 
 enum Result { EMBEDDED, THROUGH }
 

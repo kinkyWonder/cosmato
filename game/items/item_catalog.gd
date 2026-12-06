@@ -3,8 +3,8 @@ extends RefCounted
 enum Kind { NONE, DYNAMITE, PISTOL }
 enum Phase { EMPTY, DRAW, READY, HOLSTER, DROP, RELOAD, THROW_WINDUP, THROW_LIT, THROW_RECOVER }
 
-const Models := preload("res://models.gd")
-const Charge := preload("res://arena_charge.gd")
+const Models := preload("res://game/player/models.gd")
+const Charge := preload("res://game/arena/arena_charge.gd")
 const MAGAZINE := 8
 const DRAW_TIME := 0.34
 const HOLSTER_TIME := 0.25

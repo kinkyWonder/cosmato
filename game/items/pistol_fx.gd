@@ -1,6 +1,6 @@
 extends RefCounted
 
-const Models := preload("res://models.gd")
+const Models := preload("res://game/player/models.gd")
 static var report: AudioStreamWAV
 static var dry: AudioStreamWAV
 

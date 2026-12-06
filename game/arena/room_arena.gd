@@ -2,19 +2,19 @@ extends Node3D
 
 signal respawned(peer_id: int)
 
-const Player := preload("res://player.gd")
-const Limbs := preload("res://pilot_limbs.gd")
-const Charge := preload("res://arena_charge.gd")
-const ChargeScene := preload("res://arena_charge.tscn")
-const Catalog := preload("res://item_catalog.gd")
-const ItemMotion := preload("res://item_motion.gd")
-const Effects := preload("res://arena_fx.gd")
-const Wave := preload("res://blast_wave.gd")
+const Player := preload("res://game/player/player.gd")
+const Limbs := preload("res://game/player/pilot_limbs.gd")
+const Charge := preload("res://game/arena/arena_charge.gd")
+const ChargeScene := preload("res://game/arena/arena_charge.tscn")
+const Catalog := preload("res://game/items/item_catalog.gd")
+const ItemMotion := preload("res://game/items/item_motion.gd")
+const Effects := preload("res://game/arena/arena_fx.gd")
+const Wave := preload("res://game/arena/blast_wave.gd")
 const WAVE_RADIUS := Wave.RADIUS
-const Ragdoll := preload("res://pilot_ragdoll.gd")
-const Recovery := preload("res://pilot_recovery.gd")
-const Projectile := preload("res://arena_projectile.gd")
-const Blood := preload("res://arena_blood.gd")
+const Ragdoll := preload("res://game/player/pilot_ragdoll.gd")
+const Recovery := preload("res://game/player/pilot_recovery.gd")
+const Projectile := preload("res://game/arena/arena_projectile.gd")
+const Blood := preload("res://game/arena/arena_blood.gd")
 const BODY_INTERVAL := 0.05
 const BLOOD_INTERVAL := 0.26
 

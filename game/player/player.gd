@@ -1,15 +1,15 @@
 extends CharacterBody3D
 
-const Models := preload("res://models.gd")
-const Punctures := preload("res://pilot_punctures.gd")
-const Catalog := preload("res://item_catalog.gd")
-const ItemMotion := preload("res://item_motion.gd")
-const HeldView := preload("res://held_item_view.gd")
-const Blood := preload("res://arena_blood.gd")
-const BlastFeedback := preload("res://blast_feedback.gd")
-const PilotPose := preload("res://pilot_pose.gd")
-const Limbs := preload("res://pilot_limbs.gd")
-const Controls := preload("res://room_controls.gd")
+const Models := preload("res://game/player/models.gd")
+const Punctures := preload("res://game/player/pilot_punctures.gd")
+const Catalog := preload("res://game/items/item_catalog.gd")
+const ItemMotion := preload("res://game/items/item_motion.gd")
+const HeldView := preload("res://game/items/held_item_view.gd")
+const Blood := preload("res://game/arena/arena_blood.gd")
+const BlastFeedback := preload("res://game/arena/blast_feedback.gd")
+const PilotPose := preload("res://game/player/pilot_pose.gd")
+const Limbs := preload("res://game/player/pilot_limbs.gd")
+const Controls := preload("res://game/ui/room_controls.gd")
 enum Posture { UPRIGHT, RAGDOLL, RECOVERING }
 const WALK_SPEED := 3.4
 const SPRINT_SPEED := 5.8
