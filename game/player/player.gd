@@ -65,6 +65,8 @@ var applied_drift := Vector2.ZERO
 var blast_feedback: BlastFeedback
 var vision: Vision
 var blood_loss := 0.0
+var critical := false
+var critical_age := -1.0
 var throw_recoil := 0.0
 var eye_height := EYE_HEIGHT
 var input_enabled := false
@@ -150,7 +152,7 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if input_enabled and event is InputEventMouseMotion:
+	if input_enabled and not critical and event is InputEventMouseMotion:
 		var look_speed := LOOK_SPEED * (mouse_sensitivity / DEFAULT_SENSITIVITY)
 		look_yaw = wrapf(look_yaw - event.screen_relative.x * look_speed, -PI, PI)
 		look_pitch = clampf(look_pitch - event.screen_relative.y * look_speed, -MAX_PITCH, MAX_PITCH)
@@ -174,16 +176,17 @@ func _physics_process(delta: float) -> void:
 	rotation.y = look_yaw
 	var grounded := is_on_floor()
 	var legs := Limbs.full_legs(limb_mask)
-	var wants_crouch := input_enabled and legs == 2 and Controls.held("crouch")
+	var control := input_enabled and not critical
+	var wants_crouch := control and legs == 2 and Controls.held("crouch")
 	if wants_crouch or (crouched and not _has_standing_clearance()):
 		_set_crouched(true)
 	else:
 		_set_crouched(false)
 	net_crouched = crouched
 	var direction := Vector2.ZERO
-	if input_enabled and Limbs.supports(limb_mask) > 0:
+	if control and Limbs.supports(limb_mask) > 0:
 		direction = Controls.movement()
-	var sprinting := input_enabled and legs == 2 and not crouched and not direction.is_zero_approx() \
+	var sprinting := control and legs == 2 and not crouched and not direction.is_zero_approx() \
 		and held_phase != Catalog.Phase.RELOAD and not wants_item_sight() and Controls.held("sprint")
 	net_sprinting = sprinting
 	var target_speed := SPRINT_SPEED if sprinting else Limbs.walking_speed(limb_mask)
@@ -193,7 +196,7 @@ func _physics_process(delta: float) -> void:
 	var horizontal := Vector2(velocity.x, velocity.z) - applied_drift
 	var target := Vector2(move_direction.x, move_direction.z) * target_speed
 
-	var jumping := grounded and input_enabled and legs == 2 and not crouched and Input.is_action_just_pressed("jump")
+	var jumping := grounded and control and legs == 2 and not crouched and Input.is_action_just_pressed("jump")
 	horizontal = _steer(horizontal, target, sprinting, grounded and not jumping, delta)
 	blast_drift = blast_drift.move_toward(Vector2.ZERO, (13.0 if grounded else 4.2) * delta)
 	applied_drift = blast_drift
@@ -269,8 +272,10 @@ func _follow_head(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	impact_age += delta
+	if critical:
+		critical_age += delta
 	if vision:
-		vision.present(Damage.vision_dim(blood_loss), -1.0)
+		vision.present(Damage.vision_dim(blood_loss), critical_age if critical else -1.0)
 	stagger = stagger.lerp(Vector2.ZERO, 1.0 - exp(-9.0 * delta))
 	if posture != Posture.UPRIGHT:
 		_display_physical_pose(delta)
@@ -405,8 +410,17 @@ func _update_held(delta: float) -> void:
 
 
 
+func set_critical() -> void:
+	if critical:
+		return
+	critical = true
+	critical_age = 0.0
+	net_sprinting = false
+	net_crouched = false
+
+
 func can_use_items() -> bool:
-	return posture == Posture.UPRIGHT and Limbs.supports(limb_mask) > 0 and Limbs.throwing_hand(limb_mask) >= 0
+	return not critical and posture == Posture.UPRIGHT and Limbs.supports(limb_mask) > 0 and Limbs.throwing_hand(limb_mask) >= 0
 
 
 func receive_impact(impulse: Vector3, strength: float, echo: Dictionary, use_character: bool) -> void:
@@ -486,6 +500,8 @@ func _display_physical_pose(delta: float) -> void:
 	var pitch := look_pitch if is_multiplayer_authority() else net_pitch
 	var turn := Vector2(clampf(angle_difference(body_heading, yaw), -1.02, 1.02),
 		clampf(pitch, -0.75, 0.65))
+	if critical:
+		turn = Vector2.ZERO
 	if settled_body:
 		# Neck flexion gives a resting pilot a view out into the room.
 		turn.y = clampf(turn.y + physical_frame[Limbs.Part.HEAD].basis.z.y * 0.42, -0.94, 0.91)
@@ -497,7 +513,7 @@ func _display_physical_pose(delta: float) -> void:
 	shot_turn = Vector2.ZERO
 	var helmet := pose.parts[Limbs.Part.HEAD].global_transform
 	# Keep control relative to the resting helmet, with less roll during the tumble.
-	var desired := helmet.basis if settled_body else Basis.from_euler(Vector3(pitch * 0.45, yaw, 0)).slerp(helmet.basis, 0.40)
+	var desired := helmet.basis if settled_body or critical else Basis.from_euler(Vector3(pitch * 0.45, yaw, 0)).slerp(helmet.basis, 0.40)
 	var gaze := -desired.z
 	if settled_body and absf(gaze.y) < 0.98:
 		desired = desired.slerp(Basis.looking_at(gaze, Vector3.UP), 0.32).orthonormalized()
@@ -596,6 +612,8 @@ func apply_arena_state(mask: int, life: int, held: bool) -> void:
 		impact_turn = Vector3.ZERO
 		punctures.clear()
 		blood_loss = 0.0
+		critical = false
+		critical_age = -1.0
 		net_motion = Vector3.ZERO
 		pose.restore_rest()
 		position = arena_spawn_at

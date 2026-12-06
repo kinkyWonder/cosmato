@@ -77,6 +77,8 @@ func send_roster(peer_id: int) -> void:
 		var book := damage_books[id]
 		if book.blood_loss > 0.0:
 			receive_vitals.rpc_id(peer_id, id, book.life, book.blood_loss)
+		if book.critical:
+			critical_state.rpc_id(peer_id, id, book.life)
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -121,6 +123,7 @@ func _physics_process(delta: float) -> void:
 	var snapshots: Array[Dictionary] = []
 	if snapshots_due:
 		body_time = maxf(0.0, body_time - BODY_INTERVAL)
+	_tick_critical(delta)
 	_tick_remaining_bodies(delta, snapshots_due, snapshots)
 	if snapshots_due and not snapshots.is_empty():
 		receive_body_frames.rpc(snapshots)
@@ -145,7 +148,8 @@ func _tick_remaining_bodies(delta: float, snapshots_due: bool, snapshots: Array[
 		var pilot := _pilot(peer_id)
 		var rig := falling[peer_id]
 		var settled := rig.settled(delta)
-		if settled and Limbs.supports(pilot.limb_mask) > 0 and _try_recover(peer_id, pilot, rig.frame()):
+		if settled and not _is_critical(peer_id, pilot) and Limbs.supports(pilot.limb_mask) > 0 \
+				and _try_recover(peer_id, pilot, rig.frame()):
 			continue
 		if snapshots_due:
 			_save_frame(snapshots, peer_id, pilot, rig.frame(), settled)
@@ -359,8 +363,19 @@ func _detonate(body: RigidBody3D) -> void:
 				# Plane-only echo of a wall the shock cannot reach directly.
 				echo.gain = float(echo.gain) * 0.42
 		var contacts := _blast_losses(book, pilot.limb_mask, parts)
-		apply_hit(pilot, point, impulse, contacts, shock, Wave.damage_at(distance) * body_open >= 2.4, echo)
+		var critical := _blast_head_critical(book, parts)
+		if critical:
+			_make_critical(peer_id, pilot, book)
+		apply_hit(pilot, point, impulse, contacts, shock, critical or Wave.damage_at(distance) * body_open >= 2.4, echo)
 	charge.queue_free()
+
+
+func _blast_head_critical(book: Damage, parts: Array[Dictionary]) -> bool:
+	for entry in parts:
+		if int(entry.part) == Limbs.Part.HEAD:
+			return float(entry.amount) >= Damage.HEAD_BLAST_CRITICAL \
+				or book.severity(Limbs.Part.HEAD) >= Damage.HEAD_SEVERITY_CRITICAL
+	return false
 
 
 func _body_exposure(parts: Array[Dictionary], head_only: bool) -> float:
@@ -432,8 +447,14 @@ func _point_impact(hit: Dictionary, profile: Dictionary, distance: float) -> voi
 		force_down = absf(lateral.normalized().dot(facing)) < 0.62 or not victim.net_grounded
 	var impulse := lateral.normalized() * force * (1.0 if force_down else 0.62)
 	impulse.y = clampf(direction.y, -0.5, 0.5) * force * 0.48
-	var contacts := _point_losses(_book(peer, victim), victim.limb_mask, hit, profile, distance)
+	var book := _book(peer, victim)
+	var contacts := _point_losses(book, victim.limb_mask, hit, profile, distance)
 	if not contacts.is_empty() and is_leg:
+		force_down = true
+	if part == Limbs.Part.HEAD and not book.critical \
+			and rng.randf() < Damage.head_critical_chance(distance, book.severity(part), profile):
+		_make_critical(peer, victim, book)
+	if book.critical:
 		force_down = true
 	apply_hit(victim, hit.world, impulse, contacts, 0.0, force_down)
 	var record := {"id": hit.id, "profile": hit.profile, "part": part, "entry": hit.entry,
@@ -458,6 +479,38 @@ func _point_losses(book: Damage, mask: int, hit: Dictionary, profile: Dictionary
 	if rng.randf() < Damage.point_loss_chance(book.severity(part), joint.proximity, profile):
 		contacts.append({"limb": limb, "state": state})
 	return contacts
+
+
+func _make_critical(peer_id: int, pilot: Player, book: Damage) -> void:
+	if book.critical:
+		return
+	book.critical = true
+	book.critical_left = Damage.CRITICAL_RESPAWN
+	critical_state.rpc(peer_id, pilot.arena_life)
+
+
+func _is_critical(peer_id: int, pilot: Player) -> bool:
+	var book: Damage = damage_books.get(peer_id)
+	return book != null and book.life == pilot.arena_life and book.critical
+
+
+func _tick_critical(delta: float) -> void:
+	for peer_id in damage_books.keys():
+		var book := damage_books[peer_id]
+		var pilot := _pilot(peer_id)
+		if not pilot or not book.critical or book.respawn_sent or book.life != pilot.arena_life:
+			continue
+		book.critical_left -= delta
+		if book.critical_left <= 0.0:
+			book.respawn_sent = true
+			_respawn_peer(peer_id)
+
+
+@rpc("authority", "call_local", "reliable")
+func critical_state(peer_id: int, life: int) -> void:
+	var pilot := _pilot(peer_id)
+	if pilot and pilot.arena_life == life:
+		pilot.set_critical()
 
 
 func _book(peer_id: int, pilot: Player) -> Damage:

@@ -65,7 +65,7 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	if is_instance_valid(local_player):
-		ui.show_sight(local_player.sight_weight > 0.54)
+		ui.show_sight(local_player.sight_weight > 0.54 or local_player.critical)
 	if session == Session.HOST:
 		discovery.occupied = not multiplayer.get_peers().is_empty()
 	elif session == Session.JOINING:
