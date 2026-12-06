@@ -8,6 +8,9 @@ signal resume_requested
 signal exit_requested
 
 const LanDiscovery := preload("res://lan_discovery.gd")
+const Inventory := preload("res://room_inventory.gd")
+const SLOT_SIZE := 46.0
+const SLOT_GAP := 8
 const Models := preload("res://models.gd")
 const TEXT := Color("#edeff0")
 const MUTED := Color("#aeb5b6")
@@ -25,6 +28,11 @@ var overlay: Control
 var hud: Control
 var room_list: ItemList
 var aim_dot: Panel
+var hotbar: HBoxContainer
+var slot_panels: Array[Panel] = []
+var slot_icons: Array[ColorRect] = []
+var inactive_slot_style: StyleBoxFlat
+var active_slot_style: StyleBoxFlat
 var direct_toggle: Button
 var direct_row: HBoxContainer
 var direct_address: LineEdit
@@ -124,6 +132,7 @@ IPv4 для прямого входа:
 func show_pause(paused: bool) -> void:
 	overlay.visible = paused
 	aim_dot.visible = not paused
+	hotbar.visible = not paused
 
 
 func _choose_color(index: int) -> void:
@@ -275,6 +284,55 @@ func _build_hud() -> void:
 	aim_dot.offset_right = 2.0
 	aim_dot.offset_top = -2.0
 	aim_dot.offset_bottom = 2.0
+	_build_hotbar()
+
+
+func _build_hotbar() -> void:
+	inactive_slot_style = _style(Color("#1b1e20e8"), BORDER)
+	active_slot_style = _style(Color("#252d2bec"), ACCENT)
+	active_slot_style.set_border_width_all(2)
+	hotbar = HBoxContainer.new()
+	hotbar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hotbar.add_theme_constant_override("separation", SLOT_GAP)
+	hud.add_child(hotbar)
+	hotbar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	var width := SLOT_SIZE * Inventory.SLOT_COUNT + SLOT_GAP * (Inventory.SLOT_COUNT - 1)
+	hotbar.offset_left = -width / 2.0
+	hotbar.offset_right = width / 2.0
+	hotbar.offset_top = -20.0 - SLOT_SIZE
+	hotbar.offset_bottom = -20.0
+
+	for index in range(Inventory.SLOT_COUNT):
+		var panel := Panel.new()
+		panel.custom_minimum_size = Vector2(SLOT_SIZE, SLOT_SIZE)
+		panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hotbar.add_child(panel)
+		slot_panels.append(panel)
+		var number := Label.new()
+		number.text = str(index + 1)
+		number.position = Vector2(6, 3)
+		number.add_theme_font_size_override("font_size", 12)
+		number.add_theme_color_override("font_color", MUTED)
+		number.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		panel.add_child(number)
+		var icon := ColorRect.new()
+		icon.color = ACCENT
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		panel.add_child(icon)
+		icon.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+		icon.offset_left = -6
+		icon.offset_top = -6
+		icon.offset_right = 6
+		icon.offset_bottom = 6
+		slot_icons.append(icon)
+	set_inventory(PackedInt32Array(Inventory.EMPTY_SLOTS), 0)
+
+
+func set_inventory(slots: PackedInt32Array, selected: int) -> void:
+	for index in range(slot_panels.size()):
+		slot_panels[index].add_theme_stylebox_override(
+			"panel", active_slot_style if index == selected else inactive_slot_style)
+		slot_icons[index].visible = slots[index] != 0
 
 
 func _build_overlay() -> void:

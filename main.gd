@@ -12,6 +12,7 @@ enum Session { MENU, HOST, JOINING, GUEST }
 @onready var players: Node3D = $Players
 @onready var spawner: MultiplayerSpawner = $Spawner
 @onready var menu_camera: Camera3D = $Room/MenuCamera
+@onready var inventory = $Inventory
 @onready var ui = $Interface
 
 var session := Session.MENU
@@ -37,6 +38,7 @@ func _ready() -> void:
 	ui.cancel_requested.connect(_leave_room)
 	ui.resume_requested.connect(_set_paused.bind(false))
 	ui.exit_requested.connect(_leave_room)
+	inventory.slots_changed.connect(ui.set_inventory)
 	discovery.rooms_changed.connect(ui.set_rooms)
 	add_child(discovery)
 	_browse_rooms()
@@ -52,9 +54,13 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if is_instance_valid(local_player) and event.is_action_pressed("ui_cancel"):
+	if not is_instance_valid(local_player):
+		return
+	if event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
 		_set_paused(not paused)
+	elif not paused and inventory.handle_input(event):
+		get_viewport().set_input_as_handled()
 
 
 func _host_room(color_id: int) -> void:
@@ -69,6 +75,7 @@ func _host_room(color_id: int) -> void:
 	multiplayer.multiplayer_peer = peer
 	active_room = discovery.room_name if advertised else "Комната · вход по IP"
 	var player := spawner.spawn({"peer_id": 1, "slot": 0, "color_id": color_id})
+	inventory.add_player(1)
 	_enter_game(player, active_room)
 
 
@@ -125,6 +132,7 @@ func register_guest(color_id: int, client_version: String) -> void:
 		return
 	if color_id < 0 or color_id >= Models.COLOR_NAMES.size():
 		color_id = 0
+	inventory.add_player(peer_id)
 	spawner.spawn({"peer_id": peer_id, "slot": 1, "color_id": color_id})
 
 
@@ -157,6 +165,7 @@ func _on_peer_disconnected(peer_id: int) -> void:
 	if session == Session.HOST:
 		var player := players.get_node_or_null(str(peer_id))
 		if player:
+			inventory.remove_player(peer_id, player)
 			player.queue_free()
 
 
@@ -177,6 +186,7 @@ func _on_focus_exited() -> void:
 
 func _enter_game(player: Node, info: String) -> void:
 	local_player = player
+	inventory.enter(player)
 	var addresses := PackedStringArray()
 	if session == Session.HOST:
 		addresses = LanDiscovery.Interfaces.ipv4_addresses()
@@ -191,6 +201,7 @@ func _leave_room(message := "") -> void:
 		multiplayer.multiplayer_peer.close()
 		multiplayer.multiplayer_peer = null
 	local_player = null
+	inventory.stop()
 	for player in players.get_children():
 		players.remove_child(player)
 		player.queue_free()
