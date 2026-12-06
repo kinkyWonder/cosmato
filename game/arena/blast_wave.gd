@@ -1,7 +1,7 @@
 extends RefCounted
 
 const Room := preload("res://game/arena/room.gd")
-const RADIUS := 15.5
+const RADIUS := 21.0
 const DURATION := 0.18
 const SPEED := RADIUS / DURATION
 # Direct blast damage on an exposed body part falls off with distance from the
@@ -12,8 +12,16 @@ const DAMAGE_PEAK := 8.0
 const DAMAGE_FALLOFF := 1.6
 
 
+const PLATEAU := 3.0
+# A solid obstacle between the charge and the listener leaves this share of
+# the direct shock. Reflections add on the side that faces the wall.
+const SHADOWED := 0.38
+const REFLECTION_GAIN := 0.62
+const COVER_REFLECTION_GAIN := 0.48
+
+
 static func strength_at(distance: float) -> float:
-	return 1.0 - smoothstep(2.2, RADIUS, distance)
+	return 1.0 - smoothstep(PLATEAU, RADIUS, distance)
 
 
 static func damage_at(distance: float) -> float:
@@ -58,6 +66,66 @@ static func reflection(source: Vector3, listener: Vector3) -> Dictionary:
 		return {}
 	return {"point": point, "delay": clampf(shortest / SPEED, 0.15, 0.32),
 		"gain": lerpf(1.0, 0.34, clampf(shortest / (RADIUS * 1.65), 0.0, 1.0))}
+
+
+# Strongest single bounce of the shock from an outer wall or a face of an inner
+# cover wall that reaches the listener along an unobstructed path.
+static func strongest_bounce(space: PhysicsDirectSpaceState3D, source: Vector3, listener: Vector3,
+		cover: PackedVector3Array) -> Dictionary:
+	var best := {}
+	for face in faces(cover):
+		var bounce := _bounce(space, source, listener, face)
+		if not bounce.is_empty() and (best.is_empty() or float(bounce.power) > float(best.power)):
+			best = bounce
+	return best
+
+
+static func faces(cover: PackedVector3Array) -> Array[Dictionary]:
+	var list: Array[Dictionary] = []
+	for wall in _walls():
+		var normal: Vector3 = wall.normal
+		# Outer walls face inward, toward the room centre.
+		list.append({"normal": -normal, "center": normal * float(wall.offset) + Vector3.UP * 2.9,
+			"half": Vector2(maxf(Room.HALF_WIDTH, Room.HALF_DEPTH) + 0.5, 2.9), "gain": REFLECTION_GAIN})
+	for index in range(0, cover.size() - 1, 2):
+		var center := cover[index]
+		var size := cover[index + 1]
+		for axis in [Vector3.RIGHT, Vector3.LEFT, Vector3.BACK, Vector3.FORWARD]:
+			var across := absf(axis.x) * size.x + absf(axis.z) * size.z
+			var along := absf(axis.z) * size.x + absf(axis.x) * size.z
+			list.append({"normal": axis, "center": center + axis * across * 0.5,
+				"half": Vector2(along * 0.5, size.y * 0.5), "gain": COVER_REFLECTION_GAIN})
+	return list
+
+
+static func _bounce(space: PhysicsDirectSpaceState3D, source: Vector3, listener: Vector3, face: Dictionary) -> Dictionary:
+	var normal: Vector3 = face.normal
+	var center: Vector3 = face.center
+	var source_side := (source - center).dot(normal)
+	var listener_side := (listener - center).dot(normal)
+	if source_side <= 0.02 or listener_side <= 0.02:
+		return {}
+	var mirrored := source - normal * 2.0 * source_side
+	var ray := mirrored - listener
+	var t := listener_side / (listener_side + source_side)
+	var point := listener + ray * t
+	var tangent := Vector3.UP.cross(normal).normalized()
+	var offset := point - center
+	var half: Vector2 = face.half
+	if absf(offset.dot(tangent)) > half.x or absf(offset.y) > half.y:
+		return {}
+	var lifted := point + normal * 0.03
+	if space:
+		for leg in [[source, lifted], [lifted, listener]]:
+			var query := PhysicsRayQueryParameters3D.create(leg[0], leg[1], 1)
+			if not space.intersect_ray(query).is_empty():
+				return {}
+	var length := ray.length()
+	var power := strength_at(length) * float(face.gain)
+	if power <= 0.01:
+		return {}
+	return {"point": point, "normal": normal, "power": power, "length": length,
+		"delay": clampf(length / SPEED, 0.04, 0.32), "gain": power / maxf(0.01, strength_at(source.distance_to(listener)))}
 
 
 static func _walls() -> Array[Dictionary]:

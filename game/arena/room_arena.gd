@@ -23,6 +23,7 @@ const BLOOD_INTERVAL := 0.26
 @onready var charges: Node3D = $Charges
 @onready var charge_spawner: MultiplayerSpawner = $ChargeSpawner
 @onready var effects: Node3D = $Effects
+@onready var room = $"../Room"
 
 var states: Dictionary[int, Dictionary] = {}
 var active_charges: Dictionary[int, Charge] = {}
@@ -331,25 +332,42 @@ func _detonate(body: RigidBody3D) -> void:
 			continue
 		var parts := Damage.blast_parts(space, origin, frame, pilot.limb_mask)
 		var book := _book(peer_id, pilot)
-		var body_open := _body_exposure(parts)
+		var body_open := _body_exposure(parts, false)
+		var head_open := _body_exposure(parts, true)
 		var horizontal := Vector3(radial.x, 0.0, radial.z)
 		var fallback := Vector3.FORWARD.rotated(Vector3.UP, pilot.net_body_yaw)
 		var direction := horizontal.normalized() if horizontal.length() > 0.05 else fallback
-		var strength := Wave.strength_at(distance) * lerpf(0.4, 1.0, body_open)
-		var force := strength * strength
+		var direct := Wave.strength_at(distance)
+		var head := frame[Limbs.Part.HEAD] * Vector3(0, 0.157, -0.18)
+		var bounce := Wave.strongest_bounce(space, origin, head, room.cover_layout)
+		var reflected := float(bounce.get("power", 0.0))
+		# Solid cover weakens the direct shock; a nearby wall on the open side adds its echo.
+		var push := direct * lerpf(Wave.SHADOWED, 1.0, body_open)
+		var force := push * push
 		var elevation := clampf(radial.y / maxf(0.65, horizontal.length()), -0.5, 0.63)
-		var impulse := direction * (0.50 * strength + 7.5 * force) + Vector3.UP * (elevation * force * 2.8)
-		var echo := Wave.reflection(point, frame[Limbs.Part.HEAD] * Vector3(0, 0.157, -0.18))
+		var impulse := direction * (0.50 * push + 7.5 * force) + Vector3.UP * (elevation * force * 2.8)
+		if not bounce.is_empty():
+			var back: Vector3 = bounce.normal
+			impulse += Vector3(back.x, 0.0, back.z) * (reflected * 0.5 + 3.2 * reflected * reflected)
+		var shock := clampf(direct * lerpf(Wave.SHADOWED, 1.0, head_open) + reflected * 0.55, 0.0, 1.0)
+		var echo := {}
+		if not bounce.is_empty():
+			echo = {"point": bounce.point, "delay": bounce.delay, "gain": clampf(reflected / maxf(0.05, shock), 0.0, 1.0)}
+		else:
+			echo = Wave.reflection(point, head)
+			if not echo.is_empty():
+				# Plane-only echo of a wall the shock cannot reach directly.
+				echo.gain = float(echo.gain) * 0.42
 		var contacts := _blast_losses(book, pilot.limb_mask, parts)
-		apply_hit(pilot, point, impulse, contacts, strength, Wave.damage_at(distance) * body_open >= 2.4, echo)
+		apply_hit(pilot, point, impulse, contacts, shock, Wave.damage_at(distance) * body_open >= 2.4, echo)
 	charge.queue_free()
 
 
-func _body_exposure(parts: Array[Dictionary]) -> float:
+func _body_exposure(parts: Array[Dictionary], head_only: bool) -> float:
 	var total := 0.0
 	var count := 0
 	for entry in parts:
-		if int(entry.part) <= Limbs.Part.HEAD:
+		if (int(entry.part) == Limbs.Part.HEAD) if head_only else (int(entry.part) <= Limbs.Part.HEAD):
 			total += float(entry.exposure)
 			count += 1
 	return total / float(count) if count > 0 else 0.0
