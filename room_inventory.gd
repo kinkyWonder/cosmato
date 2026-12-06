@@ -50,7 +50,7 @@ func enter(player: Player) -> void:
 	selected_slot = 0
 	local_actions.clear()
 	aim_sent = false
-	if multiplayer.is_server():
+	if multiplayer.is_server() and inventories.has(multiplayer.get_unique_id()):
 		_send_slots(multiplayer.get_unique_id())
 	else:
 		local_slots.fill(0)
