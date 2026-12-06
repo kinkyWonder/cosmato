@@ -33,6 +33,7 @@ func _ready() -> void:
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	ui.host_requested.connect(_host_room)
 	ui.join_requested.connect(_join_room)
+	ui.direct_requested.connect(_join_direct)
 	ui.cancel_requested.connect(_leave_room)
 	ui.resume_requested.connect(_set_paused.bind(false))
 	ui.exit_requested.connect(_leave_room)
@@ -47,7 +48,7 @@ func _process(delta: float) -> void:
 	elif session == Session.JOINING:
 		join_remaining -= delta
 		if join_remaining <= 0.0:
-			_leave_room("Комната не ответила. Выбери её снова или проверь подключение к Wi-Fi.")
+			_leave_room("Хост не ответил. Проверь общую сеть Wi-Fi или Radmin VPN.")
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -63,16 +64,12 @@ func _host_room(color_id: int) -> void:
 	if peer.create_server(PORT, 1) != OK:
 		ui.show_menu("Не удалось открыть UDP-порт %d. Возможно, комната уже запущена." % PORT)
 		return
-	if discovery.start_host() != OK:
-		peer.close()
-		ui.show_menu("Не удалось запустить поиск комнаты на хосте.")
-		_browse_rooms()
-		return
+	var advertised := discovery.start_host() == OK
 	session = Session.HOST
 	multiplayer.multiplayer_peer = peer
-	active_room = discovery.room_name
+	active_room = discovery.room_name if advertised else "Комната · вход по IP"
 	var player := spawner.spawn({"peer_id": 1, "slot": 0, "color_id": color_id})
-	_enter_game(player, "Твоя комната · %s" % active_room)
+	_enter_game(player, active_room)
 
 
 func _join_room(room_id: String, color_id: int) -> void:
@@ -82,34 +79,59 @@ func _join_room(room_id: String, color_id: int) -> void:
 	if room.is_empty() or room.seats >= 2:
 		ui.show_menu("Эта комната больше недоступна.")
 		return
+	if room.version != LanDiscovery.game_version():
+		ui.show_menu("У комнаты другая версия игры.")
+		return
+	_connect_to_room(room.address, room.name, color_id)
+
+
+func _join_direct(address: String, color_id: int) -> void:
+	if session != Session.MENU:
+		return
+	if not address.is_valid_ip_address() or ":" in address:
+		ui.show_menu("Введи IPv4 хоста, который виден в игре или в Radmin VPN.")
+		return
+	_connect_to_room(address, "Прямое подключение", color_id)
+
+
+func _connect_to_room(address: String, title: String, color_id: int) -> void:
 	var peer := ENetMultiplayerPeer.new()
-	if peer.create_client(room.address, PORT) != OK:
-		ui.show_menu("Не удалось начать подключение. Выбери комнату и попробуй снова.")
+	if peer.create_client(address, PORT) != OK:
+		ui.show_menu("Не удалось начать подключение. Проверь доступность хоста.")
 		return
 	session = Session.JOINING
 	join_remaining = JOIN_TIMEOUT
 	guest_color = color_id
-	active_room = room.name
+	active_room = title
 	discovery.stop()
 	multiplayer.multiplayer_peer = peer
-	ui.set_linking(true, "Подключение к %s…" % active_room)
+	ui.set_linking(true, "Подключение…")
 
 
 func _request_spawn() -> void:
 	if session == Session.JOINING:
-		register_guest.rpc_id(1, guest_color)
+		register_guest.rpc_id(1, guest_color, LanDiscovery.game_version())
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func register_guest(color_id: int) -> void:
+func register_guest(color_id: int, client_version: String) -> void:
 	if session != Session.HOST:
 		return
 	var peer_id := multiplayer.get_remote_sender_id()
 	if peer_id <= 1 or players.has_node(str(peer_id)):
 		return
+	if client_version != LanDiscovery.game_version():
+		join_rejected.rpc_id(peer_id, LanDiscovery.game_version())
+		return
 	if color_id < 0 or color_id >= Models.COLOR_NAMES.size():
 		color_id = 0
 	spawner.spawn({"peer_id": peer_id, "slot": 1, "color_id": color_id})
+
+
+@rpc("authority", "call_remote", "reliable")
+func join_rejected(host_version: String) -> void:
+	if session == Session.JOINING:
+		_leave_room("У хоста версия %s. Запусти одинаковую версию на обоих ПК." % host_version)
 
 
 func _make_player(data: Dictionary) -> Node:
@@ -128,7 +150,7 @@ func _make_player(data: Dictionary) -> Node:
 func _on_player_spawned(player: Node) -> void:
 	if session == Session.JOINING and player.is_multiplayer_authority():
 		session = Session.GUEST
-		_enter_game(player, "Комната · %s" % active_room)
+		_enter_game(player, active_room)
 
 
 func _on_peer_disconnected(peer_id: int) -> void:
@@ -155,7 +177,11 @@ func _on_focus_exited() -> void:
 
 func _enter_game(player: Node, info: String) -> void:
 	local_player = player
-	ui.enter_game(info)
+	var addresses := PackedStringArray()
+	if session == Session.HOST:
+		addresses = LanDiscovery.Interfaces.ipv4_addresses()
+		addresses.remove_at(addresses.find("127.0.0.1"))
+	ui.enter_game(info, addresses)
 	_set_paused(false)
 
 

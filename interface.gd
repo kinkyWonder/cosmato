@@ -2,10 +2,12 @@ extends CanvasLayer
 
 signal host_requested(color_id: int)
 signal join_requested(room_id: String, color_id: int)
+signal direct_requested(address: String, color_id: int)
 signal cancel_requested
 signal resume_requested
 signal exit_requested
 
+const LanDiscovery := preload("res://lan_discovery.gd")
 const Models := preload("res://models.gd")
 const TEXT := Color("#edeff0")
 const MUTED := Color("#aeb5b6")
@@ -23,6 +25,10 @@ var overlay: Control
 var hud: Control
 var room_list: ItemList
 var aim_dot: Panel
+var direct_toggle: Button
+var direct_row: HBoxContainer
+var direct_address: LineEdit
+var direct_button: Button
 var linking_room := false
 var status: Label
 var connection_info: Label
@@ -55,8 +61,12 @@ func show_menu(message := "") -> void:
 
 func set_linking(linking: bool, message: String) -> void:
 	status.text = message
+	status.visible = not message.is_empty()
 	linking_room = linking
 	host_button.disabled = linking
+	direct_toggle.disabled = linking
+	direct_row.visible = not linking and direct_toggle.button_pressed
+	direct_address.editable = not linking
 	_update_join_button()
 	cancel_button.visible = linking
 	for button in color_buttons:
@@ -67,7 +77,7 @@ func set_rooms(rooms: Array) -> void:
 	var selected := _selected_room()
 	room_list.clear()
 	if rooms.is_empty():
-		room_list.add_item("Пока нет комнат. Поиск идёт автоматически.", null, false)
+		room_list.add_item("Поиск комнат в Wi-Fi и VPN…", null, false)
 		room_list.set_item_custom_fg_color(0, MUTED)
 	else:
 		rooms.sort_custom(func(a: Dictionary, b: Dictionary):
@@ -77,10 +87,14 @@ func set_rooms(rooms: Array) -> void:
 				return a.name.naturalnocasecmp_to(b.name) < 0
 			return a.id < b.id)
 		for room: Dictionary in rooms:
-			var index := room_list.add_item("%s   ·   %d/2" % [room.name, room.seats])
+			var compatible: bool = room.version == LanDiscovery.game_version()
+			var title := "%s   ·   %d/2" % [room.name, room.seats]
+			if not compatible:
+				title += "   ·   v%s" % room.version
+			var index := room_list.add_item(title)
 			room_list.set_item_metadata(index, room.id)
-			room_list.set_item_disabled(index, room.seats >= 2)
-			if room.id == selected and room.seats < 2:
+			room_list.set_item_disabled(index, room.seats >= 2 or not compatible)
+			if room.id == selected and compatible and room.seats < 2:
 				room_list.select(index)
 	_update_join_button()
 
@@ -94,11 +108,14 @@ func _selected_room() -> String:
 
 func _update_join_button() -> void:
 	join_button.disabled = linking_room or _selected_room().is_empty()
+	direct_button.disabled = linking_room or direct_address.text.strip_edges().is_empty()
 
 
-func enter_game(info: String) -> void:
+func enter_game(info: String, addresses := PackedStringArray()) -> void:
 	connection_info.text = info
-	pause_info.text = info
+	pause_info.text = info if addresses.is_empty() else info + "
+IPv4 для прямого входа:
+" + ", ".join(addresses)
 	main_menu.hide()
 	hud.show()
 	overlay.hide()
@@ -151,7 +168,7 @@ func _build_menu() -> void:
 	host_button.pressed.connect(func(): host_requested.emit(selected_color))
 	_label(menu, "Локальные комнаты", 18)
 	room_list = ItemList.new()
-	room_list.custom_minimum_size = Vector2(0, 105)
+	room_list.custom_minimum_size = Vector2(0, 88)
 	room_list.add_theme_font_size_override("font_size", 16)
 	room_list.add_theme_color_override("font_color", TEXT)
 	room_list.add_theme_stylebox_override("panel", _style(INK, BORDER))
@@ -163,6 +180,29 @@ func _build_menu() -> void:
 	menu.add_child(room_list)
 	join_button = _button(menu, "Подключиться")
 	join_button.pressed.connect(_request_join)
+	direct_toggle = _button(menu, "Подключиться по IP")
+	direct_toggle.flat = true
+	direct_toggle.add_theme_color_override("font_pressed_color", TEXT)
+	direct_toggle.custom_minimum_size.y = 31
+	direct_toggle.toggle_mode = true
+	direct_row = HBoxContainer.new()
+	direct_row.visible = false
+	direct_row.add_theme_constant_override("separation", 8)
+	menu.add_child(direct_row)
+	direct_toggle.toggled.connect(func(enabled: bool):
+		direct_row.visible = enabled
+		if enabled:
+			direct_address.grab_focus())
+	direct_address = LineEdit.new()
+	direct_address.placeholder_text = "IPv4 из игры или Radmin VPN"
+	direct_address.max_length = 15
+	direct_address.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	direct_address.add_theme_stylebox_override("normal", _style(INK, BORDER))
+	direct_address.text_changed.connect(func(_value: String): _update_join_button())
+	direct_address.text_submitted.connect(func(_value: String): _request_direct())
+	direct_row.add_child(direct_address)
+	direct_button = _button(direct_row, "Войти")
+	direct_button.pressed.connect(_request_direct)
 	cancel_button = _button(menu, "Отмена")
 	cancel_button.pressed.connect(func(): cancel_requested.emit())
 	status = _label(menu, "", 15, ACCENT)
@@ -172,6 +212,7 @@ func _build_menu() -> void:
 	var gallery := _card(columns, 382)
 	_label(gallery, "Пилот", 20)
 	_build_preview(gallery)
+	_label(gallery, "Версия %s" % LanDiscovery.game_version(), 14, MUTED)
 	_label(gallery, "WASD — движение   /   Мышь — обзор\nShift — бег   /   Пробел — прыжок", 15, MUTED)
 
 
@@ -245,6 +286,7 @@ func _build_overlay() -> void:
 	var menu := _card(center, 325)
 	_label(menu, "Пауза", 36)
 	pause_info = _label(menu, "", 16, MUTED)
+	pause_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_gap(menu, 8)
 	_button(menu, "Продолжить", true).pressed.connect(func(): resume_requested.emit())
 	_button(menu, "Выйти из комнаты").pressed.connect(func(): exit_requested.emit())
@@ -253,6 +295,11 @@ func _build_overlay() -> void:
 func _request_join() -> void:
 	if not join_button.disabled:
 		join_requested.emit(_selected_room(), selected_color)
+
+
+func _request_direct() -> void:
+	if direct_row.visible and not direct_button.disabled:
+		direct_requested.emit(direct_address.text.strip_edges(), selected_color)
 
 
 func _layer() -> Control:

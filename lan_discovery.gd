@@ -2,78 +2,88 @@ extends Node
 
 signal rooms_changed(rooms: Array)
 
+const Interfaces := preload("res://lan_interfaces.gd")
 const PORT := 7001
-const PROBE := "roomlink/1?"
-const RESPONSE := "roomlink/1"
+const PROBE := "roomlink/2?"
+const RESPONSE := "roomlink/2"
 const EXPIRY_MS := 3600
-const MAX_NAME_LENGTH := 32
+const FALLBACK_BROADCAST := "255.255.255.255"
 
 var occupied := false
 var room_name := ""
 var rooms: Dictionary = {}
 
-var socket := PacketPeerUDP.new()
+var listener := PacketPeerUDP.new()
+var probes: Dictionary[String, PacketPeerUDP] = {}
 var host_id := ""
+var browsing := false
 var probe_remaining := 0.0
+var local_addresses := PackedStringArray()
+var mask_thread := Thread.new()
+var mask_addresses := PackedStringArray()
+var subnet_masks: Dictionary = {}
+
+
+static func game_version() -> String:
+	return str(ProjectSettings.get_setting("application/config/version"))
 
 
 func start_browser() -> Error:
 	stop()
-	var result := socket.bind(0, "0.0.0.0")
-	if result == OK:
-		socket.set_broadcast_enabled(true)
-	return result
+	browsing = true
+	_refresh_interfaces()
+	return ERR_CANT_CREATE if probes.is_empty() else OK
 
 
 func start_host() -> Error:
 	stop()
-	var result := socket.bind(PORT, "0.0.0.0")
+	var result := listener.bind(PORT, "0.0.0.0")
 	if result != OK:
 		return result
 	host_id = Crypto.new().generate_random_bytes(8).hex_encode()
-	room_name = _clean_name(OS.get_environment("COMPUTERNAME").replace("|", " "))
-	if room_name.is_empty():
-		room_name = "Комната Room Link"
+	room_name = _room_name(host_id)
 	return OK
 
 
 func stop() -> void:
-	socket.close()
+	listener.close()
+	for socket: PacketPeerUDP in probes.values():
+		socket.close()
+	probes.clear()
+	local_addresses.clear()
 	host_id = ""
 	occupied = false
+	browsing = false
 	probe_remaining = 0.0
 	if not rooms.is_empty():
 		rooms.clear()
 		rooms_changed.emit([])
 
 
-func _process(delta: float) -> void:
-	if not socket.is_bound():
-		return
+func _exit_tree() -> void:
+	if mask_thread.is_started():
+		mask_thread.wait_to_finish()
 
-	if host_id.is_empty():
-		probe_remaining -= delta
-		if probe_remaining <= 0.0:
-			probe_remaining = 1.0
-			_send("255.255.255.255", PORT, PROBE)
-			_send("127.0.0.1", PORT, PROBE)
+
+func _process(delta: float) -> void:
+	if not host_id.is_empty():
+		_answer_probes()
+	if not browsing:
+		return
+	probe_remaining -= delta
+	if probe_remaining <= 0.0:
+		probe_remaining = 1.0
+		_refresh_interfaces()
+		_send_probes()
 
 	var changed := false
 	var now := Time.get_ticks_msec()
-	for packet in range(mini(socket.get_available_packet_count(), 48)):
-		var data := socket.get_packet()
-		if data.size() > 180:
-			continue
-		var text := data.get_string_from_utf8()
-		var address := socket.get_packet_ip()
-		var sender_port := socket.get_packet_port()
-		if host_id.is_empty():
-			if sender_port == PORT and _receive_room(text, address, now):
-				changed = true
-		elif text == PROBE:
-			var seats := "2" if occupied else "1"
-			_send(address, sender_port, "%s|%s|%s|%s" % [RESPONSE, host_id, seats, room_name])
-
+	for socket: PacketPeerUDP in probes.values():
+		for packet in range(mini(socket.get_available_packet_count(), 32)):
+			var data := socket.get_packet()
+			if data.size() <= 120 and socket.get_packet_port() == PORT:
+				if _receive_room(data.get_string_from_ascii(), socket.get_packet_ip(), now):
+					changed = true
 	for id in rooms.keys():
 		if now - int(rooms[id].seen) > EXPIRY_MS:
 			rooms.erase(id)
@@ -82,15 +92,61 @@ func _process(delta: float) -> void:
 		rooms_changed.emit(rooms.values())
 
 
+func _refresh_interfaces() -> void:
+	var addresses := Interfaces.ipv4_addresses()
+	if addresses != local_addresses:
+		for address in probes.keys():
+			if not addresses.has(address):
+				probes[address].close()
+				probes.erase(address)
+		local_addresses = addresses
+	for address in addresses:
+		if probes.has(address):
+			continue
+		var socket := PacketPeerUDP.new()
+		if socket.bind(0, address) == OK:
+			socket.set_broadcast_enabled(true)
+			probes[address] = socket
+
+	if mask_thread.is_started() and not mask_thread.is_alive():
+		subnet_masks = mask_thread.wait_to_finish()
+	if OS.has_feature("windows") and not mask_thread.is_started() and mask_addresses != addresses:
+		if mask_thread.start(Interfaces.windows_masks) == OK:
+			mask_addresses = addresses
+
+
+func _send_probes() -> void:
+	var message := PROBE.to_ascii_buffer()
+	for address in probes:
+		var socket: PacketPeerUDP = probes[address]
+		if address == "127.0.0.1":
+			_send(socket, address, PORT, message)
+			continue
+		_send(socket, FALLBACK_BROADCAST, PORT, message)
+		var broadcast := Interfaces.subnet_broadcast(address, subnet_masks.get(address, ""))
+		if not broadcast.is_empty() and broadcast != FALLBACK_BROADCAST:
+			_send(socket, broadcast, PORT, message)
+
+
+func _answer_probes() -> void:
+	var seats := 2 if occupied else 1
+	var response := "%s|%s|%d|%s" % [RESPONSE, host_id, seats, game_version()]
+	var data := response.to_ascii_buffer()
+	for packet in range(mini(listener.get_available_packet_count(), 64)):
+		var query := listener.get_packet()
+		if query.size() == PROBE.length() and query.get_string_from_ascii() == PROBE:
+			_send(listener, listener.get_packet_ip(), listener.get_packet_port(), data)
+
+
 func _receive_room(text: String, address: String, now: int) -> bool:
-	var fields := text.split("|", true, 3)
+	var fields := text.split("|", true, 4)
 	if fields.size() != 4 or fields[0] != RESPONSE:
 		return false
 	var id := fields[1]
 	if id.length() != 16 or not id.is_valid_hex_number() or fields[2] not in ["1", "2"]:
 		return false
-	var name := _clean_name(fields[3])
-	if name.is_empty():
+	var version := fields[3]
+	if version.length() > 16 or version.is_empty() or not version.replace(".", "").is_valid_int():
 		return false
 	var seats := int(fields[2])
 
@@ -103,24 +159,24 @@ func _receive_room(text: String, address: String, now: int) -> bool:
 		if next_address == address:
 			room.address_seen = now
 		room.seen = now
-		if room.address == next_address and room.name == name and room.seats == seats:
+		if room.address == next_address and room.version == version and room.seats == seats:
 			return false
 		room.address = next_address
-		room.name = name
+		room.version = version
 		room.seats = seats
 		return true
 
 	if rooms.size() >= 64:
 		return false
-	rooms[id] = {"id": id, "address": address, "name": name, "seats": seats,
-		"seen": now, "address_seen": now}
+	rooms[id] = {"id": id, "address": address, "name": _room_name(id), "version": version,
+		"seats": seats, "seen": now, "address_seen": now}
 	return true
 
 
-func _clean_name(value: String) -> String:
-	return value.strip_escapes().strip_edges().left(MAX_NAME_LENGTH)
+func _room_name(id: String) -> String:
+	return "Комната %s" % id.right(4).to_upper()
 
 
-func _send(address: String, port: int, text: String) -> void:
+func _send(socket: PacketPeerUDP, address: String, port: int, data: PackedByteArray) -> void:
 	if socket.set_dest_address(address, port) == OK:
-		socket.put_packet(text.to_utf8_buffer())
+		socket.put_packet(data)
