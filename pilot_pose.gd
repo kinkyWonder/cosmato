@@ -2,7 +2,8 @@ extends RefCounted
 
 const PilotLeg := preload("res://pilot_leg.gd")
 const Limbs := preload("res://pilot_limbs.gd")
-const Charge := preload("res://arena_charge.gd")
+const Catalog := preload("res://item_catalog.gd")
+const ItemMotion := preload("res://item_motion.gd")
 const MAX_HEAD_YAW := deg_to_rad(56.0)
 
 var model: Node3D
@@ -16,7 +17,8 @@ var rest: Array[Transform3D] = []
 var thighs: Array[Node3D] = []
 var knees: Array[Node3D] = []
 var boots: Array[Node3D] = []
-var held_bundles: Array[Node3D] = []
+var held_visual := Node3D.new()
+var held_kind := Catalog.Kind.NONE
 var limb_mask := 0
 var sleeve_rigs: Array[Skeleton3D] = []
 
@@ -34,6 +36,7 @@ var landing_weight := 0.0
 
 func _init(pilot: Node3D, body_yaw: float) -> void:
 	model = pilot
+	model.add_child(held_visual)
 	hips = model.get_node("Hips")
 	torso = hips.get_node("Torso")
 	head = torso.get_node("Head")
@@ -42,14 +45,7 @@ func _init(pilot: Node3D, body_yaw: float) -> void:
 		var knee := thigh.get_node("Knee") as Node3D
 		var arm := torso.get_node("Arm" + side) as Node3D
 		arms.append(arm)
-		var bundle := Charge.build_bundle()
-		var elbow := arm.get_node("Elbow") as Node3D
-		elbows.append(elbow)
-		elbow.get_node("Hand").add_child(bundle)
-		bundle.position = Vector3(0, 0.015, -0.075)
-		bundle.rotation.x = PI * 0.5
-		bundle.hide()
-		held_bundles.append(bundle)
+		elbows.append(arm.get_node("Elbow"))
 		thighs.append(thigh)
 		knees.append(knee)
 		boots.append(knee.get_node("Boot"))
@@ -65,16 +61,44 @@ func _init(pilot: Node3D, body_yaw: float) -> void:
 	displayed_body_yaw = body_yaw
 
 
-func set_loadout(mask: int, held: bool) -> void:
+func set_loadout(mask: int, _held: bool) -> void:
 	limb_mask = mask
-	var hand := Limbs.throwing_hand(mask) if held and Limbs.supports(mask) > 0 else -1
 	for part in range(Limbs.Part.LEFT_ARM, parts.size()):
 		parts[part].visible = Limbs.has_part(mask, part)
 	for side in range(2):
 		var leg_state := Limbs.loss(mask, side + Limbs.Limb.LEFT_LEG)
 		thighs[side].get_node("Sleeve").visible = leg_state <= Limbs.Loss.TIP
 		thighs[side].get_node("ShortSleeve").visible = leg_state == Limbs.Loss.LOWER
-		held_bundles[side].visible = hand == side
+
+
+func present_item(kind: int, view: Transform3D, hand: int, visible_item: bool, weight: float) -> void:
+	if kind != held_kind:
+		model.remove_child(held_visual)
+		held_visual.queue_free()
+		held_visual = Catalog.build(kind)
+		held_kind = kind
+		model.add_child(held_visual)
+	held_visual.visible = visible_item and kind != Catalog.Kind.NONE and hand >= 0
+	if not held_visual.visible:
+		return
+	var world := head.global_transform.translated_local(Vector3(0, 0.155, -0.035)) * view
+	held_visual.global_transform = world
+	var targets := ItemMotion.arm_targets(world, kind, hand)
+	for side in range(2):
+		if side != hand and (kind != Catalog.Kind.PISTOL or Limbs.loss(limb_mask, side) != Limbs.Loss.INTACT):
+			continue
+		var shoulder := arms[side].global_position
+		var target := targets[0 if side == hand else 1]
+		var reach := target - shoulder
+		var wrist := shoulder + reach.limit_length(0.392)
+		var elbow := ItemMotion.elbow_at(shoulder, wrist, torso.global_basis * Vector3(side * 2.0 - 1.0, -0.8, 0.25), 0.215, 0.188)
+		var arm_basis := ItemMotion.aim_down(elbow - shoulder, torso.global_basis.x)
+		var elbow_basis := ItemMotion.aim_down(wrist - elbow, torso.global_basis.x)
+		var grip: Node3D = elbows[side].get_node("Hand")
+		arms[side].global_basis = arms[side].global_basis.slerp(arm_basis, weight).orthonormalized()
+		elbows[side].global_basis = elbows[side].global_basis.slerp(elbow_basis, weight).orthonormalized()
+		grip.global_basis = grip.global_basis.slerp(world.basis, weight).orthonormalized()
+
 
 
 func frame() -> Array[Transform3D]:

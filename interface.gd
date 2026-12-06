@@ -10,6 +10,7 @@ signal exit_requested
 signal sensitivity_changed(value: float)
 
 const LanDiscovery := preload("res://lan_discovery.gd")
+const Catalog := preload("res://item_catalog.gd")
 const Inventory := preload("res://room_inventory.gd")
 const SLOT_SIZE := 46.0
 const SLOT_GAP := 8
@@ -340,17 +341,20 @@ func _build_hotbar() -> void:
 		count.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		panel.add_child(count)
 		slot_counts.append(count)
-	set_inventory(PackedInt32Array(Inventory.EMPTY_SLOTS), 0)
+	set_inventory(PackedInt32Array([0, 0, 0]), 0, PackedInt32Array([0, 0, 0]))
 
 
-func set_inventory(slots: PackedInt32Array, selected: int) -> void:
+func set_inventory(slots: PackedInt32Array, selected: int, rounds: PackedInt32Array) -> void:
 	for index in range(slot_panels.size()):
 		slot_panels[index].add_theme_stylebox_override(
 			"panel", active_slot_style if index == selected else inactive_slot_style)
-		var dynamite := slots[index] == Inventory.DYNAMITE_ITEM
+		var dynamite := slots[index] == Catalog.Kind.DYNAMITE
+		var pistol := slots[index] == Catalog.Kind.PISTOL
 		slot_icons[index].color = Color("#d6796f") if dynamite else ACCENT
 		slot_icons[index].visible = slots[index] != 0
-		slot_counts[index].visible = dynamite
+		slot_counts[index].visible = dynamite or pistol
+		slot_counts[index].text = "∞" if dynamite else str(rounds[index])
+		slot_icons[index].offset_bottom = 2 if pistol else 6
 
 
 func _build_overlay() -> void:

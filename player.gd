@@ -1,6 +1,9 @@
 extends CharacterBody3D
 
 const Models := preload("res://models.gd")
+const Catalog := preload("res://item_catalog.gd")
+const ItemMotion := preload("res://item_motion.gd")
+const HeldView := preload("res://held_item_view.gd")
 const Blood := preload("res://arena_blood.gd")
 const BlastFeedback := preload("res://blast_feedback.gd")
 const PilotPose := preload("res://pilot_pose.gd")
@@ -64,6 +67,11 @@ var body_heading := 0.0
 var settled_body := false
 var stagger := Vector2.ZERO
 var camera_return := 0.0
+var held_view: HeldView
+var held_kind := Catalog.Kind.NONE
+var held_phase := Catalog.Phase.EMPTY
+var held_age := 0.0
+var held_serial := -1
 var wound_emitters: Dictionary[int, Node3D] = {}
 @onready var collider: CollisionShape3D = $Collider
 
@@ -102,10 +110,14 @@ func _ready() -> void:
 	camera = Camera3D.new()
 	camera.top_level = true
 	camera.fov = 77.0
+	camera.near = 0.032
 	add_child(camera)
 	camera.global_position = global_position + Vector3.UP * EYE_HEIGHT
 	camera.global_rotation.y = view_yaw
 	camera.make_current()
+	held_view = HeldView.new()
+	camera.add_child(held_view)
+	held_view.build(color_id)
 	blast_feedback = BlastFeedback.new()
 	add_child(blast_feedback)
 
@@ -219,6 +231,7 @@ func _process(delta: float) -> void:
 	stagger = stagger.lerp(Vector2.ZERO, 1.0 - exp(-9.0 * delta))
 	if posture != Posture.UPRIGHT:
 		_display_physical_pose(delta)
+		_update_held(delta)
 		_update_wounds()
 		return
 	if is_multiplayer_authority():
@@ -227,6 +240,7 @@ func _process(delta: float) -> void:
 		_update_camera(delta)
 	else:
 		_update_remote_model(delta)
+	_update_held(delta)
 	_update_wounds()
 
 
@@ -274,6 +288,33 @@ func _update_remote_model(delta: float) -> void:
 	display_bank = lerpf(display_bank, clampf(net_bank, -1.0, 1.0), pose_blend)
 	pose.update_pose(delta, net_body_yaw, rotation.y, clampf(net_pitch, -MAX_PITCH, MAX_PITCH),
 		clampf(net_speed, 0.0, SPRINT_SPEED), net_grounded, net_vertical_speed, display_bank, stagger)
+
+
+func inventory_eye_height() -> float:
+	return EYE_HEIGHT - Limbs.height_drop(limb_mask)
+
+
+func present_item(data: Dictionary) -> void:
+	if int(data.serial) < held_serial:
+		return
+	if int(data.serial) != held_serial:
+		held_age = data.age
+	held_serial = data.serial
+	held_kind = data.kind
+	held_phase = data.phase
+
+
+func _update_held(delta: float) -> void:
+	held_age += delta
+	var hand := Limbs.throwing_hand(limb_mask)
+	var show_item := can_use_items() and held_phase != Catalog.Phase.EMPTY
+	var view := ItemMotion.carry(held_kind, held_phase, held_age, hand, sin(gait_phase) * gait_amount)
+	var weight := Catalog.carry_weight(held_phase, held_age)
+	pose.present_item(held_kind, view, hand, show_item, weight)
+	if held_view:
+		var two := Limbs.loss(limb_mask, Limbs.Limb.LEFT_ARM) == Limbs.Loss.INTACT 			and Limbs.loss(limb_mask, Limbs.Limb.RIGHT_ARM) == Limbs.Loss.INTACT
+		held_view.present(held_kind, view, hand, two, show_item)
+
 
 
 func can_use_items() -> bool:
@@ -430,6 +471,9 @@ func apply_arena_state(mask: int, life: int, held: bool) -> void:
 		settled_body = false
 		stagger = Vector2.ZERO
 		camera_return = 0.0
+		held_kind = Catalog.Kind.NONE
+		held_phase = Catalog.Phase.EMPTY
+		held_serial = -1
 		net_motion = Vector3.ZERO
 		pose.restore_rest()
 		position = arena_spawn_at

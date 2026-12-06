@@ -53,7 +53,6 @@ func _ready() -> void:
 	chat.message_received.connect(ui.chat_view.show_message)
 	_load_settings()
 	inventory.slots_changed.connect(ui.set_inventory)
-	inventory.selected_changed.connect(arena.set_selected)
 	discovery.rooms_changed.connect(ui.set_rooms)
 	add_child(discovery)
 	_browse_rooms()
@@ -161,6 +160,7 @@ func register_guest(color_id: int, client_version: String, ears := false) -> voi
 	var player := spawner.spawn({"peer_id": peer_id, "slot": 1, "color_id": color_id, "ears": ears})
 	arena.track_spawn(player)
 	arena.send_roster(peer_id)
+	inventory.send_roster(peer_id)
 	chat.send_history(peer_id)
 
 
@@ -253,6 +253,7 @@ func _browse_rooms() -> void:
 
 
 func _on_arena_respawn(peer_id: int) -> void:
+	inventory.respawn(peer_id)
 	if multiplayer.get_unique_id() == peer_id and paused:
 		_set_paused(false)
 
