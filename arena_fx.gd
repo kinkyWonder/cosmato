@@ -2,8 +2,11 @@ extends RefCounted
 
 const Models := preload("res://models.gd")
 const Limbs := preload("res://pilot_limbs.gd")
+const Wave := preload("res://blast_wave.gd")
+const WaveShell := preload("res://shock_shell.gdshader")
 const RED := Color("#ce3f48")
 static var blast_sample: AudioStreamWAV
+static var echo_sample: AudioStreamWAV
 
 
 static func explosion(parent: Node3D, at: Vector3, radius: float) -> void:
@@ -18,16 +21,26 @@ static func explosion(parent: Node3D, at: Vector3, radius: float) -> void:
 	var cradle := Models.sphere(effect, 0.46, Vector3.ZERO, Color("#ffd097"), true)
 	var wave := _ring(effect, -at.y + 0.065)
 	var close_wave := _ring(effect, -at.y + 0.074, Color("#ffe2a087"))
+	var shell := _shell(effect)
+	var floor_wave := Wave.DURATION
 	var tween := effect.create_tween().set_parallel(true)
 	tween.tween_property(light, "light_energy", 0.0, 0.36).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
-	tween.tween_property(cradle, "scale", Vector3.ONE * 4.1, 0.18)
+	tween.tween_property(cradle, "scale", Vector3.ONE * 2.8, 0.15)
 	var flash_material := cradle.material_override as StandardMaterial3D
 	flash_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	tween.tween_property(flash_material, "albedo_color:a", 0.0, 0.23)
-	tween.tween_property(wave, "scale", Vector3(radius, 0.55, radius), 0.46).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tween.tween_property(wave.material_override, "albedo_color:a", 0.0, 0.47)
-	tween.tween_property(close_wave, "scale", Vector3(radius * 0.69, 0.48, radius * 0.69), 0.38).set_delay(0.035).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tween.tween_property(close_wave.material_override, "albedo_color:a", 0.0, 0.41).set_delay(0.035)
+	flash_material.albedo_color.a = 0.70
+	tween.tween_property(flash_material, "albedo_color:a", 0.0, 0.15)
+	tween.tween_property(wave, "scale", Vector3(radius, 0.55, radius), floor_wave)
+	tween.tween_property(wave.material_override, "albedo_color:a", 0.0, floor_wave + 0.065)
+	tween.tween_property(close_wave, "scale", Vector3(radius * 0.68, 0.48, radius * 0.68), floor_wave * 0.85).set_delay(0.025)
+	tween.tween_property(close_wave.material_override, "albedo_color:a", 0.0, floor_wave + 0.03).set_delay(0.025)
+	tween.tween_property(shell, "scale", Vector3(radius, 4.5, radius), floor_wave)
+	tween.tween_method(func(alpha: float): shell.material_override.set_shader_parameter("opacity", alpha),
+		0.72, 0.0, floor_wave + 0.072).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	for contact in Wave.wall_contacts(at):
+		var cue := effect.create_tween()
+		cue.tween_interval(contact.delay)
+		cue.tween_callback(_wall_dust.bind(effect, contact.point, contact.normal, contact.strength))
 	_particles(effect, Vector3.ZERO, Color("#ffad55"), 58, 0.84, Vector3.UP, 165, 4.0, 14.0, 0.047)
 	_particles(effect, Vector3.ZERO, Color("#756e69"), 23, 1.65, Vector3.UP, 82, 1.3, 5.1, 0.19)
 	if DisplayServer.get_name() != "headless":
@@ -75,10 +88,63 @@ static func fragment(world: Node3D, player: Node3D, hit: Dictionary, color_id: i
 	_particles(piece, Vector3.UP * length * 0.42, RED, 17, 0.52, Vector3.UP, 75, 0.6, 2.3, 0.026)
 	var emitter := Node3D.new()
 	player.add_child(emitter)
+	emitter.add_to_group("arena_wound_effect")
 	emitter.global_position = hit.cut
 	_particles(emitter, Vector3.ZERO, RED, 27, 0.85, radial.normalized(), 52, 0.65, 2.8, 0.027)
 	_remove_later(emitter, 1.16)
 	_remove_later(piece, 6.0)
+
+
+static func _shell(parent: Node3D) -> MeshInstance3D:
+	var mesh := SphereMesh.new()
+	mesh.radius = 1.0
+	mesh.height = 2.0
+	mesh.radial_segments = 48
+	mesh.rings = 20
+	var material := ShaderMaterial.new()
+	material.shader = WaveShell
+	var shell := MeshInstance3D.new()
+	shell.mesh = mesh
+	shell.material_override = material
+	shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	shell.scale = Vector3(0.26, 0.21, 0.26)
+	parent.add_child(shell)
+	return shell
+
+
+static func _wall_dust(parent: Node3D, at: Vector3, normal: Vector3, strength: float) -> void:
+	var trace := Node3D.new()
+	parent.add_child(trace)
+	trace.global_position = Vector3(at.x, 0.10, at.z) + normal * 0.12
+	_particles(trace, Vector3.ZERO, Color("#998475"), int(12.0 + 22.0 * strength),
+		0.82, (normal + Vector3.UP * 0.42).normalized(), 79, 0.75, 4.6, 0.17)
+	var bounce := OmniLight3D.new()
+	bounce.position.y = 0.46
+	bounce.omni_range = 2.2 + 2.0 * strength
+	bounce.light_color = Color("#d6aa82")
+	bounce.light_energy = 0.73 * strength
+	trace.add_child(bounce)
+	trace.create_tween().tween_property(bounce, "light_energy", 0.0, 0.22)
+	_remove_later(trace, 1.05)
+
+
+static func echo_sound() -> AudioStreamWAV:
+	if echo_sample:
+		return echo_sample
+	var dry := _blast_sound()
+	var input := dry.data
+	var bytes := PackedByteArray()
+	bytes.resize(16000 * 2)
+	var low := 0.0
+	for i in range(16000):
+		low = lerpf(low, float(input.decode_s16(i * 2)), 0.028)
+		var tail := exp(-float(i) / 11500.0)
+		bytes.encode_s16(i * 2, int(low * tail * 0.75))
+	echo_sample = AudioStreamWAV.new()
+	echo_sample.format = AudioStreamWAV.FORMAT_16_BITS
+	echo_sample.mix_rate = dry.mix_rate
+	echo_sample.data = bytes
+	return echo_sample
 
 
 static func _ring(parent: Node3D, y: float, color := Color("#ffca83be")) -> MeshInstance3D:

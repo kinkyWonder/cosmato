@@ -1,6 +1,7 @@
 extends CharacterBody3D
 
 const Models := preload("res://models.gd")
+const BlastFeedback := preload("res://blast_feedback.gd")
 const PilotPose := preload("res://pilot_pose.gd")
 const Limbs := preload("res://pilot_limbs.gd")
 const LIMP_SPEED := 1.65
@@ -45,8 +46,7 @@ var arena_life := 0
 var charge_selected := true
 var blast_drift := Vector2.ZERO
 var applied_drift := Vector2.ZERO
-var blast_camera := 0.0
-var blast_age := 0.0
+var blast_feedback: BlastFeedback
 var throw_recoil := 0.0
 var eye_height := EYE_HEIGHT
 var input_enabled := false
@@ -92,6 +92,8 @@ func _ready() -> void:
 	camera.global_position = global_position + Vector3.UP * EYE_HEIGHT
 	camera.global_rotation.y = view_yaw
 	camera.make_current()
+	blast_feedback = BlastFeedback.new()
+	add_child(blast_feedback)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -219,14 +221,13 @@ func _update_camera(delta: float) -> void:
 	var camera_origin := previous_position.lerp(global_position, Engine.get_physics_interpolation_fraction())
 	var sideways := Vector3.RIGHT.rotated(Vector3.UP, view_yaw) * (sway * gait_amount * 0.53 - camera_bank * 0.023)
 	eye_height = lerpf(eye_height, 0.99 if Limbs.full_legs(limb_mask) == 0 else EYE_HEIGHT, 1.0 - exp(-10.0 * delta))
-	blast_age += delta
-	blast_camera = move_toward(blast_camera, 0.0, delta * 2.2)
+	blast_feedback.advance(delta)
 	throw_recoil = move_toward(throw_recoil, 0.0, delta * 5.2)
-	var boom := sin(blast_age * 43.0) * blast_camera * blast_camera
-	var height := eye_height + rise - landing_dip - absf(camera_bank) * 0.022 + boom * 0.08
+	var height := eye_height + rise - landing_dip - absf(camera_bank) * 0.022
 	var roll := -sway * gait_amount * 0.65 * (1.0 - absf(camera_bank)) + deg_to_rad(3.0) * camera_bank
-	camera.global_position = camera_origin + Vector3.UP * height + sideways
-	camera.global_rotation = Vector3(view_pitch - landing_dip * 0.43 + throw_recoil * 0.025 + boom * 0.065, view_yaw, roll + boom * 0.077)
+	var shock_offset := Basis(Vector3.UP, view_yaw) * blast_feedback.displacement
+	camera.global_position = camera_origin + Vector3.UP * height + sideways + shock_offset
+	camera.global_rotation = Vector3(view_pitch - landing_dip * 0.43 + throw_recoil * 0.025, view_yaw, roll) + blast_feedback.rotation_kick
 
 
 func _update_remote_model(delta: float) -> void:
@@ -244,11 +245,11 @@ func can_use_items() -> bool:
 	return Limbs.full_legs(limb_mask) > 0 and Limbs.throwing_hand(limb_mask) >= 0
 
 
-func push_by_blast(impulse: Vector3, strength: float) -> void:
+func push_by_blast(impulse: Vector3, strength: float, echo := {}) -> void:
 	blast_drift = (blast_drift + Vector2(impulse.x, impulse.z)).limit_length(10.0)
 	velocity.y = maxf(velocity.y, 0.0) + impulse.y
-	blast_camera = maxf(blast_camera, strength)
-	blast_age = 0.0
+	if blast_feedback:
+		blast_feedback.begin(strength, echo)
 
 
 func apply_arena_state(mask: int, life: int, held: bool) -> void:
@@ -270,7 +271,6 @@ func apply_arena_state(mask: int, life: int, held: bool) -> void:
 		velocity = Vector3.ZERO
 		blast_drift = Vector2.ZERO
 		applied_drift = Vector2.ZERO
-		blast_camera = 0.0
 		landing_impulse = 0.0
 		landing_dip = 0.0
 		throw_recoil = 0.0
@@ -283,6 +283,18 @@ func apply_arena_state(mask: int, life: int, held: bool) -> void:
 		look_pitch = 0.0
 		view_pitch = 0.0
 		previous_position = global_position
+		gait_phase = 0.0
+		gait_amount = 0.0
+		camera_bank = 0.0
+		display_bank = 0.0
+		for child in get_children():
+			if child.is_in_group("arena_wound_effect"):
+				remove_child(child)
+				child.queue_free()
+		if blast_feedback:
+			blast_feedback.clear()
+			camera.global_position = global_position + Vector3.UP * EYE_HEIGHT
+			camera.global_rotation = Vector3(0.0, view_yaw, 0.0)
 	if pose:
 		pose.set_loadout(mask, held)
 

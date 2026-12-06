@@ -1,6 +1,8 @@
 extends Node3D
 
 const Models := preload("res://models.gd")
+const HALF_WIDTH := 12.0
+const HALF_DEPTH := 9.0
 const SPAWNS := [Vector3(-5.4, 0.03, 5.2), Vector3(5.4, 0.03, 5.2)]
 const SPAWN_YAWS := [-0.38, 0.38]
 
@@ -17,11 +19,11 @@ func _ready() -> void:
 	add_child(world)
 
 	var wall := Color("#4b4c50")
-	_solid(Vector3(24.6, 0.30, 18.6), Vector3(0, -0.15, 0), Color("#3d3f43"))
-	_solid(Vector3(24.6, 0.30, 18.6), Vector3(0, 5.95, 0), Color("#424347"))
+	_solid(Vector3(HALF_WIDTH * 2.0 + 0.6, 0.30, HALF_DEPTH * 2.0 + 0.6), Vector3(0, -0.15, 0), Color("#3d3f43"))
+	_solid(Vector3(HALF_WIDTH * 2.0 + 0.6, 0.30, HALF_DEPTH * 2.0 + 0.6), Vector3(0, 5.95, 0), Color("#424347"))
 	for side in [-1, 1]:
-		_solid(Vector3(24.6, 5.8, 0.30), Vector3(0, 2.90, side * 9.15), wall)
-		_solid(Vector3(0.30, 5.8, 18.6), Vector3(side * 12.15, 2.90, 0), wall)
+		_solid(Vector3(HALF_WIDTH * 2.0 + 0.6, 5.8, 0.30), Vector3(0, 2.90, side * (HALF_DEPTH + 0.15)), wall)
+		_solid(Vector3(0.30, 5.8, HALF_DEPTH * 2.0 + 0.6), Vector3(side * (HALF_WIDTH + 0.15), 2.90, 0), wall)
 		_add_ceiling_light(side * 5.7)
 
 	$MenuCamera.position = Vector3(-8.1, 3.4, 6.7)

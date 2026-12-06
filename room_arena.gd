@@ -7,7 +7,8 @@ const Limbs := preload("res://pilot_limbs.gd")
 const Charge := preload("res://arena_charge.gd")
 const ChargeScene := preload("res://arena_charge.tscn")
 const Effects := preload("res://arena_fx.gd")
-const WAVE_RADIUS := 15.5
+const Wave := preload("res://blast_wave.gd")
+const WAVE_RADIUS := Wave.RADIUS
 
 @onready var players: Node3D = $"../Players"
 @onready var charges: Node3D = $Charges
@@ -157,7 +158,7 @@ func _detonate(body: RigidBody3D) -> void:
 			mask = Limbs.with_loss(mask, fragment.limb, fragment.state)
 		hits.append({"target": peer_id, "life": pilot.arena_life, "mask": mask,
 			"push": direction * (0.65 + 8.1 * force * force) + Vector3.UP * (0.25 + 2.9 * force),
-			"force": force, "parts": fragments, "yaw": pilot.net_body_yaw, "color": pilot.color_id})
+			"force": Wave.strength_at(distance), "echo": Wave.reflection(point, origin + Vector3.UP * Player.EYE_HEIGHT), "parts": fragments, "yaw": pilot.net_body_yaw, "color": pilot.color_id})
 	play_blast.rpc(point, hits)
 	charge.queue_free()
 
@@ -171,7 +172,7 @@ func play_blast(point: Vector3, hits: Array) -> void:
 			continue
 		_apply_state(hit.target, hit.mask, hit.life, pilot.charge_selected)
 		if pilot.is_multiplayer_authority():
-			pilot.push_by_blast(hit.push, hit.force)
+			pilot.push_by_blast(hit.push, hit.force, hit.echo)
 		for fragment: Dictionary in hit.parts:
 			Effects.fragment(effects, pilot, fragment, hit.color, hit.yaw, point)
 
