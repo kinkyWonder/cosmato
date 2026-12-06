@@ -1,42 +1,41 @@
 extends RefCounted
 
-const NAMES := ["Робот", "Пилот", "Капсула"]
-const COLORS := [Color("#51ddce"), Color("#ffb462"), Color("#b3a5ff")]
-const DARK := Color("#172431")
+const COLOR_NAMES := ["Оранжевый", "Голубой", "Оливковый", "Серый"]
+const COLORS := [Color("#cf7e49"), Color("#679cb8"), Color("#8d9560"), Color("#a3a4a8")]
+const DARK := Color("#24272d")
 
 
-static func build(model_id: int) -> Node3D:
+static func build(color_id: int) -> Node3D:
 	var model := Node3D.new()
-	var accent: Color = COLORS[model_id]
-	match model_id:
-		0:
-			box(model, Vector3(0.60, 0.49, 0.34), Vector3(0, 1.01, 0), accent)
-			box(model, Vector3(0.49, 0.30, 0.40), Vector3(0, 1.48, 0), accent)
-			box(model, Vector3(0.39, 0.10, 0.035), Vector3(0, 1.49, -0.212), DARK)
-			for side in [-1, 1]:
-				box(model, Vector3(0.13, 0.05, 0.02), Vector3(side * 0.11, 1.49, -0.232), Color.WHITE, true)
-				box(model, Vector3(0.18, 0.40, 0.20), Vector3(side * 0.39, 1.00, 0), DARK)
-				box(model, Vector3(0.20, 0.45, 0.25), Vector3(side * 0.17, 0.48, 0), accent)
-			box(model, Vector3(0.045, 0.17, 0.045), Vector3(0.15, 1.68, 0), accent)
-		1:
-			capsule(model, 0.28, 0.64, Vector3(0, 1.04, 0), accent)
-			sphere(model, 0.24, Vector3(0, 1.48, 0), accent)
-			var visor := sphere(model, 0.19, Vector3(0, 1.49, -0.14), DARK)
-			visor.scale = Vector3(1.05, 0.58, 0.67)
-			box(model, Vector3(0.23, 0.31, 0.17), Vector3(0, 1.12, 0.26), DARK)
-			for side in [-1, 1]:
-				capsule(model, 0.10, 0.54, Vector3(side * 0.31, 0.99, 0), accent).rotation_degrees.z = side * 13.0
-				capsule(model, 0.11, 0.49, Vector3(side * 0.13, 0.48, 0), DARK)
-		2:
-			capsule(model, 0.33, 1.19, Vector3(0, 0.98, 0), accent)
-			var face := sphere(model, 0.27, Vector3(0, 1.17, -0.19), DARK)
-			face.scale = Vector3(0.90, 0.56, 0.55)
-			for side in [-1, 1]:
-				sphere(model, 0.056, Vector3(side * 0.09, 1.17, -0.323), Color.WHITE, true)
-				sphere(model, 0.11, Vector3(side * 0.33, 0.95, 0), DARK)
-	for side in [-1, 1]:
-		box(model, Vector3(0.23, 0.17, 0.34), Vector3(side * 0.16, 0.17, -0.035), DARK)
+	var suit: Color = COLORS[color_id]
+	capsule(model, 0.255, 0.58, Vector3(0, 1.05, 0), suit)
+	box(model, Vector3(0.23, 0.31, 0.17), Vector3(0, 1.14, 0.24), DARK)
+	var head := _pivot(model, "Head", Vector3(0, 1.34, 0))
+	sphere(head, 0.221, Vector3(0, 0.17, 0), suit)
+	var visor := sphere(head, 0.18, Vector3(0, 0.177, -0.135), DARK)
+	visor.scale = Vector3(1.05, 0.60, 0.68)
+	var visor_material := visor.material_override as StandardMaterial3D
+	visor_material.roughness = 0.30
+
+	for side: int in [-1, 1]:
+		var suffix := "Left" if side < 0 else "Right"
+		var arm := _pivot(model, "Arm" + suffix, Vector3(side * 0.27, 1.25, 0))
+		arm.rotation.z = side * 0.16
+		capsule(arm, 0.095, 0.50, Vector3(0, -0.19, 0), suit)
+		sphere(arm, 0.092, Vector3(0, -0.43, 0), DARK)
+		var leg := _pivot(model, "Leg" + suffix, Vector3(side * 0.125, 0.80, 0))
+		capsule(leg, 0.117, 0.55, Vector3(0, -0.28, 0), suit.darkened(0.22))
+		capsule(leg, 0.106, 0.30, Vector3(0, -0.56, 0), DARK)
+		box(leg, Vector3(0.22, 0.14, 0.29), Vector3(0, -0.73, -0.038), DARK)
 	return model
+
+
+static func _pivot(parent: Node3D, pivot_name: String, at: Vector3) -> Node3D:
+	var pivot := Node3D.new()
+	pivot.name = pivot_name
+	pivot.position = at
+	parent.add_child(pivot)
+	return pivot
 
 
 static func box(parent: Node3D, size: Vector3, at: Vector3, color: Color, glow := false) -> MeshInstance3D:

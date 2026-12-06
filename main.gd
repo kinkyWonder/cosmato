@@ -17,7 +17,7 @@ var session := Session.MENU
 var local_player
 var paused := false
 var join_remaining := 0.0
-var guest_model := 0
+var guest_color := 0
 var host_address := ""
 
 
@@ -49,7 +49,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_set_paused(not paused)
 
 
-func _host_room(model_id: int) -> void:
+func _host_room(color_id: int) -> void:
 	if session != Session.MENU:
 		return
 	var peer := ENetMultiplayerPeer.new()
@@ -59,11 +59,11 @@ func _host_room(model_id: int) -> void:
 	session = Session.HOST
 	multiplayer.multiplayer_peer = peer
 	host_address = _local_ipv4()
-	var player := spawner.spawn({"peer_id": 1, "slot": 0, "model_id": model_id})
+	var player := spawner.spawn({"peer_id": 1, "slot": 0, "color_id": color_id})
 	_enter_game(player, "Хост   /   IPv4 %s   /   UDP %d" % [host_address, PORT])
 
 
-func _join_room(address: String, model_id: int) -> void:
+func _join_room(address: String, color_id: int) -> void:
 	if session != Session.MENU:
 		return
 	if not address.is_valid_ip_address() or address.contains(":"):
@@ -75,7 +75,7 @@ func _join_room(address: String, model_id: int) -> void:
 		return
 	session = Session.JOINING
 	join_remaining = JOIN_TIMEOUT
-	guest_model = model_id
+	guest_color = color_id
 	host_address = address
 	multiplayer.multiplayer_peer = peer
 	ui.set_linking(true, "Подключение к %s…" % host_address)
@@ -83,26 +83,26 @@ func _join_room(address: String, model_id: int) -> void:
 
 func _request_spawn() -> void:
 	if session == Session.JOINING:
-		register_guest.rpc_id(1, guest_model)
+		register_guest.rpc_id(1, guest_color)
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func register_guest(model_id: int) -> void:
+func register_guest(color_id: int) -> void:
 	if session != Session.HOST:
 		return
 	var peer_id := multiplayer.get_remote_sender_id()
 	if peer_id <= 1 or players.has_node(str(peer_id)):
 		return
-	if model_id < 0 or model_id >= Models.NAMES.size():
-		model_id = 0
-	spawner.spawn({"peer_id": peer_id, "slot": 1, "model_id": model_id})
+	if color_id < 0 or color_id >= Models.COLOR_NAMES.size():
+		color_id = 0
+	spawner.spawn({"peer_id": peer_id, "slot": 1, "color_id": color_id})
 
 
 func _make_player(data: Dictionary) -> Node:
 	var player := PlayerScene.instantiate()
 	var slot: int = data.slot
 	player.name = str(data.peer_id)
-	player.model_id = data.model_id
+	player.color_id = data.color_id
 	player.position = Room.SPAWNS[slot]
 	player.rotation.y = Room.SPAWN_YAWS[slot]
 	player.net_position = player.position

@@ -1,7 +1,7 @@
 extends CanvasLayer
 
-signal host_requested(model_id: int)
-signal join_requested(address: String, model_id: int)
+signal host_requested(color_id: int)
+signal join_requested(address: String, color_id: int)
 signal cancel_requested
 signal resume_requested
 signal exit_requested
@@ -9,13 +9,13 @@ signal exit_requested
 const Models := preload("res://models.gd")
 const TEXT := Color("#edf5f8")
 const MUTED := Color("#a5bac6")
-const ACCENT := Color("#65e5d5")
+const ACCENT := Color("#b7c8d6")
 const INK := Color("#101d28")
 const PANEL := Color("#162632")
 const BORDER := Color("#375162")
 
-var selected_model := 0
-var model_buttons: Array[Button] = []
+var selected_color := 0
+var color_buttons: Array[Button] = []
 var preview: Node3D
 var preview_model: Node3D
 var main_menu: Control
@@ -34,7 +34,7 @@ func _ready() -> void:
 	_build_menu()
 	_build_hud()
 	_build_overlay()
-	_choose_model(0)
+	_choose_color(0)
 	show_menu()
 
 
@@ -56,7 +56,7 @@ func set_linking(linking: bool, message: String) -> void:
 	join_button.disabled = linking
 	address.editable = not linking
 	cancel_button.visible = linking
-	for button in model_buttons:
+	for button in color_buttons:
 		button.disabled = linking
 
 
@@ -72,16 +72,16 @@ func show_pause(paused: bool) -> void:
 	overlay.visible = paused
 
 
-func _choose_model(index: int) -> void:
-	selected_model = index
+func _choose_color(index: int) -> void:
+	selected_color = index
 	if preview_model:
 		preview.remove_child(preview_model)
 		preview_model.queue_free()
 	preview_model = Models.build(index)
 	preview_model.rotation.y = -0.5
 	preview.add_child(preview_model)
-	for button_index in range(model_buttons.size()):
-		model_buttons[button_index].set_pressed_no_signal(button_index == index)
+	for button_index in range(color_buttons.size()):
+		color_buttons[button_index].set_pressed_no_signal(button_index == index)
 
 
 func _build_menu() -> void:
@@ -99,20 +99,20 @@ func _build_menu() -> void:
 	title.add_theme_color_override("font_color", ACCENT)
 	_label(menu, "Одна комната на двоих по Wi-Fi", 17, MUTED)
 	_gap(menu, 10)
-	_label(menu, "Персонаж", 20)
+	_label(menu, "Цвет костюма", 20)
 	var choices := HBoxContainer.new()
 	choices.add_theme_constant_override("separation", 8)
 	menu.add_child(choices)
-	for index in range(Models.NAMES.size()):
-		var button := _button(choices, Models.NAMES[index])
+	for index in range(Models.COLOR_NAMES.size()):
+		var button := _button(choices, Models.COLOR_NAMES[index])
 		button.toggle_mode = true
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.pressed.connect(_choose_model.bind(index))
-		model_buttons.append(button)
+		button.pressed.connect(_choose_color.bind(index))
+		color_buttons.append(button)
 	_gap(menu, 10)
 
 	host_button = _button(menu, "Создать комнату", true)
-	host_button.pressed.connect(func(): host_requested.emit(selected_model))
+	host_button.pressed.connect(func(): host_requested.emit(selected_color))
 	var join_row := HBoxContainer.new()
 	join_row.add_theme_constant_override("separation", 8)
 	menu.add_child(join_row)
@@ -136,7 +136,7 @@ func _build_menu() -> void:
 	status.custom_minimum_size.y = 44
 
 	var gallery := _card(columns, 382)
-	_label(gallery, "Предпросмотр", 20)
+	_label(gallery, "Пилот", 20)
 	_build_preview(gallery)
 	_label(gallery, "WASD  Движение   /   Мышь  Обзор", 15, MUTED)
 
@@ -164,8 +164,8 @@ func _build_preview(parent: Container) -> void:
 	settings.ambient_light_energy = 0.75
 	environment.environment = settings
 	preview.add_child(environment)
-	Models.box(preview, Vector3(1.63, 0.11, 1.45), Vector3(0, 0.03, 0), Color("#324c60"))
-	Models.box(preview, Vector3(1.42, 0.020, 1.23), Vector3(0, 0.096, 0), Color("#1c3447"))
+	Models.box(preview, Vector3(1.63, 0.11, 1.45), Vector3(0, 0.03, 0), Color("#3d424a"))
+	Models.box(preview, Vector3(1.42, 0.020, 1.23), Vector3(0, 0.096, 0), Color("#272b32"))
 	var light := DirectionalLight3D.new()
 	light.rotation_degrees = Vector3(-42, 154, 0)
 	light.light_energy = 1.25
@@ -215,7 +215,7 @@ func _build_overlay() -> void:
 
 func _request_join() -> void:
 	if not join_button.disabled:
-		join_requested.emit(address.text.strip_edges(), selected_model)
+		join_requested.emit(address.text.strip_edges(), selected_color)
 
 
 func _layer() -> Control:
@@ -271,9 +271,9 @@ func _button(parent: Container, value: String, primary := false) -> Button:
 	button.add_theme_color_override("font_hover_color", INK if primary else TEXT)
 	button.add_theme_color_override("font_pressed_color", INK)
 	button.add_theme_stylebox_override("normal", _style(ACCENT if primary else INK, BORDER))
-	button.add_theme_stylebox_override("hover", _style(Color("#a5f4e9") if primary else Color("#294355"), ACCENT))
+	button.add_theme_stylebox_override("hover", _style(Color("#cddce8") if primary else Color("#294355"), ACCENT))
 	button.add_theme_stylebox_override("pressed", _style(ACCENT, ACCENT))
-	button.add_theme_stylebox_override("hover_pressed", _style(Color("#a5f4e9"), ACCENT))
+	button.add_theme_stylebox_override("hover_pressed", _style(Color("#cddce8"), ACCENT))
 	button.add_theme_stylebox_override("focus", _style(Color.TRANSPARENT, ACCENT))
 	button.add_theme_stylebox_override("disabled", _style(PANEL, BORDER))
 	parent.add_child(button)

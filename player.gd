@@ -7,13 +7,13 @@ const LOOK_SPEED := 0.0024
 @export var net_position := Vector3.ZERO
 @export var net_yaw := 0.0
 
-var model_id := 0
+var color_id := 0
 var input_enabled := false
 var camera: Camera3D
 
 
 func _ready() -> void:
-	var model := Models.build(model_id)
+	var model := Models.build(color_id)
 	add_child(model)
 	model.visible = not is_multiplayer_authority()
 
