@@ -71,7 +71,8 @@ func set_loadout(mask: int, _held: bool) -> void:
 		thighs[side].get_node("ShortSleeve").visible = leg_state == Limbs.Loss.LOWER
 
 
-func present_item(kind: int, view: Transform3D, hand: int, visible_item: bool, weight: float, phase: int, age: float, kick: float) -> void:
+func present_item(kind: int, view: Transform3D, hand: int, visible_item: bool, weight: float, phase: int, age: float, kick: float,
+		magazine := Catalog.MAG_LOADED | Catalog.MAG_HAD) -> void:
 	if kind != held_kind:
 		model.remove_child(held_visual)
 		held_visual.queue_free()
@@ -90,7 +91,7 @@ func present_item(kind: int, view: Transform3D, hand: int, visible_item: bool, w
 	if kind == Catalog.Kind.DYNAMITE:
 		ItemMotion.show_held_charge(held_visual, phase, age)
 	elif kind == Catalog.Kind.PISTOL:
-		ItemMotion.move_pistol_parts(held_visual, phase, age, hand, kick)
+		ItemMotion.move_pistol_parts(held_visual, phase, age, hand, kick, magazine)
 	var targets := ItemMotion.arm_targets(world, kind, hand, phase, age)
 	for side in range(2):
 		if side != hand and (kind != Catalog.Kind.PISTOL or Limbs.loss(limb_mask, side) != Limbs.Loss.INTACT):
@@ -107,6 +108,14 @@ func present_item(kind: int, view: Transform3D, hand: int, visible_item: bool, w
 		elbows[side].global_basis = elbows[side].global_basis.slerp(elbow_basis, weight).orthonormalized()
 		grip.global_basis = grip.global_basis.slerp(world.basis, weight).orthonormalized()
 
+
+
+# World transform of the pistol's magazine seat, used for the ejected magazine.
+func magazine_transform() -> Variant:
+	if held_kind != Catalog.Kind.PISTOL or not held_visual.visible or not held_visual.is_inside_tree():
+		return null
+	var seat := held_visual.get_node_or_null("Magazine") as Node3D
+	return seat.global_transform if seat else null
 
 
 func frame() -> Array[Transform3D]:

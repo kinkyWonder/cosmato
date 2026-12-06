@@ -19,6 +19,7 @@ const SLOT_SIZE := 46.0
 const SLOT_GAP := 8
 const RoomChatView := preload("res://game/ui/room_chat_view.gd")
 const Models := preload("res://game/player/models.gd")
+const AmmoGauge := preload("res://game/ui/ammo_gauge.gd")
 const TEXT := Color("#edeff0")
 const MUTED := Color("#aeb5b6")
 const ACCENT := Color("#a7bdb7")
@@ -38,6 +39,7 @@ var hud: Control
 var room_list: ItemList
 var aim_dot: Panel
 var hotbar: HBoxContainer
+var ammo_gauge: AmmoGauge
 var slot_panels: Array[Panel] = []
 var slot_icons: Array[ColorRect] = []
 var slot_counts: Array[Label] = []
@@ -155,6 +157,7 @@ func show_pause(paused: bool) -> void:
 	overlay.visible = paused
 	aim_dot.visible = not paused
 	hotbar.visible = not paused
+	ammo_gauge.visible = not paused and ammo_gauge.magazine_count() > 0
 
 
 func show_sight(aiming: bool) -> void:
@@ -316,6 +319,21 @@ func _build_hud() -> void:
 	aim_dot.offset_top = -2.0
 	aim_dot.offset_bottom = 2.0
 	_build_hotbar()
+	ammo_gauge = AmmoGauge.new()
+	hud.add_child(ammo_gauge)
+	ammo_gauge.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	ammo_gauge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	ammo_gauge.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	set_magazines(-1, PackedInt32Array())
+
+
+func set_magazines(loaded: int, spares: PackedInt32Array) -> void:
+	ammo_gauge.set_magazines(loaded, spares)
+	# Keep the gauge pinned to the bottom-right corner whatever its width.
+	ammo_gauge.offset_right = -28.0
+	ammo_gauge.offset_bottom = -22.0
+	ammo_gauge.offset_left = -28.0 - ammo_gauge.size.x
+	ammo_gauge.offset_top = -22.0 - ammo_gauge.size.y
 
 
 func _build_hotbar() -> void:

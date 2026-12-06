@@ -1,6 +1,7 @@
 extends Node3D
 
 signal slots_changed(kinds: PackedInt32Array, selected: int, rounds: PackedInt32Array)
+signal magazines_changed(loaded: int, spares: PackedInt32Array)
 
 const Player := preload("res://game/player/player.gd")
 const Catalog := preload("res://game/items/item_catalog.gd")
@@ -14,6 +15,7 @@ const PICKUP_REACH := 2.0
 const DROP_REACH := 0.75
 const MIN_DROP_REACH := 0.34
 const WORLD_AND_ITEMS := 5
+const EJECTED_SECONDS := 4.0
 
 enum Action { PICKUP, DROP, USE, SELECT, AIM, RELOAD, CANCEL }
 
@@ -28,6 +30,8 @@ var aim_sent := false
 var local_slots := PackedInt32Array([0, 0, 0])
 var local_kinds := PackedInt32Array([0, 0, 0])
 var local_rounds := PackedInt32Array([0, 0, 0])
+var local_loaded := -1
+var local_spares := PackedInt32Array()
 var inventories: Dictionary[int, PackedInt32Array] = {}
 var items: Dictionary[int, Dictionary] = {}
 var equipment: Dictionary[int, Dictionary] = {}
@@ -56,6 +60,8 @@ func enter(player: Player) -> void:
 		local_slots.fill(0)
 		local_kinds.fill(0)
 		local_rounds.fill(0)
+		local_loaded = -1
+		local_spares = PackedInt32Array()
 		_emit_slots()
 
 
@@ -63,7 +69,14 @@ func add_player(peer_id: int) -> void:
 	inventories[peer_id] = PackedInt32Array([_register_item(Catalog.Kind.DYNAMITE),
 		_register_item(Catalog.Kind.PISTOL), 0])
 	equipment[peer_id] = {"wish": 0, "slot": 0, "id": 0, "phase": Catalog.Phase.EMPTY,
-		"left": 0.0, "serial": 0, "aim": false, "cooldown": 0.0}
+		"left": 0.0, "serial": 0, "aim": false, "cooldown": 0.0, "spares": _full_spares()}
+
+
+func _full_spares() -> PackedInt32Array:
+	var spares := PackedInt32Array()
+	for index in range(Catalog.SPARE_MAGAZINES):
+		spares.append(Catalog.MAGAZINE)
+	return spares
 
 
 func send_roster(peer_id: int) -> void:
@@ -91,6 +104,14 @@ func respawn(peer_id: int) -> void:
 	if state.phase == Catalog.Phase.THROW_LIT:
 		_release_lit_charge(peer_id, state, false)
 	_begin(peer_id, state, Catalog.Phase.EMPTY, 0, 0.0)
+	# A new life starts with both magazines again; the pistol keeps its slot.
+	state.spares = _full_spares()
+	for id in inventories.get(peer_id, PackedInt32Array()):
+		var entry: Dictionary = items.get(id, {})
+		if entry.get("kind") == Catalog.Kind.PISTOL:
+			entry.ammo = Catalog.MAGAZINE
+			entry.loaded = true
+	_send_slots(peer_id)
 
 
 func stop() -> void:
@@ -206,6 +227,13 @@ func request_action(life: int, action: int, slot: int, id: int, look: Vector2) -
 
 
 @rpc("authority", "call_remote", "reliable")
+func receive_magazines(loaded: int, spares: PackedInt32Array) -> void:
+	local_loaded = loaded
+	local_spares = spares
+	magazines_changed.emit(local_loaded, local_spares)
+
+
+@rpc("authority", "call_remote", "reliable")
 func receive_slots(slots: PackedInt32Array, kinds: PackedInt32Array, rounds: PackedInt32Array) -> void:
 	local_slots = slots
 	local_kinds = kinds
@@ -221,14 +249,24 @@ func _send_slots(peer_id: int) -> void:
 		var entry: Dictionary = items.get(id, {})
 		kinds.append(entry.get("kind", Catalog.Kind.NONE))
 		rounds.append(entry.get("ammo", 0))
+	var loaded := -1
+	for id in slots:
+		var entry: Dictionary = items.get(id, {})
+		if entry.get("kind") == Catalog.Kind.PISTOL:
+			loaded = int(entry.ammo) if entry.get("loaded", true) else -1
+			break
+	var spares: PackedInt32Array = equipment.get(peer_id, {}).get("spares", PackedInt32Array())
 	if peer_id == 1:
 		receive_slots(slots, kinds, rounds)
+		receive_magazines(loaded, spares)
 	else:
 		receive_slots.rpc_id(peer_id, slots, kinds, rounds)
+		receive_magazines.rpc_id(peer_id, loaded, spares)
 
 
 func _emit_slots() -> void:
 	slots_changed.emit(local_kinds, selected_slot, local_rounds)
+	magazines_changed.emit(local_loaded, local_spares)
 
 
 func _apply_action(peer_id: int, life: int, action: int, slot: int, item_id: int, look: Vector2) -> void:
@@ -267,9 +305,19 @@ func _apply_action(peer_id: int, life: int, action: int, slot: int, item_id: int
 	elif kind == Catalog.Kind.PISTOL:
 		if action == Action.USE:
 			_fire(peer_id, pilot, state, look)
-		elif action == Action.RELOAD and pilot.has_two_hands() and pilot.net_grounded and not pilot.net_sprinting 				and int(items[item_id].ammo) < Catalog.MAGAZINE:
+		elif action == Action.RELOAD and _can_reload(pilot, state, items[item_id]):
 			state.inserted = false
+			state.ejected = not items[item_id].get("loaded", true)
+			state.had_magazine = not state.ejected
 			_begin(peer_id, state, Catalog.Phase.RELOAD, item_id, Catalog.RELOAD_TIME)
+
+
+# Reloading needs both hands and a spare magazine; there is no pickup or refill.
+func _can_reload(pilot: Player, state: Dictionary, entry: Dictionary) -> bool:
+	var spares: PackedInt32Array = state.get("spares", PackedInt32Array())
+	var loaded: bool = entry.get("loaded", true)
+	return pilot.has_two_hands() and pilot.net_grounded and not pilot.net_sprinting and not spares.is_empty() \
+		and (not loaded or int(entry.ammo) < Catalog.MAGAZINE)
 
 
 func _set_aim(peer_id: int, pilot: Player, state: Dictionary, enabled: bool) -> void:
@@ -409,13 +457,66 @@ func _advance_reload(peer_id: int, pilot: Player, state: Dictionary, desired: in
 		_begin(peer_id, state, Catalog.Phase.READY, state.id, 0.0)
 		return
 	state.left = maxf(0.0, float(state.left) - delta)
-	if not state.inserted and Catalog.RELOAD_TIME - float(state.left) >= Catalog.RELOAD_INSERT:
-		items[int(state.id)].ammo = Catalog.MAGAZINE
+	var entry := items[int(state.id)]
+	var age := Catalog.RELOAD_TIME - float(state.left)
+	if not state.ejected and age >= Catalog.RELOAD_EJECT:
+		state.ejected = true
+		_eject_magazine(pilot, int(entry.ammo))
+		entry.ammo = 0
+		entry.loaded = false
+		_send_slots(peer_id)
+	if not state.inserted and age >= Catalog.RELOAD_INSERT:
 		state.inserted = true
+		var spares: PackedInt32Array = state.spares
+		if not spares.is_empty():
+			entry.ammo = spares[spares.size() - 1]
+			spares.remove_at(spares.size() - 1)
+			state.spares = spares
+			entry.loaded = true
 		_send_slots(peer_id)
 	if state.left <= 0.0:
 		_begin(peer_id, state, Catalog.Phase.READY, state.id, 0.0)
 
+
+
+func _eject_magazine(pilot: Player, rounds: int) -> void:
+	var at: Variant = pilot.pose.magazine_transform()
+	var place: Transform3D
+	if at is Transform3D:
+		place = at
+	else:
+		var eye := pilot.arena_position() + Vector3.UP * (pilot.inventory_eye_height() - 0.45)
+		place = Transform3D(Basis(Vector3.UP, pilot.net_yaw), eye + Vector3.FORWARD.rotated(Vector3.UP, pilot.net_yaw) * 0.3)
+	var drift := pilot.net_motion * 0.8 + Vector3.DOWN * 0.4
+	magazine_ejected.rpc(place, drift, rounds)
+
+
+@rpc("authority", "call_local", "reliable")
+func magazine_ejected(place: Transform3D, motion: Vector3, rounds: int) -> void:
+	var body := RigidBody3D.new()
+	body.name = "EjectedMagazine"
+	body.collision_layer = 0
+	body.collision_mask = 1
+	body.mass = 0.25
+	body.continuous_cd = true
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(0.05, 0.075, 0.062)
+	shape.shape = box
+	shape.position.y = 0.026
+	body.add_child(shape)
+	var model := Catalog.build_magazine()
+	body.add_child(model)
+	body.set_meta("rounds", rounds)
+	body.add_to_group("ejected_magazines")
+	arena.effects.add_child(body)
+	body.global_transform = place
+	body.linear_velocity = motion
+	body.angular_velocity = Vector3(1.7, 0.4, -2.3)
+	var fade := body.create_tween()
+	fade.tween_interval(EJECTED_SECONDS - 0.4)
+	fade.tween_property(model, "scale", Vector3.ONE * 0.01, 0.4)
+	fade.tween_callback(body.queue_free)
 
 
 func _release_item(peer_id: int, pilot: Player, state: Dictionary, slots: PackedInt32Array) -> void:
@@ -442,8 +543,14 @@ func _begin(peer_id: int, state: Dictionary, phase: int, id: int, seconds: float
 
 
 func _presentation(state: Dictionary, age: float) -> Dictionary:
-	return {"kind": int(items.get(state.id, {}).get("kind", Catalog.Kind.NONE)),
-		"phase": state.phase, "age": maxf(0.0, age), "serial": state.serial, "aim": state.aim}
+	var entry: Dictionary = items.get(state.id, {})
+	var magazine := 0
+	if entry.get("loaded", true):
+		magazine |= Catalog.MAG_LOADED
+	if state.phase != Catalog.Phase.RELOAD or state.get("had_magazine", true):
+		magazine |= Catalog.MAG_HAD
+	return {"kind": int(entry.get("kind", Catalog.Kind.NONE)),
+		"phase": state.phase, "age": maxf(0.0, age), "serial": state.serial, "aim": state.aim, "mag": magazine}
 
 
 func _duration(phase: int) -> float:
@@ -508,7 +615,8 @@ func _clearance_query(at: Vector3) -> PhysicsShapeQueryParameters3D:
 func _register_item(kind: int) -> int:
 	var id := next_item_id
 	next_item_id += 1
-	items[id] = {"kind": kind, "ammo": Catalog.MAGAZINE if kind == Catalog.Kind.PISTOL else 0}
+	items[id] = {"kind": kind, "ammo": Catalog.MAGAZINE if kind == Catalog.Kind.PISTOL else 0,
+		"loaded": kind == Catalog.Kind.PISTOL}
 	return id
 
 

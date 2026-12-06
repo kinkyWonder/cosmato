@@ -58,6 +58,7 @@ func _ready() -> void:
 	chat.message_received.connect(ui.chat_view.show_message)
 	_load_settings()
 	inventory.slots_changed.connect(ui.set_inventory)
+	inventory.magazines_changed.connect(ui.set_magazines)
 	discovery.rooms_changed.connect(ui.set_rooms)
 	add_child(discovery)
 	_browse_rooms()

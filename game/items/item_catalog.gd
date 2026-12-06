@@ -11,6 +11,12 @@ const HOLSTER_TIME := 0.25
 const DROP_TIME := 0.23
 const RELOAD_TIME := 1.53
 const RELOAD_INSERT := 0.99
+# The emptied magazine leaves the hand and falls at this point of a reload.
+const RELOAD_EJECT := 0.36
+const SPARE_MAGAZINES := 1
+# Presentation flags for a pistol magazine.
+const MAG_LOADED := 1
+const MAG_HAD := 2
 const FIRE_INTERVAL := 0.23
 const THROW_WINDUP_TIME := 0.20
 const THROW_LIT_TIME := 0.35

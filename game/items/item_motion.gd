@@ -108,15 +108,23 @@ static func magazine_position(age: float, side: float) -> Vector3:
 	return reach.lerp(MAG_SEAT, Catalog.eased((age - 0.87) / 0.12))
 
 
-static func move_pistol_parts(item: Node3D, phase: int, age: float, hand: int, kick: float) -> void:
+static func move_pistol_parts(item: Node3D, phase: int, age: float, hand: int, kick: float,
+		magazine := Catalog.MAG_LOADED | Catalog.MAG_HAD) -> void:
 	var clip := item.get_node_or_null("Magazine") as Node3D
 	if not clip:
 		return
 	var loose := item.get_node("LooseMagazine") as Node3D
 	var slide := item.get_node("Slide") as Node3D
-	var changing := phase == Catalog.Phase.RELOAD and age >= 0.31 and age < Catalog.RELOAD_INSERT
-	clip.visible = not changing
-	loose.visible = changing and (age < 0.55 or age >= 0.64)
+	var reloading := phase == Catalog.Phase.RELOAD
+	var had := magazine & Catalog.MAG_HAD != 0
+	if reloading:
+		# The old magazine is pulled and dropped, the spare comes from the pocket.
+		clip.visible = (age < 0.31 and had) or age >= Catalog.RELOAD_INSERT
+		loose.visible = (had and age >= 0.31 and age < Catalog.RELOAD_EJECT) \
+			or (age >= 0.64 and age < Catalog.RELOAD_INSERT)
+	else:
+		clip.visible = magazine & Catalog.MAG_LOADED != 0
+		loose.visible = false
 	if loose.visible:
 		loose.position = magazine_position(age, 1.0 if hand == 1 else -1.0)
 		loose.rotation.z = sin(clampf((age - 0.31) / 0.68, 0.0, 1.0) * PI) * (0.32 if hand == 1 else -0.32)

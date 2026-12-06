@@ -89,6 +89,7 @@ var held_phase := Catalog.Phase.EMPTY
 var held_age := 0.0
 var held_serial := -1
 var held_aim := false
+var held_magazine := Catalog.MAG_LOADED | Catalog.MAG_HAD
 var sight_weight := 0.0
 var lower_weight := 0.0
 var pistol_age := 10.0
@@ -356,6 +357,7 @@ func present_item(data: Dictionary) -> void:
 	held_kind = data.kind
 	held_phase = data.phase
 	held_aim = data.aim
+	held_magazine = int(data.get("mag", Catalog.MAG_LOADED | Catalog.MAG_HAD))
 
 
 func firing_hand() -> int:
@@ -404,9 +406,9 @@ func _update_held(delta: float) -> void:
 	var view := ItemMotion.carry(held_kind, held_phase, held_age, hand, sin(gait_phase) * gait_amount,
 		sight_weight, kick * (1.0 if has_two_hands() else 1.25), lower_weight, pistol_twist)
 	var weight := Catalog.carry_weight(held_phase, held_age)
-	pose.present_item(held_kind, view, hand, show_item, weight, held_phase, held_age, kick)
+	pose.present_item(held_kind, view, hand, show_item, weight, held_phase, held_age, kick, held_magazine)
 	if held_view:
-		held_view.present(held_kind, view, hand, has_two_hands(), show_item, held_phase, held_age, kick)
+		held_view.present(held_kind, view, hand, has_two_hands(), show_item, held_phase, held_age, kick, held_magazine)
 
 
 
