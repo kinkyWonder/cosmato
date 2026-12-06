@@ -21,6 +21,8 @@ var held_visual := Node3D.new()
 var held_kind := Catalog.Kind.NONE
 var limb_mask := 0
 var sleeve_rigs: Array[Skeleton3D] = []
+# Lying on the elbows, the free arm keeps supporting the chest.
+var support_locked := false
 
 var rest_hips_height: float
 var rest_foot_height: float
@@ -94,7 +96,7 @@ func present_item(kind: int, view: Transform3D, hand: int, visible_item: bool, w
 		ItemMotion.move_pistol_parts(held_visual, phase, age, hand, kick, magazine)
 	var targets := ItemMotion.arm_targets(world, kind, hand, phase, age)
 	for side in range(2):
-		if side != hand and (kind != Catalog.Kind.PISTOL or Limbs.loss(limb_mask, side) != Limbs.Loss.INTACT):
+		if side != hand and (support_locked or kind != Catalog.Kind.PISTOL or Limbs.loss(limb_mask, side) != Limbs.Loss.INTACT):
 			continue
 		var shoulder := arms[side].global_position
 		var target := targets[0 if side == hand else 1]
@@ -211,8 +213,9 @@ func update_pose(
 			thigh = 1.12 + swing * 0.52
 			knee = -2.24 + swing * 0.32
 		elif low:
-			thigh = 0.96 + swing * 0.30
-			knee = -1.96 - maxf(0.0, swing) * 0.50
+			# Knee walking: thighs swing around the kneeling angle, shins stay back along the floor.
+			thigh = Limbs.KNEEL_THIGH + swing * 0.26
+			knee = Limbs.KNEEL_SHIN_ANGLE - thigh + maxf(0.0, swing) * 0.06
 			arm = 0.23 + swing * 0.46
 		elif limping:
 			var support := Limbs.loss(limb_mask, i + Limbs.Limb.LEFT_LEG) == Limbs.Loss.INTACT
@@ -240,4 +243,8 @@ func update_pose(
 	var target_hips := hips_y if low else maxf(hips_y, floor_fit - Limbs.height_drop(limb_mask)) if grounded else rest_hips_height
 	if crouched and legs == 2:
 		target_hips = floor_fit
+	if low:
+		# Track the floor with the lower knee through the whole crawl cycle.
+		hips.position.y = Limbs.kneel_hips(thighs[0].rotation.x, thighs[1].rotation.x) - landing_weight * 0.03
+		return
 	hips.position.y = lerpf(hips.position.y, target_hips, blend)

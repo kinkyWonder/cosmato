@@ -16,6 +16,7 @@ const Recovery := preload("res://game/player/pilot_recovery.gd")
 const Projectile := preload("res://game/arena/arena_projectile.gd")
 const Blood := preload("res://game/arena/arena_blood.gd")
 const Damage := preload("res://game/player/pilot_damage.gd")
+const Prone := preload("res://game/player/pilot_prone.gd")
 const BODY_INTERVAL := 0.05
 const BLOOD_INTERVAL := 0.26
 
@@ -71,7 +72,7 @@ func send_roster(peer_id: int) -> void:
 			punctures[id] = pilot.punctures.entries.values()
 		if pilot and pilot.posture != Player.Posture.UPRIGHT:
 			bodies[id] = {"epoch": pilot.body_epoch, "mode": pilot.posture,
-				"frame": _current_frame(id, pilot), "heading": pilot.body_heading}
+				"frame": _current_frame(id, pilot), "heading": pilot.body_heading, "at": pilot.global_position}
 	receive_roster.rpc_id(peer_id, states, bodies, blood.marks.values(), punctures)
 	for id in damage_books:
 		var book := damage_books[id]
@@ -88,7 +89,7 @@ func receive_roster(roster: Dictionary, bodies: Dictionary, marks: Array, punctu
 		_apply_state(peer_id, state.mask, state.life, state.held)
 	for peer_id: int in bodies:
 		var state: Dictionary = bodies[peer_id]
-		body_phase(peer_id, roster[peer_id].life, state.epoch, state.mode, state.frame, Vector3.ZERO, state.heading)
+		body_phase(peer_id, roster[peer_id].life, state.epoch, state.mode, state.frame, state.get("at", Vector3.ZERO), state.heading)
 	for peer_id: int in punctures:
 		var pilot := _pilot(peer_id)
 		if pilot and pilot.arena_life == int(roster[peer_id].life):
@@ -148,9 +149,11 @@ func _tick_remaining_bodies(delta: float, snapshots_due: bool, snapshots: Array[
 		var pilot := _pilot(peer_id)
 		var rig := falling[peer_id]
 		var settled := rig.settled(delta)
-		if settled and not _is_critical(peer_id, pilot) and Limbs.supports(pilot.limb_mask) > 0 \
-				and _try_recover(peer_id, pilot, rig.frame()):
-			continue
+		if settled and not _is_critical(peer_id, pilot):
+			if Limbs.supports(pilot.limb_mask) > 0 and _try_recover(peer_id, pilot, rig.frame()):
+				continue
+			if Prone.can_prone(pilot.limb_mask) and _try_prone(peer_id, pilot, rig.frame()):
+				continue
 		if snapshots_due:
 			_save_frame(snapshots, peer_id, pilot, rig.frame(), settled)
 	for peer_id in rising.keys():
@@ -159,7 +162,8 @@ func _tick_remaining_bodies(delta: float, snapshots_due: bool, snapshots: Array[
 		recovery.elapsed += delta
 		if recovery.elapsed >= recovery.duration + 0.10:
 			rising.erase(peer_id)
-			body_phase.rpc(peer_id, pilot.arena_life, pilot.body_epoch + 1, Player.Posture.UPRIGHT,
+			var mode := Player.Posture.UPRIGHT if recovery.mode == 0 else recovery.mode
+			body_phase.rpc(peer_id, pilot.arena_life, pilot.body_epoch + 1, mode,
 				recovery.finish, recovery.destination, recovery.yaw)
 		elif snapshots_due:
 			_save_frame(snapshots, peer_id, pilot, recovery.frame(minf(1.0, recovery.elapsed / recovery.duration)), false)
@@ -589,9 +593,13 @@ func apply_hit(pilot: Player, point: Vector3, impulse: Vector3, contacts: Array[
 	if not pilot.net_grounded or (pilot.net_speed > 4.3 and side_hit):
 		threshold -= 0.12
 	var topple := support == 0 or force_down or pressure >= threshold
+	if pilot.posture == Player.Posture.PRONE and not force_down and mask == pilot.limb_mask \
+			and pressure < 0.45 and impulse.length() < 4.0:
+		# Lying on the elbows already; a light hit only flinches the pilot.
+		topple = false
 	var interrupts_recovery := rising.has(peer_id) and (mask != pilot.limb_mask or impulse.length() > 1.85)
 	var physical := falling.has(peer_id) or topple or interrupts_recovery
-	var use_character := not physical and pilot.posture == Player.Posture.UPRIGHT
+	var use_character := not physical and pilot.posture in [Player.Posture.UPRIGHT, Player.Posture.PRONE]
 	receive_impact.rpc(peer_id, pilot.arena_life, mask, impulse, pressure, echo, outcome.fragments, use_character)
 	if not physical:
 		return
@@ -657,6 +665,47 @@ func _try_recover(peer_id: int, pilot: Player, frame: Array[Transform3D]) -> boo
 				frame, place, heading)
 			return true
 	return false
+
+
+# A pilot without legs but with a forearm props the chest up on the elbows.
+func _try_prone(peer_id: int, pilot: Player, frame: Array[Transform3D]) -> bool:
+	var torso := frame[Limbs.Part.TORSO]
+	var head_axis := torso.basis.y
+	var facing := Vector3(head_axis.x, 0.0, head_axis.z)
+	if facing.length_squared() < 0.01:
+		facing = Vector3.FORWARD.rotated(Vector3.UP, pilot.body_heading)
+	var base_heading := Vector3.FORWARD.signed_angle_to(facing.normalized(), Vector3.UP)
+	var hips := frame[Limbs.Part.PELVIS].origin
+	var at := Vector3(hips.x, 0.0, hips.z)
+	var room_space := get_world_3d().direct_space_state
+	var back := -torso.basis.z.y > 0.18
+	for turn in [0.0, 0.6, -0.6, 1.2, -1.2, PI]:
+		var heading := wrapf(base_heading + turn, -PI, PI)
+		var target := Prone.frame(Transform3D(Basis(Vector3.UP, heading), at), pilot.pose.rest, pilot.limb_mask, 0.0)
+		if not _prone_clear(room_space, target):
+			continue
+		var side := -1.0 if Limbs.loss(pilot.limb_mask, Limbs.Limb.LEFT_ARM) == Limbs.Loss.INTACT else 1.0
+		var recovery := Recovery.new(frame, pilot.pose.rest, pilot.limb_mask, at, heading, side, target, Player.Posture.PRONE)
+		_discard_body(peer_id)
+		rising[peer_id] = recovery
+		body_phase.rpc(peer_id, pilot.arena_life, pilot.body_epoch + 1, Player.Posture.RECOVERING, frame, at, heading)
+		return true
+	return false
+
+
+func _prone_clear(room_space: PhysicsDirectSpaceState3D, target: Array[Transform3D]) -> bool:
+	var sphere := SphereShape3D.new()
+	sphere.radius = 0.14
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.collision_mask = 1
+	query.shape = sphere
+	for part in [Limbs.Part.PELVIS, Limbs.Part.TORSO, Limbs.Part.HEAD]:
+		var center := target[part] * Vector3(Ragdoll.PADDING[part])
+		center.y = maxf(center.y, 0.181)
+		query.transform.origin = center
+		if not room_space.intersect_shape(query, 1).is_empty():
+			return false
+	return true
 
 
 func _recovery_clear(room: PhysicsDirectSpaceState3D, recovery: Recovery) -> bool:

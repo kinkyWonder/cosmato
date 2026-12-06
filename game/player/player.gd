@@ -12,7 +12,8 @@ const Limbs := preload("res://game/player/pilot_limbs.gd")
 const Controls := preload("res://game/ui/room_controls.gd")
 const Vision := preload("res://game/player/pilot_vision.gd")
 const Damage := preload("res://game/player/pilot_damage.gd")
-enum Posture { UPRIGHT, RAGDOLL, RECOVERING }
+const Prone := preload("res://game/player/pilot_prone.gd")
+enum Posture { UPRIGHT, RAGDOLL, RECOVERING, PRONE }
 const WALK_SPEED := 3.4
 const SPRINT_SPEED := 5.8
 const GROUND_ACCELERATION := 16.0
@@ -90,6 +91,7 @@ var held_age := 0.0
 var held_serial := -1
 var held_aim := false
 var held_magazine := Catalog.MAG_LOADED | Catalog.MAG_HAD
+var prone_raise := 0.0
 var sight_weight := 0.0
 var lower_weight := 0.0
 var pistol_age := 10.0
@@ -157,7 +159,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		var look_speed := LOOK_SPEED * (mouse_sensitivity / DEFAULT_SENSITIVITY)
 		look_yaw = wrapf(look_yaw - event.screen_relative.x * look_speed, -PI, PI)
 		look_pitch = clampf(look_pitch - event.screen_relative.y * look_speed, -MAX_PITCH, MAX_PITCH)
-		if posture != Posture.UPRIGHT:
+		if posture == Posture.PRONE:
+			look_yaw = wrapf(body_heading + clampf(angle_difference(body_heading, look_yaw), -Prone.MAX_TURN, Prone.MAX_TURN), -PI, PI)
+			look_pitch = clampf(look_pitch, Prone.PITCH_DOWN, Prone.PITCH_UP)
+		elif posture != Posture.UPRIGHT:
 			look_yaw = wrapf(body_heading + clampf(angle_difference(body_heading, look_yaw), -1.02, 1.02), -PI, PI)
 			look_pitch = clampf(look_pitch, -0.75, 0.65)
 
@@ -172,6 +177,8 @@ func _physics_process(delta: float) -> void:
 		net_yaw = look_yaw
 		net_pitch = look_pitch
 		net_sprinting = false
+		if posture == Posture.PRONE:
+			_turn_on_elbows(delta)
 		return
 	previous_position = global_position
 	rotation.y = look_yaw
@@ -231,6 +238,19 @@ func _physics_process(delta: float) -> void:
 	net_bank = lerpf(net_bank, bank if net_grounded else 0.0, 1.0 - exp(-27.0 * delta))
 	if input_enabled and not grounded and net_grounded and impact_speed > 2.5:
 		landing_impulse = clampf(impact_speed * 0.0105, 0.03, 0.085)
+
+
+# Turning on the elbows: the body follows the view once it leaves a comfortable range.
+func _turn_on_elbows(delta: float) -> void:
+	var offset := angle_difference(body_heading, look_yaw)
+	if absf(offset) > Prone.TURN_FOLLOW and input_enabled and not critical:
+		var step := signf(offset) * minf(absf(offset) - Prone.TURN_FOLLOW * 0.5, Prone.TURN_RATE * delta)
+		body_heading = wrapf(body_heading + step, -PI, PI)
+	net_body_yaw = body_heading
+	net_grounded = true
+	net_speed = 0.0
+	net_motion = Vector3.ZERO
+	net_position = position
 
 
 func _steer(current: Vector2, target: Vector2, sprinting: bool, grounded: bool, delta: float) -> Vector2:
@@ -361,7 +381,7 @@ func present_item(data: Dictionary) -> void:
 
 
 func firing_hand() -> int:
-	return Limbs.throwing_hand(limb_mask)
+	return Prone.gun_hand(limb_mask) if posture == Posture.PRONE else Limbs.throwing_hand(limb_mask)
 
 
 func has_two_hands() -> bool:
@@ -369,7 +389,7 @@ func has_two_hands() -> bool:
 
 
 func wants_item_sight() -> bool:
-	return input_enabled and is_on_floor() and can_use_items() and held_kind == Catalog.Kind.PISTOL \
+	return input_enabled and (posture == Posture.PRONE or is_on_floor()) and can_use_items() and held_kind == Catalog.Kind.PISTOL \
 		and held_phase == Catalog.Phase.READY and Controls.held("weapon_aim")
 
 
@@ -422,7 +442,16 @@ func set_critical() -> void:
 
 
 func can_use_items() -> bool:
-	return not critical and posture == Posture.UPRIGHT and Limbs.supports(limb_mask) > 0 and Limbs.throwing_hand(limb_mask) >= 0
+	if critical:
+		return false
+	if posture == Posture.PRONE:
+		return Prone.gun_hand(limb_mask) >= 0
+	return posture == Posture.UPRIGHT and Limbs.supports(limb_mask) > 0 and Limbs.throwing_hand(limb_mask) >= 0
+
+
+# On the elbows only the pistol can be used; standing pilots can use any item.
+func can_hold(kind: int) -> bool:
+	return can_use_items() and (posture != Posture.PRONE or kind == Catalog.Kind.PISTOL)
 
 
 func receive_impact(impulse: Vector3, strength: float, echo: Dictionary, use_character: bool) -> void:
@@ -460,6 +489,22 @@ func set_body_phase(epoch: int, mode: int, frame: Array[Transform3D], at: Vector
 		if frame.size() == Limbs.PART_COUNT:
 			pose.apply_frame(frame, Vector2.ZERO)
 		_set_stance()
+	elif mode == Posture.PRONE:
+		if physical_frame.size() != Limbs.PART_COUNT:
+			physical_frame = frame.duplicate()
+		posture = mode
+		target_frame = frame.duplicate()
+		global_position = at
+		previous_position = at
+		net_position = at
+		rotation.y = 0.0
+		body_heading = facing
+		net_body_yaw = facing
+		net_grounded = true
+		net_speed = 0.0
+		net_motion = Vector3.ZERO
+		prone_raise = 0.0
+		collider.set_deferred("disabled", true)
 	else:
 		if posture == Posture.UPRIGHT:
 			body_heading = facing
@@ -474,6 +519,7 @@ func set_body_phase(epoch: int, mode: int, frame: Array[Transform3D], at: Vector
 	if is_multiplayer_authority():
 		net_body_epoch = epoch
 	settled_body = false
+	pose.support_locked = posture == Posture.PRONE
 	pose.set_loadout(limb_mask, charge_selected and posture == Posture.UPRIGHT)
 
 
@@ -493,6 +539,9 @@ func arena_frame() -> Array[Transform3D]:
 
 
 func _display_physical_pose(delta: float) -> void:
+	if posture == Posture.PRONE:
+		_display_prone(delta)
+		return
 	if target_frame.size() != Limbs.PART_COUNT:
 		return
 	var blend := 1.0 - exp(-24.0 * delta)
@@ -529,6 +578,52 @@ func _display_physical_pose(delta: float) -> void:
 	camera.global_position = camera.global_position.lerp(eye + desired * blast_feedback.displacement, blend)
 	var camera_basis := desired * Basis.from_euler(blast_feedback.rotation_kick + _point_camera_kick())
 	camera.global_basis = camera.global_basis.slerp(camera_basis, blend).orthonormalized()
+
+
+func _display_prone(delta: float) -> void:
+	if not is_multiplayer_authority():
+		body_heading = net_body_yaw
+	var showing := held_kind == Catalog.Kind.PISTOL and held_phase != Catalog.Phase.EMPTY and can_use_items()
+	prone_raise = lerpf(prone_raise, Catalog.carry_weight(held_phase, held_age) if showing else 0.0, 1.0 - exp(-10.0 * delta))
+	target_frame = Prone.frame(Transform3D(Basis(Vector3.UP, body_heading), global_position), pose.rest, limb_mask, prone_raise)
+	if physical_frame.size() != Limbs.PART_COUNT:
+		physical_frame = target_frame.duplicate()
+	var blend := 1.0 - exp(-18.0 * delta)
+	for part in range(target_frame.size()):
+		physical_frame[part] = physical_frame[part].interpolate_with(target_frame[part], blend)
+	var yaw := look_yaw if is_multiplayer_authority() else net_yaw
+	var pitch := look_pitch if is_multiplayer_authority() else net_pitch
+	var turn := Vector2(clampf(angle_difference(body_heading, yaw), -Prone.MAX_TURN, Prone.MAX_TURN),
+		clampf(pitch, Prone.PITCH_DOWN, Prone.PITCH_UP))
+	if critical:
+		turn = Vector2.ZERO
+	pose.support_locked = true
+	pose.apply_frame(physical_frame, turn)
+	if not camera:
+		return
+	blast_feedback.advance(delta)
+	view_yaw = yaw
+	view_pitch = pitch
+	camera.fov = lerpf(77.0, 68.0, sight_weight)
+	var kick := ItemMotion.kick_at(pistol_age)
+	shot_turn = Vector2(pistol_twist * kick * 0.016, kick * 0.067)
+	var eye := shot_eye()
+	var origin := pose.parts[Limbs.Part.HEAD].global_position
+	var query := PhysicsRayQueryParameters3D.create(origin, eye, 1)
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if not hit.is_empty():
+		eye = hit.position + hit.normal * 0.045
+	var view := Basis.from_euler(Vector3(pitch + shot_turn.y, yaw + shot_turn.x, pistol_twist * kick * 0.013))
+	camera.global_position = camera.global_position.lerp(eye + view * blast_feedback.displacement, blend)
+	camera.global_basis = camera.global_basis.slerp(view * Basis.from_euler(blast_feedback.rotation_kick + _point_camera_kick()), blend).orthonormalized()
+
+
+# Where the eyes are for aiming: the helmet when lying on the elbows, the
+# standing or kneeling eye height otherwise.
+func shot_eye() -> Vector3:
+	if posture == Posture.PRONE:
+		return Prone.eye(pose.parts[Limbs.Part.HEAD].global_transform)
+	return arena_position() + Vector3.UP * inventory_eye_height()
 
 
 func _set_stance() -> void:
@@ -592,6 +687,8 @@ func apply_arena_state(mask: int, life: int, held: bool) -> void:
 	if renewed:
 		arena_life = life
 		posture = Posture.UPRIGHT
+		pose.support_locked = false
+		prone_raise = 0.0
 		body_epoch = 0
 		net_body_epoch = 0
 		physical_frame.clear()

@@ -12,6 +12,14 @@ const COUNT := 4
 const PART_COUNT := 15
 const FIRST := [Part.LEFT_ARM, Part.RIGHT_ARM, Part.LEFT_THIGH, Part.RIGHT_THIGH]
 const PARENTS := [-1, 0, 1, 1, 3, 4, 1, 6, 7, 0, 9, 10, 0, 12, 13]
+# Kneeling after both feet are lost: the knee pivot rides this high above the
+# floor so the pad touches it, and the shin stays almost parallel to the floor.
+const KNEEL_THIGH := 0.12
+const KNEEL_SHIN_ANGLE := -1.47
+const KNEE_CONTACT := 0.105
+const HIP_JOINT := 0.025
+const THIGH_LENGTH := 0.315
+const REST_HIPS := 0.79
 
 
 static func loss(mask: int, limb: int) -> int:
@@ -33,7 +41,12 @@ static func supports(mask: int) -> int:
 
 static func height_drop(mask: int) -> float:
 	var feet := full_legs(mask)
-	return 0.0 if feet == 2 else 0.09 if feet == 1 else 0.38
+	return 0.0 if feet == 2 else 0.09 if feet == 1 else REST_HIPS - kneel_hips(KNEEL_THIGH, KNEEL_THIGH)
+
+
+# Hip height that keeps the lower knee on the floor for the given thigh swings.
+static func kneel_hips(left_thigh: float, right_thigh: float) -> float:
+	return KNEE_CONTACT + HIP_JOINT + THIGH_LENGTH * maxf(cos(left_thigh), cos(right_thigh))
 
 
 static func walking_speed(mask: int) -> float:

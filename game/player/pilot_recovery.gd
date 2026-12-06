@@ -11,14 +11,26 @@ var destination: Vector3
 var yaw: float
 var elapsed := 0.0
 var duration := 1.15
+# Posture reached at the end: 0 stands up, 3 (prone) props the chest on the elbows.
+var mode := 0
 
 
-func _init(from: Array[Transform3D], rest: Array[Transform3D], mask: int, at: Vector3, facing: float, roll_side: float) -> void:
+func _init(from: Array[Transform3D], rest: Array[Transform3D], mask: int, at: Vector3, facing: float, roll_side: float,
+		target: Array[Transform3D] = [], target_mode := 0) -> void:
 	start = from
 	destination = at
 	yaw = facing
 	var feet := Limbs.full_legs(mask)
 	var back := -from[Limbs.Part.TORSO].basis.z.y > 0.18
+	if not target.is_empty():
+		mode = target_mode
+		duration = 0.85 + (0.25 if back else 0.0)
+		if back:
+			turning = _roll_onto_side(from, roll_side)
+		brace = target
+		supported = target
+		finish = target
+		return
 	duration = (1.14 if feet == 2 else 1.36) + (0.19 if back else 0.0)
 	var base := Transform3D(Basis(Vector3.UP, yaw), destination)
 	if back:
@@ -30,6 +42,12 @@ func _init(from: Array[Transform3D], rest: Array[Transform3D], mask: int, at: Ve
 
 
 func frame(t: float) -> Array[Transform3D]:
+	if mode != 0:
+		if turning.is_empty():
+			return _blend(start, finish, smoother(clampf(t, 0.0, 1.0)))
+		if t < 0.35:
+			return _blend(start, turning, smoother(t / 0.35))
+		return _blend(turning, finish, smoother(clampf((t - 0.35) / 0.65, 0.0, 1.0)))
 	if t < 0.43:
 		if turning.is_empty():
 			return _blend(start, brace, smoother(t / 0.43))
@@ -90,9 +108,9 @@ static func _stance(base: Transform3D, rest: Array[Transform3D], mask: int, hip_
 			Limbs.Part.HEAD:
 				turn = -lean * 0.44
 			Limbs.Part.LEFT_THIGH, Limbs.Part.RIGHT_THIGH:
-				turn = 1.16 if planting else 0.96 if feet == 0 else 0.0
+				turn = 1.16 if planting else Limbs.KNEEL_THIGH if feet == 0 else 0.0
 			Limbs.Part.LEFT_SHIN, Limbs.Part.RIGHT_SHIN:
-				turn = -1.96 if planting or feet == 0 else 0.0
+				turn = -1.96 if planting else Limbs.KNEEL_SHIN_ANGLE - Limbs.KNEEL_THIGH if feet == 0 else 0.0
 			Limbs.Part.LEFT_FOOT, Limbs.Part.RIGHT_FOOT:
 				turn = 0.80 if planting else 0.0
 			Limbs.Part.LEFT_ARM, Limbs.Part.RIGHT_ARM:

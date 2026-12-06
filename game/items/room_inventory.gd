@@ -301,6 +301,8 @@ func _apply_action(peer_id: int, life: int, action: int, slot: int, item_id: int
 	if state.phase != Catalog.Phase.READY:
 		return
 	var kind := int(items[item_id].kind)
+	if not pilot.can_hold(kind):
+		return
 	if kind == Catalog.Kind.DYNAMITE and action == Action.USE:
 		_start_throw(peer_id, pilot, state)
 	elif kind == Catalog.Kind.PISTOL:
@@ -334,7 +336,7 @@ func _fire(peer_id: int, pilot: Player, state: Dictionary, look: Vector2) -> voi
 		return
 	var basis := Basis.from_euler(Vector3(clampf(look.y, -Player.MAX_PITCH, Player.MAX_PITCH),
 		wrapf(look.x, -PI, PI), 0.0))
-	var eye := pilot.arena_position() + Vector3.UP * pilot.inventory_eye_height()
+	var eye := pilot.shot_eye()
 	var side := 1.0 if pilot.firing_hand() == 1 else -1.0
 	var grip := Vector3(Catalog.HIP.x * side, Catalog.HIP.y, Catalog.HIP.z)
 	if state.aim:
@@ -392,11 +394,11 @@ func _advance(peer_id: int, delta: float) -> void:
 	var desired := int(slots[state.wish])
 	match int(state.phase):
 		Catalog.Phase.EMPTY:
-			if desired > 0:
+			if desired > 0 and pilot.can_hold(int(items[desired].kind)):
 				state.slot = state.wish
 				_begin(peer_id, state, Catalog.Phase.DRAW, desired, Catalog.DRAW_TIME)
 		Catalog.Phase.READY:
-			if desired != state.id:
+			if desired != state.id or not pilot.can_hold(int(items[state.id].kind)):
 				_begin(peer_id, state, Catalog.Phase.HOLSTER, state.id, Catalog.HOLSTER_TIME)
 			elif state.aim and not pilot.net_grounded:
 				_set_aim(peer_id, pilot, state, false)
