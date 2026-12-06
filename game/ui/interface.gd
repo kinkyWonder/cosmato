@@ -20,6 +20,7 @@ const SLOT_GAP := 8
 const RoomChatView := preload("res://game/ui/room_chat_view.gd")
 const Models := preload("res://game/player/models.gd")
 const AmmoGauge := preload("res://game/ui/ammo_gauge.gd")
+const ItemIcon := preload("res://game/ui/item_icon.gd")
 const TEXT := Color("#edeff0")
 const MUTED := Color("#aeb5b6")
 const ACCENT := Color("#a7bdb7")
@@ -41,7 +42,7 @@ var aim_dot: Panel
 var hotbar: HBoxContainer
 var ammo_gauge: AmmoGauge
 var slot_panels: Array[Panel] = []
-var slot_icons: Array[ColorRect] = []
+var slot_icons: Array[ItemIcon] = []
 var slot_counts: Array[Label] = []
 var slot_keys: Array[Label] = []
 var inactive_slot_style: StyleBoxFlat
@@ -337,9 +338,12 @@ func set_magazines(loaded: int, spares: PackedInt32Array) -> void:
 
 
 func _build_hotbar() -> void:
-	inactive_slot_style = _style(Color("#1b1e20e8"), BORDER)
-	active_slot_style = _style(Color("#252d2bec"), ACCENT)
+	inactive_slot_style = _style(Color("#1b1e20e0"), Color("#5a6366"))
+	# A bright inner edge with a dark halo keeps the selection visible on light and dark scenes.
+	active_slot_style = _style(Color("#2c3533f0"), Color("#f4f7f6"))
 	active_slot_style.set_border_width_all(2)
+	active_slot_style.shadow_color = Color("#000000c0")
+	active_slot_style.shadow_size = 3
 	hotbar = HBoxContainer.new()
 	hotbar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hotbar.add_theme_constant_override("separation", SLOT_GAP)
@@ -367,21 +371,21 @@ func _build_hotbar() -> void:
 		slot_keys.append(number)
 		number.clip_text = true
 		number.size.x = SLOT_SIZE - 12
-		var icon := ColorRect.new()
-		icon.color = ACCENT
-		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var icon := ItemIcon.new()
 		panel.add_child(icon)
-		icon.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-		icon.offset_left = -6
-		icon.offset_top = -6
-		icon.offset_right = 6
-		icon.offset_bottom = 6
+		# Leave the top-left corner to the key label and the bottom-right to the count.
+		icon.position = Vector2(6, 14)
+		icon.size = ItemIcon.BOX
 		slot_icons.append(icon)
 		var count := Label.new()
 		count.text = "∞"
-		count.position = Vector2(30, 25)
+		count.position = Vector2(27, 29)
+		count.size = Vector2(16, 14)
+		count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		count.add_theme_font_size_override("font_size", 12)
-		count.add_theme_color_override("font_color", MUTED)
+		count.add_theme_color_override("font_color", TEXT)
+		count.add_theme_color_override("font_outline_color", INK)
+		count.add_theme_constant_override("outline_size", 3)
 		count.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		panel.add_child(count)
 		slot_counts.append(count)
@@ -394,11 +398,10 @@ func set_inventory(slots: PackedInt32Array, selected: int, rounds: PackedInt32Ar
 			"panel", active_slot_style if index == selected else inactive_slot_style)
 		var dynamite := slots[index] == Catalog.Kind.DYNAMITE
 		var pistol := slots[index] == Catalog.Kind.PISTOL
-		slot_icons[index].color = Color("#d6796f") if dynamite else ACCENT
+		slot_icons[index].set_kind(slots[index])
 		slot_icons[index].visible = slots[index] != 0
 		slot_counts[index].visible = dynamite or pistol
-		slot_counts[index].text = "∞" if dynamite else str(rounds[index])
-		slot_icons[index].offset_bottom = 2 if pistol else 6
+		slot_counts[index].text = "∞" if dynamite else ("—" if rounds[index] < 0 else str(rounds[index]))
 
 
 func _build_overlay() -> void:

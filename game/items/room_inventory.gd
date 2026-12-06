@@ -248,7 +248,8 @@ func _send_slots(peer_id: int) -> void:
 	for id in slots:
 		var entry: Dictionary = items.get(id, {})
 		kinds.append(entry.get("kind", Catalog.Kind.NONE))
-		rounds.append(entry.get("ammo", 0))
+		# A pistol without a magazine reports -1 so the slot shows a dash.
+		rounds.append(entry.get("ammo", 0) if entry.get("loaded", true) else -1)
 	var loaded := -1
 	for id in slots:
 		var entry: Dictionary = items.get(id, {})
