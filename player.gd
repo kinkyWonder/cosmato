@@ -1,6 +1,7 @@
 extends CharacterBody3D
 
 const Models := preload("res://models.gd")
+const PilotPose := preload("res://pilot_pose.gd")
 const WALK_SPEED := 3.4
 const SPRINT_SPEED := 5.8
 const GROUND_ACCELERATION := 16.0
@@ -12,18 +13,29 @@ const LOOK_SPEED := 0.0024
 const MAX_PITCH := 1.40
 const EYE_HEIGHT := 1.57
 
+const IDLE_HEAD_RANGE := deg_to_rad(30.0)
+const WALK_HEAD_RANGE := deg_to_rad(16.0)
+const FOLLOW_STOP_ANGLE := deg_to_rad(8.0)
+const TURN_START_ANGLE := deg_to_rad(35.0)
+const TURN_REVERSAL_ANGLE := deg_to_rad(135.0)
+const TURN_DURATION := 0.24
+const TURN_SPEED := 4.2
+const TURN_RATE := deg_to_rad(385.0)
+const TURN_BRAKING := 11.0
+
 @export var net_position := Vector3.ZERO
 @export var net_yaw := 0.0
 @export var net_pitch := 0.0
 @export var net_speed := 0.0
 @export var net_grounded := true
+@export var net_body_yaw := 0.0
+@export var net_bank := 0.0
+@export var net_vertical_speed := 0.0
 
 var color_id := 0
 var input_enabled := false
 var camera: Camera3D
-var head: Node3D
-var arms: Array[Node3D] = []
-var legs: Array[Node3D] = []
+var pose: PilotPose
 
 var look_yaw := 0.0
 var look_pitch := 0.0
@@ -34,6 +46,12 @@ var gait_phase := 0.0
 var gait_amount := 0.0
 var landing_impulse := 0.0
 var landing_dip := 0.0
+var following_head := false
+var turn_remaining := 0.0
+var turn_cooldown := 0.0
+var turn_side := 0.0
+var camera_bank := 0.0
+var display_bank := 0.0
 
 
 func _ready() -> void:
@@ -42,13 +60,12 @@ func _ready() -> void:
 	var local := is_multiplayer_authority()
 	model.visible = not local
 	if not local:
-		head = model.get_node("Head")
-		arms = [model.get_node("ArmLeft"), model.get_node("ArmRight")]
-		legs = [model.get_node("LegLeft"), model.get_node("LegRight")]
+		pose = PilotPose.new(model, net_body_yaw)
 		return
 
 	look_yaw = rotation.y
 	view_yaw = look_yaw
+	net_body_yaw = rotation.y
 	previous_position = global_position
 	camera = Camera3D.new()
 	camera.top_level = true
@@ -81,15 +98,12 @@ func _physics_process(delta: float) -> void:
 	var horizontal := Vector2(velocity.x, velocity.z)
 	var target := Vector2(move_direction.x, move_direction.z) * target_speed
 
-	var acceleration := GROUND_ACCELERATION if grounded else AIR_ACCELERATION
-	if grounded and (target.is_zero_approx() or horizontal.length() > target.length() + 0.01):
-		acceleration = GROUND_BRAKING
-	if grounded or not target.is_zero_approx():
-		horizontal = horizontal.move_toward(target, acceleration * delta)
+	var jumping := grounded and input_enabled and Input.is_action_just_pressed("jump")
+	horizontal = _steer(horizontal, target, sprinting, grounded and not jumping, delta)
 	velocity.x = horizontal.x
 	velocity.z = horizontal.y
 
-	if grounded and input_enabled and Input.is_action_just_pressed("jump"):
+	if jumping:
 		velocity.y = JUMP_SPEED
 	elif not grounded:
 		velocity.y -= GRAVITY * delta
@@ -102,8 +116,50 @@ func _physics_process(delta: float) -> void:
 	net_position = position
 	net_yaw = look_yaw
 	net_pitch = look_pitch
+	net_vertical_speed = actual.y if not net_grounded else 0.0
+	_follow_head(delta)
+	var bank := turn_side * (turn_remaining / TURN_DURATION) * smoothstep(0.65, 3.8, net_speed)
+	net_bank = lerpf(net_bank, bank if net_grounded else 0.0, 1.0 - exp(-27.0 * delta))
 	if input_enabled and not grounded and net_grounded and impact_speed > 2.5:
 		landing_impulse = clampf(impact_speed * 0.0105, 0.03, 0.085)
+
+
+func _steer(current: Vector2, target: Vector2, sprinting: bool, grounded: bool, delta: float) -> Vector2:
+	turn_remaining = maxf(0.0, turn_remaining - delta)
+	turn_cooldown = maxf(0.0, turn_cooldown - delta)
+	if not grounded:
+		turn_remaining = 0.0
+		return current if target.is_zero_approx() else current.move_toward(target, AIR_ACCELERATION * delta)
+
+	var speed := current.length()
+	var turn := current.angle_to(target)
+	var turn_angle := absf(turn)
+	if not sprinting or target.is_zero_approx() or turn_angle >= TURN_REVERSAL_ANGLE or speed < 1.0:
+		turn_remaining = 0.0
+	elif turn_cooldown <= 0.0 and speed > 4.0 and turn_angle >= TURN_START_ANGLE:
+		turn_remaining = TURN_DURATION
+		turn_cooldown = TURN_DURATION + 0.12
+		turn_side = -signf(turn)
+
+	if turn_remaining > 0.0:
+		var steered := current.normalized().rotated(clampf(turn, -TURN_RATE * delta, TURN_RATE * delta))
+		var trimmed_speed := move_toward(speed, minf(TURN_SPEED, target.length()), TURN_BRAKING * delta)
+		return steered * trimmed_speed
+
+	var braking := target.is_zero_approx() or speed > target.length() + 0.01
+	return current.move_toward(target, (GROUND_BRAKING if braking else GROUND_ACCELERATION) * delta)
+
+
+func _follow_head(delta: float) -> void:
+	var remaining := absf(angle_difference(net_body_yaw, look_yaw))
+	var threshold := WALK_HEAD_RANGE if net_speed > 0.3 else IDLE_HEAD_RANGE
+	if remaining > threshold:
+		following_head = true
+	elif remaining <= FOLLOW_STOP_ANGLE:
+		following_head = false
+	if following_head:
+		var blend := 1.0 - exp(-11.0 * delta)
+		net_body_yaw = wrapf(lerp_angle(net_body_yaw, look_yaw, blend), -PI, PI)
 
 
 func _process(delta: float) -> void:
@@ -129,27 +185,20 @@ func _update_camera(delta: float) -> void:
 	var rise := -cos(gait_phase * 2.0) * gait_amount
 	landing_dip = lerpf(landing_dip, landing_impulse, 1.0 - exp(-32.0 * delta))
 	landing_impulse *= exp(-11.0 * delta)
+	camera_bank = lerpf(camera_bank, net_bank if input_enabled else 0.0, 1.0 - exp(-24.0 * delta))
 
 	var camera_origin := previous_position.lerp(global_position, Engine.get_physics_interpolation_fraction())
-	var sideways := Vector3.RIGHT.rotated(Vector3.UP, view_yaw) * sway * gait_amount * 0.53
-	camera.global_position = camera_origin + Vector3.UP * (EYE_HEIGHT + rise - landing_dip) + sideways
-	camera.global_rotation = Vector3(view_pitch - landing_dip * 0.43, view_yaw, -sway * gait_amount * 0.65)
+	var sideways := Vector3.RIGHT.rotated(Vector3.UP, view_yaw) * (sway * gait_amount * 0.53 - camera_bank * 0.023)
+	var height := EYE_HEIGHT + rise - landing_dip - absf(camera_bank) * 0.022
+	var roll := -sway * gait_amount * 0.65 * (1.0 - absf(camera_bank)) + deg_to_rad(3.0) * camera_bank
+	camera.global_position = camera_origin + Vector3.UP * height + sideways
+	camera.global_rotation = Vector3(view_pitch - landing_dip * 0.43, view_yaw, roll)
 
 
 func _update_remote_model(delta: float) -> void:
 	var pose_blend := 1.0 - exp(-14.0 * delta)
 	position = position.lerp(net_position, pose_blend)
 	rotation.y = wrapf(lerp_angle(rotation.y, net_yaw, pose_blend), -PI, PI)
-	head.rotation.x = lerpf(head.rotation.x, clampf(net_pitch, -MAX_PITCH, MAX_PITCH), pose_blend)
-
-	var speed := clampf(net_speed, 0.0, SPRINT_SPEED)
-	var stride := smoothstep(0.15, SPRINT_SPEED, speed) * 0.73 if net_grounded else 0.0
-	gait_amount = lerpf(gait_amount, stride, pose_blend)
-	if net_grounded and speed > 0.15:
-		gait_phase = fposmod(gait_phase + TAU * speed * 0.25 * delta, TAU)
-	var swing := sin(gait_phase) * gait_amount
-	var air_pose := 0.0 if net_grounded else 1.0
-	legs[0].rotation.x = lerpf(legs[0].rotation.x, swing - air_pose * 0.29, pose_blend)
-	legs[1].rotation.x = lerpf(legs[1].rotation.x, -swing + air_pose * 0.14, pose_blend)
-	arms[0].rotation.x = lerpf(arms[0].rotation.x, -swing * 0.68 - air_pose * 0.28, pose_blend)
-	arms[1].rotation.x = lerpf(arms[1].rotation.x, swing * 0.68 - air_pose * 0.28, pose_blend)
+	display_bank = lerpf(display_bank, clampf(net_bank, -1.0, 1.0), pose_blend)
+	pose.update_pose(delta, net_body_yaw, rotation.y, clampf(net_pitch, -MAX_PITCH, MAX_PITCH),
+		clampf(net_speed, 0.0, SPRINT_SPEED), net_grounded, net_vertical_speed, display_bank)

@@ -8,26 +8,68 @@ const DARK := Color("#24272d")
 static func build(color_id: int) -> Node3D:
 	var model := Node3D.new()
 	var suit: Color = COLORS[color_id]
-	capsule(model, 0.255, 0.58, Vector3(0, 1.05, 0), suit)
-	box(model, Vector3(0.23, 0.31, 0.17), Vector3(0, 1.14, 0.24), DARK)
-	var head := _pivot(model, "Head", Vector3(0, 1.34, 0))
-	sphere(head, 0.221, Vector3(0, 0.17, 0), suit)
-	var visor := sphere(head, 0.18, Vector3(0, 0.177, -0.135), DARK)
-	visor.scale = Vector3(1.05, 0.60, 0.68)
+	var trim := suit.darkened(0.26)
+	var webbing := Color("#343c40")
+	var hips := _pivot(model, "Hips", Vector3(0, 0.79, 0))
+	_ellipsoid(hips, Vector3(0.46, 0.23, 0.32), Vector3(0, 0.015, 0), trim)
+
+	var torso := _pivot(hips, "Torso", Vector3.ZERO)
+	capsule(torso, 0.238, 0.59, Vector3(0, 0.30, 0), suit).scale.z = 0.73
+	_ellipsoid(torso, Vector3(0.40, 0.14, 0.31), Vector3(0, 0.10, 0.01), trim)
+	_ellipsoid(torso, Vector3(0.24, 0.085, 0.21), Vector3(0, 0.525, 0), DARK)
+
+	var pack := _pivot(torso, "Backpack", Vector3(0, 0.305, 0.18))
+	box(pack, Vector3(0.33, 0.34, 0.075), Vector3.ZERO, DARK)
+	capsule(pack, 0.178, 0.405, Vector3(0, 0.015, 0.056), webbing).scale.z = 0.51
+	capsule(pack, 0.145, 0.318, Vector3(0, 0.025, 0.118), trim).scale.z = 0.35
+	box(pack, Vector3(0.213, 0.021, 0.016), Vector3(0, -0.057, 0.164), DARK)
+	box(pack, Vector3(0.095, 0.022, 0.009), Vector3(0, 0.095, 0.166), suit.lightened(0.20))
+	box(pack, Vector3(0.11, 0.032, 0.050), Vector3(0, 0.208, 0.068), DARK)
+
+	var head := _pivot(torso, "Head", Vector3(0, 0.555, 0))
+	sphere(head, 0.221, Vector3(0, 0.165, 0), suit)
+	var visor := _ellipsoid(head, Vector3(0.382, 0.216, 0.245), Vector3(0, 0.17, -0.136), DARK)
 	var visor_material := visor.material_override as StandardMaterial3D
 	visor_material.roughness = 0.30
 
 	for side: int in [-1, 1]:
 		var suffix := "Left" if side < 0 else "Right"
-		var arm := _pivot(model, "Arm" + suffix, Vector3(side * 0.27, 1.25, 0))
-		arm.rotation.z = side * 0.16
-		capsule(arm, 0.095, 0.50, Vector3(0, -0.19, 0), suit)
-		sphere(arm, 0.092, Vector3(0, -0.43, 0), DARK)
-		var leg := _pivot(model, "Leg" + suffix, Vector3(side * 0.125, 0.80, 0))
-		capsule(leg, 0.117, 0.55, Vector3(0, -0.28, 0), suit.darkened(0.22))
-		capsule(leg, 0.106, 0.30, Vector3(0, -0.56, 0), DARK)
-		box(leg, Vector3(0.22, 0.14, 0.29), Vector3(0, -0.73, -0.038), DARK)
+		var front := Vector3(side * 0.13, 0.13, -0.146)
+		var upper_chest := Vector3(side * 0.145, 0.435, -0.157)
+		var shoulder := Vector3(side * 0.147, 0.509, -0.025)
+		var rear := Vector3(side * 0.137, 0.473, 0.209)
+		_strap(torso, front, upper_chest, webbing)
+		_strap(torso, upper_chest, shoulder, webbing)
+		_strap(torso, shoulder, rear, webbing)
+		box(torso, Vector3(0.048, 0.046, 0.018), Vector3(side * 0.137, 0.248, -0.168), DARK)
+
+		var arm := _pivot(torso, "Arm" + suffix, Vector3(side * 0.235, 0.415, 0))
+		arm.rotation.z = side * 0.13
+		capsule(arm, 0.094, 0.45, Vector3(0, -0.17, 0), suit)
+		_ellipsoid(arm, Vector3(0.157, 0.161, 0.149), Vector3(0, -0.403, -0.013), DARK)
+
+		var thigh := _pivot(hips, "Thigh" + suffix, Vector3(side * 0.128, -0.025, 0))
+		capsule(thigh, 0.106, 0.382, Vector3(0, -0.13, 0), trim)
+		var knee := _pivot(thigh, "Knee", Vector3(0, -0.315, 0))
+		capsule(knee, 0.087, 0.342, Vector3(0, -0.137, 0), trim)
+		_ellipsoid(knee, Vector3(0.158, 0.142, 0.079), Vector3(0, -0.018, -0.066), DARK)
+		var boot := _pivot(knee, "Boot", Vector3(0, -0.293, 0))
+		_ellipsoid(boot, Vector3(0.194, 0.144, 0.265), Vector3(0, -0.044, -0.042), DARK)
+		box(boot, Vector3(0.183, 0.023, 0.235), Vector3(0, -0.117, -0.050), webbing)
+		box(boot, Vector3(0.137, 0.022, 0.020), Vector3(0, -0.064, -0.159), trim)
 	return model
+
+
+static func _strap(parent: Node3D, from: Vector3, to: Vector3, color: Color) -> void:
+	var direction := to - from
+	var strap := box(parent, Vector3(0.052, direction.length() + 0.015, 0.023), (from + to) / 2.0, color)
+	strap.quaternion = Quaternion(Vector3.UP, direction.normalized())
+
+
+static func _ellipsoid(parent: Node3D, size: Vector3, at: Vector3, color: Color) -> MeshInstance3D:
+	var instance := sphere(parent, 0.5, at, color)
+	instance.scale = size
+	return instance
 
 
 static func _pivot(parent: Node3D, pivot_name: String, at: Vector3) -> Node3D:

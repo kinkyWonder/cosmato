@@ -25,6 +25,16 @@ properties/4/spawn = false
 properties/4/replication_mode = 1
 
 
+properties/5/path = NodePath(".:net_body_yaw")
+properties/5/spawn = false
+properties/5/replication_mode = 1
+properties/6/path = NodePath(".:net_bank")
+properties/6/spawn = false
+properties/6/replication_mode = 1
+properties/7/path = NodePath(".:net_vertical_speed")
+properties/7/spawn = false
+properties/7/replication_mode = 1
+
 [node name="Player" type="CharacterBody3D"]
 collision_layer = 2
 collision_mask = 1

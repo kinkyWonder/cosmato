@@ -151,6 +151,7 @@ func _make_player(data: Dictionary) -> Node:
 	player.rotation.y = Room.SPAWN_YAWS[slot]
 	player.net_position = player.position
 	player.net_yaw = player.rotation.y
+	player.net_body_yaw = player.rotation.y
 	player.set_multiplayer_authority(data.peer_id)
 	return player
 
