@@ -23,7 +23,6 @@ func set_magazines(loaded_rounds: int, spare_rounds: PackedInt32Array) -> void:
 	spares = spare_rounds
 	var count := magazine_count()
 	custom_minimum_size = Vector2(maxf(0.0, count * MAG_SIZE.x + maxf(0, count - 1) * GAP), MAG_SIZE.y)
-	size = custom_minimum_size
 	visible = count > 0
 	queue_redraw()
 

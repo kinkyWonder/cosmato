@@ -67,6 +67,8 @@ var binding_cancel: Button
 var binding_buttons: Dictionary[String, Button] = {}
 var binding_action := ""
 var controls_hint: Label
+var menu_columns: BoxContainer
+var scroll_centers: Array[CenterContainer] = []
 
 
 func _ready() -> void:
@@ -77,6 +79,8 @@ func _ready() -> void:
 	_choose_color(0)
 	set_rooms([])
 	show_menu()
+	get_viewport().size_changed.connect(_fit_layout)
+	_fit_layout.call_deferred()
 
 
 func _process(delta: float) -> void:
@@ -177,16 +181,51 @@ func _choose_color(index: int) -> void:
 		color_buttons[button_index].set_pressed_no_signal(button_index == index)
 
 
+# Menus fill the window at any aspect ratio. A narrow window stacks the menu
+# blocks and every page scrolls when it does not fit, so buttons stay reachable.
+func _fit_layout() -> void:
+	if not menu_columns:
+		return
+	var width := get_viewport().get_visible_rect().size.x
+	var needed := 24.0 + float(menu_columns.get_theme_constant("separation"))
+	for child in menu_columns.get_children():
+		needed += (child as Control).get_combined_minimum_size().x
+	var stack := width < needed
+	if menu_columns.vertical != stack:
+		menu_columns.vertical = stack
+	for center in scroll_centers:
+		_fit_center(center)
+
+
+func _fit_center(center: CenterContainer) -> void:
+	var scroll := center.get_parent() as ScrollContainer
+	if scroll:
+		center.custom_minimum_size = scroll.size
+
+
+func _scroll_center(parent: Control) -> CenterContainer:
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll.follow_focus = true
+	parent.add_child(scroll)
+	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := CenterContainer.new()
+	scroll.add_child(center)
+	scroll.resized.connect(_fit_center.bind(center))
+	scroll_centers.append(center)
+	return center
+
+
 func _build_menu() -> void:
 	main_menu = _layer()
 	_shade(main_menu, Color("#121314cc"))
-	var center := CenterContainer.new()
-	main_menu.add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := _scroll_center(main_menu)
 
-	var columns := HBoxContainer.new()
+	var columns := BoxContainer.new()
 	columns.add_theme_constant_override("separation", 20)
 	center.add_child(columns)
+	menu_columns = columns
 	var menu := _card(columns, 390)
 	_label(menu, "Room Link", 44)
 	_label(menu, "Игра вдвоём по локальной сети", 16, MUTED)
@@ -256,7 +295,7 @@ func _build_menu() -> void:
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status.custom_minimum_size.y = 36
 
-	var gallery := _card(columns, 382)
+	var gallery := _card(columns, 340)
 	_label(gallery, "Пилот", 20)
 	_build_preview(gallery)
 	_label(gallery, "Версия %s" % LanDiscovery.game_version(), 14, MUTED)
@@ -266,7 +305,7 @@ func _build_menu() -> void:
 
 func _build_preview(parent: Container) -> void:
 	var view := SubViewportContainer.new()
-	view.custom_minimum_size = Vector2(382, 338)
+	view.custom_minimum_size = Vector2(340, 300)
 	view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	view.stretch = true
 	view.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -333,8 +372,8 @@ func set_magazines(loaded: int, spares: PackedInt32Array) -> void:
 	# Keep the gauge pinned to the bottom-right corner whatever its width.
 	ammo_gauge.offset_right = -28.0
 	ammo_gauge.offset_bottom = -22.0
-	ammo_gauge.offset_left = -28.0 - ammo_gauge.size.x
-	ammo_gauge.offset_top = -22.0 - ammo_gauge.size.y
+	ammo_gauge.offset_left = -28.0 - ammo_gauge.custom_minimum_size.x
+	ammo_gauge.offset_top = -22.0 - ammo_gauge.custom_minimum_size.y
 
 
 func _build_hotbar() -> void:
@@ -407,9 +446,7 @@ func set_inventory(slots: PackedInt32Array, selected: int, rounds: PackedInt32Ar
 func _build_overlay() -> void:
 	overlay = _layer()
 	_shade(overlay, Color("#121314c9"))
-	var center := CenterContainer.new()
-	overlay.add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := _scroll_center(overlay)
 	var menu := _card(center, 325)
 	_label(menu, "Пауза", 36)
 	_button(menu, "Продолжить", true).pressed.connect(func(): resume_requested.emit())
@@ -421,9 +458,7 @@ func _build_overlay() -> void:
 func _build_settings() -> void:
 	settings_layer = _layer()
 	_shade(settings_layer, Color("#121314"))
-	var center := CenterContainer.new()
-	settings_layer.add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := _scroll_center(settings_layer)
 	var categories := _card(center, 325)
 	settings_categories = categories.get_parent()
 	_label(categories, "Настройки", 36)
