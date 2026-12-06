@@ -10,6 +10,9 @@ var hips: Node3D
 var torso: Node3D
 var head: Node3D
 var arms: Array[Node3D] = []
+var elbows: Array[Node3D] = []
+var parts: Array[Node3D] = []
+var rest: Array[Transform3D] = []
 var thighs: Array[Node3D] = []
 var knees: Array[Node3D] = []
 var boots: Array[Node3D] = []
@@ -40,7 +43,9 @@ func _init(pilot: Node3D, body_yaw: float) -> void:
 		var arm := torso.get_node("Arm" + side) as Node3D
 		arms.append(arm)
 		var bundle := Charge.build_bundle()
-		arm.get_node("Hand").add_child(bundle)
+		var elbow := arm.get_node("Elbow") as Node3D
+		elbows.append(elbow)
+		elbow.get_node("Hand").add_child(bundle)
 		bundle.position = Vector3(0, 0.015, -0.075)
 		bundle.rotation.x = PI * 0.5
 		bundle.hide()
@@ -49,6 +54,12 @@ func _init(pilot: Node3D, body_yaw: float) -> void:
 		knees.append(knee)
 		boots.append(knee.get_node("Boot"))
 		sleeve_rigs.append(thigh.get_node("SleeveRig"))
+	parts.assign([hips, torso, head,
+		arms[0], elbows[0], elbows[0].get_node("Hand"),
+		arms[1], elbows[1], elbows[1].get_node("Hand"),
+		thighs[0], knees[0], boots[0], thighs[1], knees[1], boots[1]])
+	for part in parts:
+		rest.append(part.transform)
 	rest_hips_height = hips.position.y
 	rest_foot_height = model.to_local(boots[0].global_position).y
 	displayed_body_yaw = body_yaw
@@ -56,25 +67,50 @@ func _init(pilot: Node3D, body_yaw: float) -> void:
 
 func set_loadout(mask: int, held: bool) -> void:
 	limb_mask = mask
-	var hand := Limbs.throwing_hand(mask) if held and Limbs.full_legs(mask) > 0 else -1
+	var hand := Limbs.throwing_hand(mask) if held and Limbs.supports(mask) > 0 else -1
+	for part in range(Limbs.Part.LEFT_ARM, parts.size()):
+		parts[part].visible = Limbs.has_part(mask, part)
 	for side in range(2):
-		var arm_state := Limbs.loss(mask, side)
-		arms[side].visible = arm_state != Limbs.Loss.WHOLE
-		arms[side].get_node("FullSleeve").visible = arm_state == Limbs.Loss.INTACT
-		arms[side].get_node("ShortSleeve").visible = arm_state == Limbs.Loss.LOWER
-		arms[side].get_node("Hand").visible = arm_state == Limbs.Loss.INTACT
+		var leg_state := Limbs.loss(mask, side + Limbs.Limb.LEFT_LEG)
+		thighs[side].get_node("Sleeve").visible = leg_state <= Limbs.Loss.TIP
+		thighs[side].get_node("ShortSleeve").visible = leg_state == Limbs.Loss.LOWER
 		held_bundles[side].visible = hand == side
 
-		var leg_state := Limbs.loss(mask, side + Limbs.Limb.LEFT_LEG)
-		thighs[side].visible = leg_state != Limbs.Loss.WHOLE
-		thighs[side].get_node("Sleeve").visible = leg_state == Limbs.Loss.INTACT
-		thighs[side].get_node("ShortSleeve").visible = leg_state == Limbs.Loss.LOWER
-		knees[side].visible = leg_state == Limbs.Loss.INTACT
+
+func frame() -> Array[Transform3D]:
+	var transforms: Array[Transform3D] = []
+	for part in parts:
+		transforms.append(part.global_transform)
+	return transforms
+
+
+func apply_frame(transforms: Array[Transform3D], head_turn: Vector2) -> void:
+	for index in range(parts.size()):
+		if Limbs.has_part(limb_mask, index):
+			parts[index].global_transform = transforms[index]
+	var orientation := Basis.from_euler(Vector3(head_turn.y, head_turn.x, 0.0))
+	head.global_basis = transforms[Limbs.Part.HEAD].basis * orientation
+	for side in range(2):
+		sleeve_rigs[side].set_bone_pose_rotation(PilotLeg.SHIN_BONE, knees[side].quaternion)
+
+
+func wound_position(limb: int) -> Vector3:
+	var cut := Limbs.cut_part(limb, Limbs.loss(limb_mask, limb))
+	return parts[Limbs.PARENTS[cut]].global_transform * rest[cut].origin
+
+
+func restore_rest() -> void:
+	model.transform = Transform3D.IDENTITY
+	for index in range(parts.size()):
+		parts[index].transform = rest[index]
+	landing_weight = 0.0
+	landing_force = 0.0
+
 
 
 func update_pose(
 		delta: float, body_yaw: float, look_yaw: float, look_pitch: float,
-		speed: float, grounded: bool, vertical_speed: float, bank: float) -> void:
+		speed: float, grounded: bool, vertical_speed: float, bank: float, stagger := Vector2.ZERO) -> void:
 	var blend := 1.0 - exp(-17.0 * delta)
 	displayed_body_yaw = wrapf(lerp_angle(displayed_body_yaw, body_yaw, blend), -PI, PI)
 	model.rotation.y = angle_difference(look_yaw, displayed_body_yaw)
@@ -92,16 +128,19 @@ func update_pose(
 	landing_force *= exp(-10.0 * delta)
 
 	var legs := Limbs.full_legs(limb_mask)
-	var limping := legs == 1
+	var limping := legs < 2
+	var low := legs == 0 and Limbs.supports(limb_mask) > 0
 	var stride := smoothstep(0.12, 5.8, speed) if not limping else smoothstep(0.1, 1.65, speed) * 0.66
-	if legs == 0:
+	if Limbs.supports(limb_mask) == 0:
 		stride = 0.0
 	stride_amount = lerpf(stride_amount, stride if grounded else 0.0, blend)
 	if grounded and speed > 0.12:
 		stride_phase = fposmod(stride_phase + TAU * speed * (0.50 if limping else 0.25) * delta, TAU)
 	var gait := sin(stride_phase) * stride_amount
 	var bounce := (1.0 - cos(stride_phase * 2.0)) * stride_amount * 0.008
-	var hips_y := rest_hips_height + bounce - landing_weight * 0.08
+	hips.rotation.x = lerpf(hips.rotation.x, stagger.x, blend)
+	hips.rotation.z = lerpf(hips.rotation.z, stagger.y, blend)
+	var hips_y := rest_hips_height - Limbs.height_drop(limb_mask) + bounce - landing_weight * 0.08
 	var support_side := 1.0 if Limbs.loss(limb_mask, Limbs.Limb.LEFT_LEG) == Limbs.Loss.INTACT else -1.0
 	var lean := (0.055 + 0.115 * absf(gait)) * support_side if limping else 0.0
 	torso.rotation.z = lerpf(torso.rotation.z, bank * 0.18 + lean, blend)
@@ -125,12 +164,16 @@ func update_pose(
 		var thigh := stride_thigh + tuck * (0.53 + 0.11 * side) + brace * 0.15 + landing_weight * 0.35
 		var knee := stride_knee - tuck * (0.74 - 0.13 * side) - brace * 0.29 - landing_weight * 0.72
 		var arm := swing * 0.40 + launch * 0.24 * side + tuck * 0.26 + brace * 0.36
-		if limping:
+		if low:
+			thigh = 0.96 + swing * 0.30
+			knee = -1.96 - maxf(0.0, swing) * 0.50
+			arm = 0.23 + swing * 0.46
+		elif limping:
 			var support := Limbs.loss(limb_mask, i + Limbs.Limb.LEFT_LEG) == Limbs.Loss.INTACT
 			thigh = 0.38 * gait if support else 0.36 + 0.23 * gait
 			knee = -absf(gait) * 0.28 if support else -0.56
 			arm *= 0.75
-		elif legs == 0:
+		elif Limbs.supports(limb_mask) == 0:
 			thigh = 0.58
 			knee = -0.77
 		thighs[i].rotation.x = lerpf(thighs[i].rotation.x, thigh, blend)
@@ -138,6 +181,7 @@ func update_pose(
 		sleeve_rigs[i].set_bone_pose_rotation(PilotLeg.SHIN_BONE, knees[i].quaternion)
 		boots[i].rotation.x = lerpf(boots[i].rotation.x, -(thigh + knee) if grounded else -knee * 0.40, blend)
 		arms[i].rotation.x = lerpf(arms[i].rotation.x, arm, blend)
+		elbows[i].rotation.x = lerpf(elbows[i].rotation.x, 0.12 + tuck * 0.42, blend)
 		arms[i].rotation.z = side * (-0.13 - tuck * 0.09 - brace * 0.21)
 	# Keep the lower ankle near its standing height through contacts, including crouched landings.
 	var left_height := model.to_local(boots[0].global_position).y
@@ -147,5 +191,5 @@ func update_pose(
 		var support_index := 0 if support_side > 0.0 else 1
 		foot_height_from_hips = model.to_local(boots[support_index].global_position).y - hips.position.y
 	var floor_fit := rest_foot_height - foot_height_from_hips
-	var target_hips := 0.34 if legs == 0 else maxf(hips_y, floor_fit) if grounded else rest_hips_height
+	var target_hips := hips_y if low else maxf(hips_y, floor_fit - Limbs.height_drop(limb_mask)) if grounded else rest_hips_height
 	hips.position.y = lerpf(hips.position.y, target_hips, blend)

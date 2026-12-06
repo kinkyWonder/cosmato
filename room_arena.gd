@@ -9,6 +9,11 @@ const ChargeScene := preload("res://arena_charge.tscn")
 const Effects := preload("res://arena_fx.gd")
 const Wave := preload("res://blast_wave.gd")
 const WAVE_RADIUS := Wave.RADIUS
+const Ragdoll := preload("res://pilot_ragdoll.gd")
+const Recovery := preload("res://pilot_recovery.gd")
+const Blood := preload("res://arena_blood.gd")
+const BODY_INTERVAL := 0.05
+const BLOOD_INTERVAL := 0.26
 
 @onready var players: Node3D = $"../Players"
 @onready var charges: Node3D = $Charges
@@ -19,11 +24,19 @@ var states: Dictionary[int, Dictionary] = {}
 var active_charges: Dictionary[int, Charge] = {}
 var next_charge := 1
 var clearance := SphereShape3D.new()
+var ragdolls := Node3D.new()
+var blood := Blood.new()
+var falling: Dictionary[int, Ragdoll] = {}
+var rising: Dictionary[int, Recovery] = {}
+var body_time := 0.0
+var blood_time := 0.0
 
 
 func _ready() -> void:
 	charge_spawner.spawn_function = _make_charge
 	clearance.radius = 0.12
+	add_child(ragdolls)
+	add_child(blood)
 
 
 func track_spawn(pilot: Player) -> void:
@@ -36,27 +49,158 @@ func track_spawn(pilot: Player) -> void:
 
 func untrack(peer_id: int) -> void:
 	states.erase(peer_id)
+	_discard_body(peer_id)
 
 
 func send_roster(peer_id: int) -> void:
-	receive_roster.rpc_id(peer_id, states)
+	var bodies: Dictionary = {}
+	for id in states:
+		var pilot := _pilot(id)
+		if pilot and pilot.posture != Player.Posture.UPRIGHT:
+			bodies[id] = {"epoch": pilot.body_epoch, "mode": pilot.posture,
+				"frame": _current_frame(id, pilot), "heading": pilot.body_heading}
+	receive_roster.rpc_id(peer_id, states, bodies, blood.marks.values())
 
 
 @rpc("authority", "call_remote", "reliable")
-func receive_roster(roster: Dictionary) -> void:
+func receive_roster(roster: Dictionary, bodies: Dictionary, marks: Array) -> void:
 	for peer_id: int in roster:
 		var state: Dictionary = roster[peer_id]
 		_apply_state(peer_id, state.mask, state.life, state.held)
+	for peer_id: int in bodies:
+		var state: Dictionary = bodies[peer_id]
+		body_phase(peer_id, roster[peer_id].life, state.epoch, state.mode, state.frame, Vector3.ZERO, state.heading)
+	receive_marks(marks)
 
 
 func clear() -> void:
 	states.clear()
 	active_charges.clear()
-	for container in [charges, effects]:
+	falling.clear()
+	rising.clear()
+	blood.reset()
+	body_time = 0.0
+	blood_time = 0.0
+	for container in [charges, effects, ragdolls]:
 		for child in container.get_children():
 			container.remove_child(child)
 			child.queue_free()
 	next_charge = 1
+
+
+func _physics_process(delta: float) -> void:
+	if states.is_empty() or not multiplayer.has_multiplayer_peer() or not multiplayer.is_server():
+		return
+	body_time += delta
+	blood_time += delta
+	var snapshots_due := body_time >= BODY_INTERVAL - 0.00001
+	var snapshots: Array[Dictionary] = []
+	if snapshots_due:
+		body_time = maxf(0.0, body_time - BODY_INTERVAL)
+	_tick_remaining_bodies(delta, snapshots_due, snapshots)
+	if snapshots_due and not snapshots.is_empty():
+		receive_body_frames.rpc(snapshots)
+	if blood_time >= BLOOD_INTERVAL:
+		blood_time = fmod(blood_time, BLOOD_INTERVAL)
+		for pilot in players.get_children():
+			for wound in pilot.wound_emitters.values():
+				blood.sample(wound)
+		for drip in get_tree().get_nodes_in_group("arena_fragment_drips"):
+			if effects.is_ancestor_of(drip):
+				blood.sample(drip)
+		var updates := blood.take_updates()
+		if not updates.is_empty():
+			receive_marks.rpc(updates)
+
+
+func _tick_remaining_bodies(delta: float, snapshots_due: bool, snapshots: Array[Dictionary]) -> void:
+	for peer_id in falling.keys():
+		var pilot := _pilot(peer_id)
+		var rig := falling[peer_id]
+		var settled := rig.settled(delta)
+		if settled and Limbs.supports(pilot.limb_mask) > 0 and _try_recover(peer_id, pilot, rig.frame()):
+			continue
+		if snapshots_due:
+			_save_frame(snapshots, peer_id, pilot, rig.frame(), settled)
+	for peer_id in rising.keys():
+		var pilot := _pilot(peer_id)
+		var recovery := rising[peer_id]
+		recovery.elapsed += delta
+		if recovery.elapsed >= recovery.duration + 0.10:
+			rising.erase(peer_id)
+			body_phase.rpc(peer_id, pilot.arena_life, pilot.body_epoch + 1, Player.Posture.UPRIGHT,
+				recovery.finish, recovery.destination, recovery.yaw)
+		elif snapshots_due:
+			_save_frame(snapshots, peer_id, pilot, recovery.frame(minf(1.0, recovery.elapsed / recovery.duration)), false)
+
+
+func _current_frame(peer_id: int, pilot: Player) -> Array[Transform3D]:
+	if falling.has(peer_id):
+		return falling[peer_id].frame()
+	if rising.has(peer_id):
+		var recovery := rising[peer_id]
+		return recovery.frame(minf(1.0, recovery.elapsed / recovery.duration))
+	return pilot.arena_frame()
+
+
+func _save_frame(snapshots: Array[Dictionary], peer_id: int, pilot: Player, frame: Array[Transform3D], settled: bool) -> void:
+	pilot.queue_body_frame(pilot.body_epoch, frame, settled)
+	snapshots.append({"peer": peer_id, "life": pilot.arena_life, "epoch": pilot.body_epoch, "frame": _encode_frame(frame), "settled": settled})
+
+
+@rpc("authority", "call_remote", "unreliable_ordered")
+func receive_body_frames(frames: Array) -> void:
+	for data: Dictionary in frames:
+		var pilot := _pilot(data.peer)
+		if pilot and pilot.arena_life == int(data.life):
+			pilot.queue_body_frame(data.epoch, _decode_frame(data.frame), data.settled)
+
+
+@rpc("authority", "call_local", "reliable")
+func body_phase(peer_id: int, life: int, epoch: int, mode: int, frame: Array, at: Vector3, heading: float) -> void:
+	var pilot := _pilot(peer_id)
+	if pilot and pilot.arena_life == life:
+		pilot.set_body_phase(epoch, mode, _typed_frame(frame), at, heading)
+
+
+@rpc("authority", "call_remote", "reliable")
+func receive_marks(marks: Array) -> void:
+	for mark: Dictionary in marks:
+		blood.set_mark(mark)
+
+
+func _typed_frame(frame: Array) -> Array[Transform3D]:
+	var transforms: Array[Transform3D] = []
+	transforms.assign(frame)
+	return transforms
+
+
+
+func _encode_frame(frame: Array[Transform3D]) -> PackedFloat32Array:
+	var packed := PackedFloat32Array()
+	packed.resize(frame.size() * 7)
+	for index in range(frame.size()):
+		var bone := frame[index]
+		var rotation := bone.basis.get_rotation_quaternion()
+		var offset := index * 7
+		packed[offset] = bone.origin.x
+		packed[offset + 1] = bone.origin.y
+		packed[offset + 2] = bone.origin.z
+		packed[offset + 3] = rotation.x
+		packed[offset + 4] = rotation.y
+		packed[offset + 5] = rotation.z
+		packed[offset + 6] = rotation.w
+	return packed
+
+
+func _decode_frame(packed: PackedFloat32Array) -> Array[Transform3D]:
+	var frame: Array[Transform3D] = []
+	for offset in range(0, packed.size(), 7):
+		var origin := Vector3(packed[offset], packed[offset + 1], packed[offset + 2])
+		var rotation := Quaternion(packed[offset + 3], packed[offset + 4], packed[offset + 5], packed[offset + 6]).normalized()
+		frame.append(Transform3D(Basis(rotation), origin))
+	return frame
+
 
 
 func set_selected(slot: int) -> void:
@@ -77,7 +221,7 @@ func _change_held(peer_id: int, held: bool) -> void:
 	if not pilot or not states.has(peer_id):
 		return
 	var current := states[peer_id]
-	if current.held != held and pilot.can_use_items():
+	if current.held != held:
 		sync_state.rpc(peer_id, current.mask, current.life, held)
 
 
@@ -91,7 +235,7 @@ func try_throw(peer_id: int) -> void:
 	var launch := Basis.from_euler(Vector3(pitch, yaw, 0.0)) * Vector3.FORWARD
 	var right := Basis(Vector3.UP, yaw) * Vector3.RIGHT
 	var side := 1.0 if Limbs.throwing_hand(pilot.limb_mask) == Limbs.Limb.RIGHT_ARM else -1.0
-	var chest := origin + Vector3.UP * 1.34
+	var chest := origin + Vector3.UP * (1.34 - Limbs.height_drop(pilot.limb_mask))
 	var space := get_world_3d().direct_space_state
 	var query := PhysicsShapeQueryParameters3D.new()
 	query.shape = clearance
@@ -139,42 +283,149 @@ func _detonate(body: RigidBody3D) -> void:
 		return
 	active_charges.erase(charge.owner_id)
 	var point := charge.global_position
-	var hits: Array[Dictionary] = []
+	play_blast.rpc(point)
 	for child in players.get_children():
 		var pilot := child as Player
 		if not pilot or pilot.is_queued_for_deletion():
 			continue
-		var peer_id := str(pilot.name).to_int()
-		var origin := pilot.arena_position()
-		var horizontal := Vector3(origin.x - point.x, 0.0, origin.z - point.z)
-		var distance := horizontal.length()
-		if distance > WAVE_RADIUS:
+		var frame := _current_frame(str(pilot.name).to_int(), pilot)
+		var center := frame[Limbs.Part.TORSO] * Vector3(0, 0.27, 0)
+		var radial := center - point
+		var distance := radial.length()
+		if distance >= WAVE_RADIUS:
 			continue
-		var force := maxf(0.10, 1.0 - distance / WAVE_RADIUS)
-		var direction := horizontal.normalized() if distance > 0.05 else Vector3.FORWARD.rotated(Vector3.UP, pilot.net_yaw)
-		var fragments := Limbs.hits(pilot.limb_mask, origin, pilot.net_body_yaw, point)
-		var mask := pilot.limb_mask
-		for fragment in fragments:
-			mask = Limbs.with_loss(mask, fragment.limb, fragment.state)
-		hits.append({"target": peer_id, "life": pilot.arena_life, "mask": mask,
-			"push": direction * (0.65 + 8.1 * force * force) + Vector3.UP * (0.25 + 2.9 * force),
-			"force": Wave.strength_at(distance), "echo": Wave.reflection(point, origin + Vector3.UP * Player.EYE_HEIGHT), "parts": fragments, "yaw": pilot.net_body_yaw, "color": pilot.color_id})
-	play_blast.rpc(point, hits)
+		var horizontal := Vector3(radial.x, 0.0, radial.z)
+		var fallback := Vector3.FORWARD.rotated(Vector3.UP, pilot.net_body_yaw)
+		var direction := horizontal.normalized() if horizontal.length() > 0.05 else fallback
+		var strength := Wave.strength_at(distance)
+		var force := strength * strength
+		var elevation := clampf(radial.y / maxf(0.65, horizontal.length()), -0.5, 0.63)
+		var impulse := direction * (0.50 * strength + 7.5 * force) + Vector3.UP * (elevation * force * 2.8)
+		var echo := Wave.reflection(point, frame[Limbs.Part.HEAD] * Vector3(0, 0.157, -0.18))
+		apply_hit(pilot, point, impulse, Limbs.wave_contacts(pilot.limb_mask, frame, point), strength,
+			distance <= 1.5, echo)
 	charge.queue_free()
 
 
 @rpc("authority", "call_local", "reliable")
-func play_blast(point: Vector3, hits: Array) -> void:
+func play_blast(point: Vector3) -> void:
 	Effects.explosion(effects, point, WAVE_RADIUS)
-	for hit: Dictionary in hits:
-		var pilot := _pilot(hit.target)
-		if not pilot or pilot.arena_life != hit.life:
+
+
+# Shared server entry point: a source supplies motion and joint contacts. Area
+# effects select their contacts before calling this, as can a single point hit.
+func apply_hit(pilot: Player, point: Vector3, impulse: Vector3, contacts: Array[Dictionary],
+		pressure := 0.0, epicenter := false, echo := {}) -> void:
+	if not multiplayer.is_server() or not is_instance_valid(pilot) or pilot.is_queued_for_deletion():
+		return
+	var peer_id := str(pilot.name).to_int()
+	if not states.has(peer_id):
+		return
+	var frame := _current_frame(peer_id, pilot)
+	var outcome := Limbs.resolve(pilot.limb_mask, frame, contacts)
+	var mask: int = outcome.mask
+	var support := Limbs.supports(mask)
+	var threshold := 0.80 if Limbs.full_legs(mask) == 2 else 0.45
+	var forward := Vector3.FORWARD.rotated(Vector3.UP, pilot.net_body_yaw)
+	var side_hit := absf(forward.dot(impulse.normalized())) < 0.54
+	if not pilot.net_grounded or (pilot.net_speed > 4.3 and side_hit):
+		threshold -= 0.12
+	var topple := support == 0 or epicenter or pressure >= threshold
+	var interrupts_recovery := rising.has(peer_id) and (mask != pilot.limb_mask or impulse.length() > 1.85)
+	var physical := falling.has(peer_id) or topple or interrupts_recovery
+	var use_character := not physical and pilot.posture == Player.Posture.UPRIGHT
+	receive_impact.rpc(peer_id, pilot.arena_life, mask, impulse, pressure, echo, outcome.fragments, use_character)
+	if not physical:
+		return
+	if not falling.has(peer_id):
+		rising.erase(peer_id)
+		var rig := Ragdoll.new()
+		ragdolls.add_child(rig)
+		rig.build(frame, pilot.pose.rest, mask, pilot.net_motion.limit_length(9.0))
+		falling[peer_id] = rig
+		body_phase.rpc(peer_id, pilot.arena_life, pilot.body_epoch + 1, Player.Posture.RAGDOLL,
+			frame, Vector3.ZERO, pilot.net_body_yaw)
+	var rig := falling[peer_id]
+	rig.remove_parts(mask)
+	rig.strike(point, impulse, pressure > 0.0)
+
+
+@rpc("authority", "call_local", "reliable")
+func receive_impact(peer_id: int, life: int, mask: int, impulse: Vector3, pressure: float, echo: Dictionary,
+		fragments: Array, use_character: bool) -> void:
+	var pilot := _pilot(peer_id)
+	if not pilot or pilot.arena_life != life:
+		return
+	_apply_state(peer_id, mask, life, pilot.charge_selected)
+	pilot.receive_impact(impulse, pressure, echo, use_character)
+	for fragment: Dictionary in fragments:
+		Effects.fragment(effects, fragment, pilot.color_id, impulse)
+
+
+func _try_recover(peer_id: int, pilot: Player, frame: Array[Transform3D]) -> bool:
+	var torso := frame[Limbs.Part.TORSO]
+	var head_axis := torso.basis.y
+	var facing := Vector3(head_axis.x, 0.0, head_axis.z)
+	if facing.length_squared() < 0.01:
+		facing = Vector3.FORWARD.rotated(Vector3.UP, pilot.body_heading)
+	elif -torso.basis.z.y > 0.18:
+		facing = -facing
+	facing = facing.normalized()
+	var heading := Vector3.FORWARD.signed_angle_to(facing, Vector3.UP)
+	var lateral := Vector3.UP.cross(facing)
+	var hips := frame[Limbs.Part.PELVIS].origin
+	var at := Vector3(hips.x, 0.032, hips.z)
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.35
+	capsule.height = 1.72 - Limbs.height_drop(pilot.limb_mask)
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = capsule
+	query.collision_mask = 1
+	var room := get_world_3d().direct_space_state
+	for offset: Vector3 in [Vector3.ZERO, facing * 0.30, -facing * 0.30, lateral * 0.34, -lateral * 0.34,
+			facing * 0.52, -facing * 0.52, lateral * 0.58, -lateral * 0.58]:
+		var place := at + offset
+		query.transform.origin = place + Vector3.UP * capsule.height * 0.5
+		if not room.intersect_shape(query, 1).is_empty():
 			continue
-		_apply_state(hit.target, hit.mask, hit.life, pilot.charge_selected)
-		if pilot.is_multiplayer_authority():
-			pilot.push_by_blast(hit.push, hit.force, hit.echo)
-		for fragment: Dictionary in hit.parts:
-			Effects.fragment(effects, pilot, fragment, hit.color, hit.yaw, point)
+		var preferred := -1.0 if Limbs.loss(pilot.limb_mask, Limbs.Limb.LEFT_ARM) == Limbs.Loss.INTACT else 1.0
+		for side in [preferred, -preferred]:
+			var recovery := Recovery.new(frame, pilot.pose.rest, pilot.limb_mask, place, heading, side)
+			if not _recovery_clear(room, recovery):
+				continue
+			_discard_body(peer_id)
+			rising[peer_id] = recovery
+			body_phase.rpc(peer_id, pilot.arena_life, pilot.body_epoch + 1, Player.Posture.RECOVERING,
+				frame, place, heading)
+			return true
+	return false
+
+
+func _recovery_clear(room: PhysicsDirectSpaceState3D, recovery: Recovery) -> bool:
+	var sphere := SphereShape3D.new()
+	sphere.radius = 0.16
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.collision_mask = 1
+	query.shape = sphere
+	for time in [0.18, 0.32, 0.46, 0.65, 0.86]:
+		var frame := recovery.frame(time)
+		for part in [Limbs.Part.PELVIS, Limbs.Part.TORSO, Limbs.Part.HEAD]:
+			var center := frame[part] * Vector3(Ragdoll.PADDING[part])
+			center.y = maxf(center.y, 0.181)
+			query.transform.origin = center
+			if not room.intersect_shape(query, 1).is_empty():
+				return false
+	return true
+
+
+func _discard_body(peer_id: int) -> void:
+	if falling.has(peer_id):
+		var rig := falling[peer_id]
+		ragdolls.remove_child(rig)
+		rig.queue_free()
+		falling.erase(peer_id)
+	rising.erase(peer_id)
+
 
 
 func respawn_local() -> void:
@@ -208,6 +459,8 @@ func _apply_state(peer_id: int, mask: int, life: int, held: bool) -> void:
 	states[peer_id] = {"mask": mask, "life": life, "held": held}
 	if pilot:
 		var renewed := life > pilot.arena_life
+		if renewed:
+			_discard_body(peer_id)
 		pilot.apply_arena_state(mask, life, held)
 		if renewed:
 			respawned.emit(peer_id)

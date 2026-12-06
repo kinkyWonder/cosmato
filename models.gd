@@ -49,12 +49,10 @@ static func build(color_id: int, ears_enabled := false) -> Node3D:
 
 		var arm := _pivot(torso, "Arm" + suffix, Vector3(side * 0.235, 0.415, 0))
 		arm.rotation.z = side * 0.13
-		var full_arm := capsule(arm, 0.094, 0.45, Vector3(0, -0.17, 0), suit)
-		full_arm.name = "FullSleeve"
-		var short_arm := capsule(arm, 0.092, 0.26, Vector3(0, -0.081, 0), suit)
-		short_arm.name = "ShortSleeve"
-		short_arm.hide()
-		var hand := _pivot(arm, "Hand", Vector3(0, -0.403, -0.013))
+		capsule(arm, 0.092, 0.245, Vector3(0, -0.081, 0), suit)
+		var elbow := _pivot(arm, "Elbow", Vector3(0, -0.215, 0))
+		capsule(elbow, 0.080, 0.224, Vector3(0, -0.069, -0.006), suit)
+		var hand := _pivot(elbow, "Hand", Vector3(0, -0.188, -0.013))
 		_ellipsoid(hand, Vector3(0.157, 0.161, 0.149), Vector3.ZERO, DARK)
 
 		var thigh := _pivot(hips, "Thigh" + suffix, Vector3(side * 0.128, -0.025, 0))

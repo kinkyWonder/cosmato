@@ -1,7 +1,8 @@
 extends RefCounted
 
 const Models := preload("res://models.gd")
-const Limbs := preload("res://pilot_limbs.gd")
+const Blood := preload("res://arena_blood.gd")
+const Ragdoll := preload("res://pilot_ragdoll.gd")
 const Wave := preload("res://blast_wave.gd")
 const WaveShell := preload("res://shock_shell.gdshader")
 const RED := Color("#ce3f48")
@@ -54,45 +55,38 @@ static func explosion(parent: Node3D, at: Vector3, radius: float) -> void:
 	_remove_later(effect, 2.45)
 
 
-static func fragment(world: Node3D, player: Node3D, hit: Dictionary, color_id: int, yaw: float, point: Vector3) -> void:
-	var limb: int = hit.limb
-	var is_leg := limb >= Limbs.Limb.LEFT_LEG
-	var whole: bool = hit.state == Limbs.Loss.WHOLE and hit.old == Limbs.Loss.INTACT
-	var short_part: bool = hit.old == Limbs.Loss.LOWER
-	var length := 0.61 if whole and is_leg else 0.40 if whole else 0.28
-	var radius := 0.095 if is_leg else 0.073
+static func fragment(world: Node3D, hit: Dictionary, color_id: int, impulse: Vector3) -> void:
+	var frames: Array[Transform3D] = []
+	frames.assign(hit.frames)
+	if frames.is_empty():
+		return
+	var first := int(hit.first)
+	var start := frames[0].translated_local(Ragdoll.PADDING[first])
+	var suit: Color = Models.COLORS[color_id]
 	var piece := RigidBody3D.new()
 	piece.collision_layer = 0
 	piece.collision_mask = 1
 	piece.continuous_cd = true
-	var shape := CapsuleShape3D.new()
-	shape.radius = radius
-	shape.height = length
-	var collider := CollisionShape3D.new()
-	collider.shape = shape
-	piece.add_child(collider)
-	var suit: Color = Models.COLORS[color_id]
-	Models.capsule(piece, radius, length, Vector3.ZERO, suit.darkened(0.14))
-	if not short_part:
-		var tip_size := Vector3(0.145, 0.12, 0.23) if is_leg else Vector3(0.133, 0.129, 0.12)
-		Models.box(piece, tip_size, Vector3(0, -length * 0.44, -0.035), Models.DARK)
-	Models.sphere(piece, radius * 0.56, Vector3.UP * length * 0.42, RED)
+	piece.mass = 0.45
+	for index in range(frames.size()):
+		var part := first + index
+		var local := start.affine_inverse() * frames[index]
+		piece.add_child(Ragdoll.part_shape(part, local))
+		Ragdoll.fragment_mesh(piece, part, local, suit)
+	var cut := start.affine_inverse() * frames[0].origin
+	Models.sphere(piece, 0.039, cut, RED)
+	var drip_source := Node3D.new()
+	drip_source.position = cut
+	piece.add_child(drip_source)
+	drip_source.add_to_group("arena_fragment_drips")
 	world.add_child(piece)
-	piece.global_position = hit.at
-	piece.rotation = Vector3(0.18, yaw, 0.14 * (-1 if limb % 2 == 0 else 1))
-	var radial: Vector3 = hit.at - point
-	if radial.is_zero_approx():
-		radial = Vector3.UP
-	piece.linear_velocity = radial.normalized() * 5.7 + Vector3.UP * 1.9
-	piece.angular_velocity = Vector3(4.0, 2.5 * (limb - 1), -5.2)
-	_particles(piece, Vector3.UP * length * 0.42, RED, 17, 0.52, Vector3.UP, 75, 0.6, 2.3, 0.026)
-	var emitter := Node3D.new()
-	player.add_child(emitter)
-	emitter.add_to_group("arena_wound_effect")
-	emitter.global_position = hit.cut
-	_particles(emitter, Vector3.ZERO, RED, 27, 0.85, radial.normalized(), 52, 0.65, 2.8, 0.027)
-	_remove_later(emitter, 1.16)
+	piece.global_transform = start
+	piece.linear_velocity = impulse.limit_length(9.0) * 0.77 + Vector3.UP * 0.82
+	piece.angular_velocity = Vector3(3.35, 2.25 * sin(first * 0.9), -4.10)
+	_particles(piece, cut, RED, 17, 0.52, Vector3.UP, 75, 0.6, 2.3, 0.026)
+	Blood.add_drips(drip_source)
 	_remove_later(piece, 6.0)
+
 
 
 static func _shell(parent: Node3D) -> MeshInstance3D:
