@@ -5,6 +5,7 @@ signal join_requested(room_id: String, color_id: int)
 signal direct_requested(address: String, color_id: int)
 signal cancel_requested
 signal resume_requested
+signal respawn_requested
 signal exit_requested
 signal sensitivity_changed(value: float)
 
@@ -22,6 +23,8 @@ const PANEL := Color("#272b2e")
 const BORDER := Color("#41484b")
 
 var selected_color := 0
+var selected_ears := false
+var ears_toggle: CheckButton
 var color_buttons: Array[Button] = []
 var preview: Node3D
 var preview_model: Node3D
@@ -33,6 +36,7 @@ var aim_dot: Panel
 var hotbar: HBoxContainer
 var slot_panels: Array[Panel] = []
 var slot_icons: Array[ColorRect] = []
+var slot_counts: Array[Label] = []
 var inactive_slot_style: StyleBoxFlat
 var active_slot_style: StyleBoxFlat
 var direct_toggle: Button
@@ -75,6 +79,7 @@ func set_linking(linking: bool, message: String) -> void:
 	status.visible = not message.is_empty()
 	linking_room = linking
 	host_button.disabled = linking
+	ears_toggle.disabled = linking
 	direct_toggle.disabled = linking
 	direct_row.visible = not linking and direct_toggle.button_pressed
 	direct_address.editable = not linking
@@ -139,7 +144,7 @@ func _choose_color(index: int) -> void:
 	if preview_model:
 		preview.remove_child(preview_model)
 		preview_model.queue_free()
-	preview_model = Models.build(index)
+	preview_model = Models.build(index, selected_ears)
 	preview_model.rotation.y = -0.5
 	preview.add_child(preview_model)
 	for button_index in range(color_buttons.size()):
@@ -170,6 +175,13 @@ func _build_menu() -> void:
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.pressed.connect(_choose_color.bind(index))
 		color_buttons.append(button)
+	ears_toggle = CheckButton.new()
+	ears_toggle.text = "Ушки на шлеме"
+	ears_toggle.add_theme_font_size_override("font_size", 15)
+	menu.add_child(ears_toggle)
+	ears_toggle.toggled.connect(func(enabled: bool):
+		selected_ears = enabled
+		_choose_color(selected_color))
 	_gap(menu, 10)
 
 	host_button = _button(menu, "Создать комнату", true)
@@ -221,7 +233,7 @@ func _build_menu() -> void:
 	_label(gallery, "Пилот", 20)
 	_build_preview(gallery)
 	_label(gallery, "Версия %s" % LanDiscovery.game_version(), 14, MUTED)
-	_label(gallery, "WASD — движение   /   Мышь — обзор\nShift — бег   /   Пробел — прыжок", 15, MUTED)
+	_label(gallery, "WASD — движение   /   Мышь — обзор\nShift — бег   /   Пробел — прыжок\nЛКМ — бросить динамит", 15, MUTED)
 
 
 func _build_preview(parent: Container) -> void:
@@ -320,6 +332,14 @@ func _build_hotbar() -> void:
 		icon.offset_right = 6
 		icon.offset_bottom = 6
 		slot_icons.append(icon)
+		var count := Label.new()
+		count.text = "∞"
+		count.position = Vector2(30, 25)
+		count.add_theme_font_size_override("font_size", 12)
+		count.add_theme_color_override("font_color", MUTED)
+		count.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		panel.add_child(count)
+		slot_counts.append(count)
 	set_inventory(PackedInt32Array(Inventory.EMPTY_SLOTS), 0)
 
 
@@ -327,7 +347,10 @@ func set_inventory(slots: PackedInt32Array, selected: int) -> void:
 	for index in range(slot_panels.size()):
 		slot_panels[index].add_theme_stylebox_override(
 			"panel", active_slot_style if index == selected else inactive_slot_style)
+		var dynamite := slots[index] == Inventory.DYNAMITE_ITEM
+		slot_icons[index].color = Color("#d6796f") if dynamite else ACCENT
 		slot_icons[index].visible = slots[index] != 0
+		slot_counts[index].visible = dynamite
 
 
 func _build_overlay() -> void:
@@ -355,6 +378,7 @@ func _build_overlay() -> void:
 	menu.add_child(sensitivity_slider)
 	_gap(menu, 8)
 	_button(menu, "Продолжить", true).pressed.connect(func(): resume_requested.emit())
+	_button(menu, "Возродиться").pressed.connect(func(): respawn_requested.emit())
 	_button(menu, "Выйти из комнаты").pressed.connect(func(): exit_requested.emit())
 
 

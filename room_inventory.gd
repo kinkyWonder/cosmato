@@ -1,12 +1,14 @@
 extends Node3D
 
 signal slots_changed(slots: PackedInt32Array, selected: int)
+signal selected_changed(slot: int)
 
 const Player := preload("res://player.gd")
 const DropScene := preload("res://dropped_item.tscn")
 const Drop := preload("res://dropped_item.gd")
 const SLOT_COUNT := 3
-const EMPTY_SLOTS := [0, 0, 0]
+const DYNAMITE_ITEM := -1
+const EMPTY_SLOTS := [DYNAMITE_ITEM, 0, 0]
 const PICKUP_REACH := 2.0
 const DROP_REACH := 0.75
 const MIN_DROP_REACH := 0.38
@@ -14,8 +16,9 @@ const HAND_HEIGHT := 1.15
 const ITEM_RADIUS := 0.15
 const WORLD_AND_ITEMS := 5
 
-enum Action { PICKUP, DROP }
+enum Action { PICKUP, DROP, THROW }
 
+@onready var arena = $"../Arena"
 @onready var players: Node3D = $"../Players"
 @onready var drops: Node3D = $Drops
 @onready var spawner: MultiplayerSpawner = $DropSpawner
@@ -52,7 +55,7 @@ func add_player(peer_id: int) -> void:
 func remove_player(peer_id: int, player: Player) -> void:
 	var slots: PackedInt32Array = inventories.get(peer_id, PackedInt32Array())
 	inventories.erase(peer_id)
-	if slots.count(0) == slots.size():
+	if slots.count(0) + slots.count(DYNAMITE_ITEM) == slots.size():
 		return
 	departing_players.append({"slots": slots, "position": player.net_position, "yaw": player.net_yaw})
 
@@ -71,6 +74,11 @@ func stop() -> void:
 
 
 func handle_input(event: InputEvent) -> bool:
+	if not local_player.can_use_items():
+		return false
+	if event.is_action_pressed("inventory_throw") and local_slots[selected_slot] == DYNAMITE_ITEM:
+		local_actions.append(Vector2i(Action.THROW, selected_slot))
+		return true
 	for slot in range(SLOT_COUNT):
 		if event.is_action_pressed("inventory_slot_%d" % (slot + 1)):
 			_select(slot)
@@ -85,7 +93,7 @@ func handle_input(event: InputEvent) -> bool:
 		local_actions.append(Vector2i(Action.PICKUP, selected_slot))
 		return true
 	if event.is_action_pressed("inventory_drop"):
-		if local_slots[selected_slot] != 0:
+		if local_slots[selected_slot] > 0:
 			local_actions.append(Vector2i(Action.DROP, selected_slot))
 		return true
 	return false
@@ -94,6 +102,7 @@ func handle_input(event: InputEvent) -> bool:
 func _select(slot: int) -> void:
 	selected_slot = slot
 	slots_changed.emit(local_slots, selected_slot)
+	selected_changed.emit(selected_slot)
 
 
 func _physics_process(_delta: float) -> void:
@@ -104,7 +113,7 @@ func _physics_process(_delta: float) -> void:
 			var item_id := 0
 			if action.x == Action.PICKUP:
 				item_id = _aimed_item()
-				if item_id == 0:
+				if item_id <= 0:
 					continue
 			else:
 				item_id = local_slots[action.y]
@@ -146,9 +155,15 @@ func receive_slots(slots: PackedInt32Array) -> void:
 
 func _apply_action(peer_id: int, action: int, slot: int, item_id: int) -> void:
 	var pilot := players.get_node_or_null(str(peer_id)) as Player
-	if not pilot or not inventories.has(peer_id) or slot < 0 or slot >= SLOT_COUNT or item_id <= 0:
+	if not pilot or not pilot.can_use_items() or not inventories.has(peer_id) or slot < 0 or slot >= SLOT_COUNT:
 		return
 	var slots := inventories[peer_id]
+	if action == Action.THROW:
+		if slots[slot] == DYNAMITE_ITEM:
+			arena.try_throw(peer_id)
+		return
+	if item_id <= 0:
+		return
 	var at := pilot.global_position if peer_id == 1 else pilot.net_position
 	match action:
 		Action.PICKUP:
@@ -245,7 +260,7 @@ func _release_departing_items() -> void:
 		var slots: PackedInt32Array = departed.slots
 		for i in range(SLOT_COUNT):
 			var item_id := slots[i]
-			if item_id == 0:
+			if item_id <= 0:
 				continue
 			var right := Vector3.RIGHT.rotated(Vector3.UP, departed.yaw)
 			var at: Variant = _drop_position(departed.position + right * offset, departed.yaw)
@@ -256,7 +271,7 @@ func _release_departing_items() -> void:
 				offset += 0.36
 		departed.slots = slots
 	departing_players = departing_players.filter(func(departed: Dictionary):
-		return departed.slots.count(0) < SLOT_COUNT)
+		return departed.slots.count(0) + departed.slots.count(DYNAMITE_ITEM) < SLOT_COUNT)
 
 
 func _free_central_position() -> Variant:

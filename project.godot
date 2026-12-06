@@ -11,7 +11,7 @@ config_version=5
 [application]
 
 config/name="Room Link"
-config/version="0.10.0"
+config/version="0.11.0"
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 
@@ -86,6 +86,11 @@ inventory_drop={
 chat_open={
 "deadzone": 0.2,
 "events": [Object(InputEventKey,"physical_keycode":4194309), Object(InputEventKey,"physical_keycode":4194310)]
+}
+
+inventory_throw={
+"deadzone": 0.2,
+"events": [Object(InputEventMouseButton,"button_index":1)]
 }
 
 [rendering]

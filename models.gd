@@ -7,7 +7,7 @@ const COLORS := [Color("#cf7e49"), Color("#679cb8"), Color("#8d9560"), Color("#a
 const DARK := Color("#24272d")
 
 
-static func build(color_id: int) -> Node3D:
+static func build(color_id: int, ears_enabled := false) -> Node3D:
 	var model := Node3D.new()
 	var suit: Color = COLORS[color_id]
 	var trim := suit.darkened(0.26)
@@ -33,6 +33,8 @@ static func build(color_id: int) -> Node3D:
 	var visor := _ellipsoid(head, Vector3(0.382, 0.216, 0.245), Vector3(0, 0.17, -0.136), DARK)
 	var visor_material := visor.material_override as StandardMaterial3D
 	visor_material.roughness = 0.30
+	if ears_enabled:
+		_add_ears(head, suit)
 
 	for side: int in [-1, 1]:
 		var suffix := "Left" if side < 0 else "Right"
@@ -47,11 +49,19 @@ static func build(color_id: int) -> Node3D:
 
 		var arm := _pivot(torso, "Arm" + suffix, Vector3(side * 0.235, 0.415, 0))
 		arm.rotation.z = side * 0.13
-		capsule(arm, 0.094, 0.45, Vector3(0, -0.17, 0), suit)
-		_ellipsoid(arm, Vector3(0.157, 0.161, 0.149), Vector3(0, -0.403, -0.013), DARK)
+		var full_arm := capsule(arm, 0.094, 0.45, Vector3(0, -0.17, 0), suit)
+		full_arm.name = "FullSleeve"
+		var short_arm := capsule(arm, 0.092, 0.26, Vector3(0, -0.081, 0), suit)
+		short_arm.name = "ShortSleeve"
+		short_arm.hide()
+		var hand := _pivot(arm, "Hand", Vector3(0, -0.403, -0.013))
+		_ellipsoid(hand, Vector3(0.157, 0.161, 0.149), Vector3.ZERO, DARK)
 
 		var thigh := _pivot(hips, "Thigh" + suffix, Vector3(side * 0.128, -0.025, 0))
 		PilotLeg.build(thigh, trim)
+		var short_leg := capsule(thigh, 0.105, 0.37, Vector3(0, -0.125, 0), trim)
+		short_leg.name = "ShortSleeve"
+		short_leg.hide()
 		var knee := _pivot(thigh, "Knee", Vector3(0, PilotLeg.KNEE_OFFSET, 0))
 		_ellipsoid(knee, Vector3(0.158, 0.142, 0.079), Vector3(0, -0.018, -0.066), DARK)
 		var boot := _pivot(knee, "Boot", Vector3(0, -0.293, 0))
@@ -59,6 +69,27 @@ static func build(color_id: int) -> Node3D:
 		box(boot, Vector3(0.183, 0.023, 0.235), Vector3(0, -0.117, -0.050), webbing)
 		box(boot, Vector3(0.137, 0.022, 0.020), Vector3(0, -0.064, -0.159), trim)
 	return model
+
+
+static func _add_ears(head: Node3D, suit: Color) -> void:
+	var pair := _pivot(head, "Ears", Vector3.ZERO)
+	for side: int in [-1, 1]:
+		var ear := _pivot(pair, "Ear%d" % side, Vector3(side * 0.14, 0.323, 0.015))
+		ear.rotation.z = side * -0.23
+		var shell := CylinderMesh.new()
+		shell.top_radius = 0.018
+		shell.bottom_radius = 0.083
+		shell.height = 0.215
+		shell.radial_segments = 5
+		shell.rings = 1
+		_mesh(ear, shell, Vector3(0, 0.062, 0), suit.darkened(0.18), false).scale.z = 0.58
+		var inner := CylinderMesh.new()
+		inner.top_radius = 0.008
+		inner.bottom_radius = 0.045
+		inner.height = 0.127
+		inner.radial_segments = 5
+		inner.rings = 1
+		_mesh(ear, inner, Vector3(0, 0.061, -0.036), Color("#e6a1a1"), false).scale.z = 0.28
 
 
 static func _strap(parent: Node3D, from: Vector3, to: Vector3, color: Color) -> void:

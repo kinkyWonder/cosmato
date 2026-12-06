@@ -1,7 +1,7 @@
 extends Node3D
 
 const Models := preload("res://models.gd")
-const SPAWNS := [Vector3(-3.2, 0.03, 3.2), Vector3(3.2, 0.03, 3.2)]
+const SPAWNS := [Vector3(-5.4, 0.03, 5.2), Vector3(5.4, 0.03, 5.2)]
 const SPAWN_YAWS := [-0.38, 0.38]
 
 
@@ -17,28 +17,24 @@ func _ready() -> void:
 	add_child(world)
 
 	var wall := Color("#4b4c50")
-	_solid(Vector3(16, 0.30, 12), Vector3(0, -0.15, 0), Color("#3d3f43"))
-	_solid(Vector3(16, 0.30, 12), Vector3(0, 3.35, 0), Color("#424347"))
+	_solid(Vector3(24.6, 0.30, 18.6), Vector3(0, -0.15, 0), Color("#3d3f43"))
+	_solid(Vector3(24.6, 0.30, 18.6), Vector3(0, 5.95, 0), Color("#424347"))
 	for side in [-1, 1]:
-		_solid(Vector3(16, 3.20, 0.30), Vector3(0, 1.60, side * 6), wall)
-		_solid(Vector3(0.30, 3.20, 12), Vector3(side * 8, 1.60, 0), wall)
-		_add_ceiling_light(side * 3.8)
+		_solid(Vector3(24.6, 5.8, 0.30), Vector3(0, 2.90, side * 9.15), wall)
+		_solid(Vector3(0.30, 5.8, 18.6), Vector3(side * 12.15, 2.90, 0), wall)
+		_add_ceiling_light(side * 5.7)
 
-	_solid(Vector3(1.45, 0.45, 1.20), Vector3(-2.2, 0.225, -0.6), Color("#626268"))
-	_solid(Vector3(1.55, 0.65, 1.30), Vector3(2.2, 0.325, -1.6), Color("#626268"))
-
-	$MenuCamera.position = Vector3(-5.3, 2.43, 4.45)
-	$MenuCamera.look_at(Vector3(0.2, 1.38, -3.7))
-
+	$MenuCamera.position = Vector3(-8.1, 3.4, 6.7)
+	$MenuCamera.look_at(Vector3(0.4, 1.65, -4.4))
 
 func _add_ceiling_light(x: float) -> void:
-	Models.box(self, Vector3(1.6, 0.065, 0.32), Vector3(x, 3.16, -0.7), Color("#aaa69f"), true)
+	Models.box(self, Vector3(1.6, 0.065, 0.32), Vector3(x, 5.74, -0.7), Color("#aaa69f"), true)
 	var light := OmniLight3D.new()
-	light.position = Vector3(x, 3.03, -0.7)
+	light.position = Vector3(x, 5.58, -0.7)
 	light.light_color = Color("#e8e4de")
-	light.light_energy = 1.50
+	light.light_energy = 2.05
 	light.light_size = 0.19
-	light.omni_range = 10.0
+	light.omni_range = 16.0
 	light.shadow_enabled = true
 	add_child(light)
 

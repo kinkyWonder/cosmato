@@ -15,6 +15,7 @@ enum Session { MENU, HOST, JOINING, GUEST }
 @onready var spawner: MultiplayerSpawner = $Spawner
 @onready var menu_camera: Camera3D = $Room/MenuCamera
 @onready var inventory = $Inventory
+@onready var arena = $Arena
 @onready var chat = $Chat
 @onready var ui = $Interface
 
@@ -26,6 +27,7 @@ var settings := ConfigFile.new()
 var sensitivity := Player.DEFAULT_SENSITIVITY
 var join_remaining := 0.0
 var guest_color := 0
+var guest_ears := false
 var discovery := LanDiscovery.new()
 
 
@@ -42,6 +44,8 @@ func _ready() -> void:
 	ui.direct_requested.connect(_join_direct)
 	ui.cancel_requested.connect(_leave_room)
 	ui.resume_requested.connect(_set_paused.bind(false))
+	ui.respawn_requested.connect(arena.respawn_local)
+	arena.respawned.connect(_on_arena_respawn)
 	ui.exit_requested.connect(_leave_room)
 	ui.sensitivity_changed.connect(_set_sensitivity)
 	ui.chat_view.submitted.connect(_send_chat)
@@ -49,6 +53,7 @@ func _ready() -> void:
 	chat.message_received.connect(ui.chat_view.show_message)
 	_load_settings()
 	inventory.slots_changed.connect(ui.set_inventory)
+	inventory.selected_changed.connect(arena.set_selected)
 	discovery.rooms_changed.connect(ui.set_rooms)
 	add_child(discovery)
 	_browse_rooms()
@@ -93,7 +98,8 @@ func _host_room(color_id: int) -> void:
 	discovery.start_host()
 	session = Session.HOST
 	multiplayer.multiplayer_peer = peer
-	var player := spawner.spawn({"peer_id": 1, "slot": 0, "color_id": color_id})
+	var player := spawner.spawn({"peer_id": 1, "slot": 0, "color_id": color_id, "ears": ui.selected_ears})
+	arena.track_spawn(player)
 	inventory.add_player(1)
 	_enter_game(player)
 
@@ -128,6 +134,7 @@ func _connect_to_room(address: String, color_id: int) -> void:
 	session = Session.JOINING
 	join_remaining = JOIN_TIMEOUT
 	guest_color = color_id
+	guest_ears = ui.selected_ears
 	discovery.stop()
 	multiplayer.multiplayer_peer = peer
 	ui.set_linking(true, "Подключение…")
@@ -135,11 +142,11 @@ func _connect_to_room(address: String, color_id: int) -> void:
 
 func _request_spawn() -> void:
 	if session == Session.JOINING:
-		register_guest.rpc_id(1, guest_color, LanDiscovery.game_version())
+		register_guest.rpc_id(1, guest_color, LanDiscovery.game_version(), guest_ears)
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func register_guest(color_id: int, client_version: String) -> void:
+func register_guest(color_id: int, client_version: String, ears := false) -> void:
 	if session != Session.HOST:
 		return
 	var peer_id := multiplayer.get_remote_sender_id()
@@ -151,7 +158,9 @@ func register_guest(color_id: int, client_version: String) -> void:
 	if color_id < 0 or color_id >= Models.COLOR_NAMES.size():
 		color_id = 0
 	inventory.add_player(peer_id)
-	spawner.spawn({"peer_id": peer_id, "slot": 1, "color_id": color_id})
+	var player := spawner.spawn({"peer_id": peer_id, "slot": 1, "color_id": color_id, "ears": ears})
+	arena.track_spawn(player)
+	arena.send_roster(peer_id)
 	chat.send_history(peer_id)
 
 
@@ -166,16 +175,20 @@ func _make_player(data: Dictionary) -> Node:
 	var slot: int = data.slot
 	player.name = str(data.peer_id)
 	player.color_id = data.color_id
+	player.ears_enabled = data.get("ears", false)
 	player.position = Room.SPAWNS[slot]
 	player.rotation.y = Room.SPAWN_YAWS[slot]
 	player.net_position = player.position
 	player.net_yaw = player.rotation.y
 	player.net_body_yaw = player.rotation.y
+	player.arena_spawn_at = player.position
+	player.arena_spawn_yaw = player.rotation.y
 	player.set_multiplayer_authority(data.peer_id)
 	return player
 
 
 func _on_player_spawned(player: Node) -> void:
+	arena.track_spawn(player)
 	if session == Session.JOINING and player.is_multiplayer_authority():
 		session = Session.GUEST
 		_enter_game(player)
@@ -186,6 +199,7 @@ func _on_peer_disconnected(peer_id: int) -> void:
 		var player := players.get_node_or_null(str(peer_id))
 		if player:
 			inventory.remove_player(peer_id, player)
+			arena.untrack(peer_id)
 			player.queue_free()
 
 
@@ -219,6 +233,7 @@ func _leave_room(message := "") -> void:
 		multiplayer.multiplayer_peer = null
 	local_player = null
 	inventory.stop()
+	arena.clear()
 	chat_open = false
 	ui.chat_view.set_open(false)
 	chat.clear()
@@ -235,6 +250,11 @@ func _leave_room(message := "") -> void:
 func _browse_rooms() -> void:
 	if discovery.start_browser() != OK:
 		ui.show_menu("Не удалось начать поиск локальных комнат.")
+
+
+func _on_arena_respawn(peer_id: int) -> void:
+	if multiplayer.get_unique_id() == peer_id and paused:
+		_set_paused(false)
 
 
 func _set_paused(value: bool) -> void:

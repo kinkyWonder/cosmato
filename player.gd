@@ -2,6 +2,8 @@ extends CharacterBody3D
 
 const Models := preload("res://models.gd")
 const PilotPose := preload("res://pilot_pose.gd")
+const Limbs := preload("res://pilot_limbs.gd")
+const LIMP_SPEED := 1.65
 const WALK_SPEED := 3.4
 const SPRINT_SPEED := 5.8
 const GROUND_ACCELERATION := 16.0
@@ -32,8 +34,21 @@ const TURN_BRAKING := 11.0
 @export var net_body_yaw := 0.0
 @export var net_bank := 0.0
 @export var net_vertical_speed := 0.0
+@export var net_life := 0
 
 var color_id := 0
+var ears_enabled := false
+var arena_spawn_at := Vector3.ZERO
+var arena_spawn_yaw := 0.0
+var limb_mask := 0
+var arena_life := 0
+var charge_selected := true
+var blast_drift := Vector2.ZERO
+var applied_drift := Vector2.ZERO
+var blast_camera := 0.0
+var blast_age := 0.0
+var throw_recoil := 0.0
+var eye_height := EYE_HEIGHT
 var input_enabled := false
 var mouse_sensitivity := DEFAULT_SENSITIVITY
 var camera: Camera3D
@@ -57,12 +72,13 @@ var display_bank := 0.0
 
 
 func _ready() -> void:
-	var model := Models.build(color_id)
+	var model := Models.build(color_id, ears_enabled)
 	add_child(model)
 	var local := is_multiplayer_authority()
 	model.visible = not local
 	if not local:
 		pose = PilotPose.new(model, net_body_yaw)
+		pose.set_loadout(limb_mask, charge_selected)
 		return
 
 	look_yaw = rotation.y
@@ -92,19 +108,22 @@ func _physics_process(delta: float) -> void:
 	previous_position = global_position
 	rotation.y = look_yaw
 	var grounded := is_on_floor()
+	var legs := Limbs.full_legs(limb_mask)
 	var direction := Vector2.ZERO
-	if input_enabled:
+	if input_enabled and legs > 0:
 		direction = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
-	var sprinting := input_enabled and Input.is_action_pressed("sprint")
-	var target_speed := SPRINT_SPEED if sprinting else WALK_SPEED
+	var sprinting := input_enabled and legs == 2 and Input.is_action_pressed("sprint")
+	var target_speed := SPRINT_SPEED if sprinting else LIMP_SPEED if legs == 1 else WALK_SPEED
 	var move_direction := basis * Vector3(direction.x, 0.0, direction.y)
-	var horizontal := Vector2(velocity.x, velocity.z)
+	var horizontal := Vector2(velocity.x, velocity.z) - applied_drift
 	var target := Vector2(move_direction.x, move_direction.z) * target_speed
 
-	var jumping := grounded and input_enabled and Input.is_action_just_pressed("jump")
+	var jumping := grounded and input_enabled and legs == 2 and Input.is_action_just_pressed("jump")
 	horizontal = _steer(horizontal, target, sprinting, grounded and not jumping, delta)
-	velocity.x = horizontal.x
-	velocity.z = horizontal.y
+	blast_drift = blast_drift.move_toward(Vector2.ZERO, (13.0 if grounded else 4.2) * delta)
+	applied_drift = blast_drift
+	velocity.x = horizontal.x + applied_drift.x
+	velocity.z = horizontal.y + applied_drift.y
 
 	if jumping:
 		velocity.y = JUMP_SPEED
@@ -112,6 +131,13 @@ func _physics_process(delta: float) -> void:
 		velocity.y -= GRAVITY * delta
 	var impact_speed := -velocity.y
 	move_and_slide()
+	for index in range(get_slide_collision_count()):
+		var normal := get_slide_collision(index).get_normal()
+		if absf(normal.y) < 0.5:
+			var wall := Vector2(normal.x, normal.z).normalized()
+			if blast_drift.dot(wall) < 0.0:
+				blast_drift = blast_drift.slide(wall)
+	applied_drift = blast_drift
 
 	var actual := get_real_velocity()
 	net_speed = Vector2(actual.x, actual.z).length()
@@ -177,7 +203,7 @@ func _update_camera(delta: float) -> void:
 	view_yaw = wrapf(lerp_angle(view_yaw, look_yaw, look_blend), -PI, PI)
 	view_pitch = lerpf(view_pitch, look_pitch, look_blend)
 
-	var step_speed := net_speed if input_enabled and net_grounded else 0.0
+	var step_speed := net_speed if input_enabled and net_grounded and Limbs.full_legs(limb_mask) > 0 else 0.0
 	var run_amount := smoothstep(WALK_SPEED, SPRINT_SPEED, step_speed)
 	var target_bob := smoothstep(0.10, WALK_SPEED, step_speed) * lerpf(0.021, 0.0336, run_amount)
 	gait_amount = lerpf(gait_amount, target_bob, 1.0 - exp(-13.0 * delta))
@@ -192,16 +218,74 @@ func _update_camera(delta: float) -> void:
 
 	var camera_origin := previous_position.lerp(global_position, Engine.get_physics_interpolation_fraction())
 	var sideways := Vector3.RIGHT.rotated(Vector3.UP, view_yaw) * (sway * gait_amount * 0.53 - camera_bank * 0.023)
-	var height := EYE_HEIGHT + rise - landing_dip - absf(camera_bank) * 0.022
+	eye_height = lerpf(eye_height, 0.99 if Limbs.full_legs(limb_mask) == 0 else EYE_HEIGHT, 1.0 - exp(-10.0 * delta))
+	blast_age += delta
+	blast_camera = move_toward(blast_camera, 0.0, delta * 2.2)
+	throw_recoil = move_toward(throw_recoil, 0.0, delta * 5.2)
+	var boom := sin(blast_age * 43.0) * blast_camera * blast_camera
+	var height := eye_height + rise - landing_dip - absf(camera_bank) * 0.022 + boom * 0.08
 	var roll := -sway * gait_amount * 0.65 * (1.0 - absf(camera_bank)) + deg_to_rad(3.0) * camera_bank
 	camera.global_position = camera_origin + Vector3.UP * height + sideways
-	camera.global_rotation = Vector3(view_pitch - landing_dip * 0.43, view_yaw, roll)
+	camera.global_rotation = Vector3(view_pitch - landing_dip * 0.43 + throw_recoil * 0.025 + boom * 0.065, view_yaw, roll + boom * 0.077)
 
 
 func _update_remote_model(delta: float) -> void:
+	if net_life != arena_life:
+		return
 	var pose_blend := 1.0 - exp(-14.0 * delta)
 	position = position.lerp(net_position, pose_blend)
 	rotation.y = wrapf(lerp_angle(rotation.y, net_yaw, pose_blend), -PI, PI)
 	display_bank = lerpf(display_bank, clampf(net_bank, -1.0, 1.0), pose_blend)
 	pose.update_pose(delta, net_body_yaw, rotation.y, clampf(net_pitch, -MAX_PITCH, MAX_PITCH),
 		clampf(net_speed, 0.0, SPRINT_SPEED), net_grounded, net_vertical_speed, display_bank)
+
+
+func can_use_items() -> bool:
+	return Limbs.full_legs(limb_mask) > 0 and Limbs.throwing_hand(limb_mask) >= 0
+
+
+func push_by_blast(impulse: Vector3, strength: float) -> void:
+	blast_drift = (blast_drift + Vector2(impulse.x, impulse.z)).limit_length(10.0)
+	velocity.y = maxf(velocity.y, 0.0) + impulse.y
+	blast_camera = maxf(blast_camera, strength)
+	blast_age = 0.0
+
+
+func apply_arena_state(mask: int, life: int, held: bool) -> void:
+	limb_mask = mask
+	charge_selected = held
+	if life > arena_life:
+		arena_life = life
+		position = arena_spawn_at
+		rotation.y = arena_spawn_yaw
+		net_position = position
+		net_yaw = rotation.y
+		net_body_yaw = rotation.y
+		net_life = life
+		net_speed = 0
+		net_pitch = 0
+		net_vertical_speed = 0
+		net_bank = 0
+		net_grounded = true
+		velocity = Vector3.ZERO
+		blast_drift = Vector2.ZERO
+		applied_drift = Vector2.ZERO
+		blast_camera = 0.0
+		landing_impulse = 0.0
+		landing_dip = 0.0
+		throw_recoil = 0.0
+		eye_height = EYE_HEIGHT
+		turn_remaining = 0.0
+		turn_cooldown = 0.0
+		following_head = false
+		look_yaw = rotation.y
+		view_yaw = look_yaw
+		look_pitch = 0.0
+		view_pitch = 0.0
+		previous_position = global_position
+	if pose:
+		pose.set_loadout(mask, held)
+
+
+func arena_position() -> Vector3:
+	return global_position if is_multiplayer_authority() or net_life != arena_life else net_position
