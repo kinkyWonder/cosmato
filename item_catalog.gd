@@ -31,7 +31,14 @@ static func build(kind: int) -> Node3D:
 	var slide := Node3D.new()
 	slide.name = "Slide"
 	item.add_child(slide)
-	Models.box(slide, Vector3(0.065, 0.055, 0.213), Vector3(0, 0.041, -0.108), steel)
+	_chamfered_slide(slide, steel)
+	Models.box(slide, Vector3(0.050, 0.003, 0.148), Vector3(0, 0.069, -0.123), steel.lightened(0.11))
+	for side in [-1, 1]:
+		Models.box(slide, Vector3(0.002, 0.019, 0.058), Vector3(side * 0.031, 0.041, -0.046), frame)
+		for index in range(3):
+			var groove := Models.box(slide, Vector3(0.003, 0.017, 0.003),
+				Vector3(side * 0.0322, 0.040, -0.034 - index * 0.009), steel.lightened(0.19))
+			groove.rotation.x = 0.29
 	Models.box(item, Vector3(0.070, 0.032, 0.191), Vector3(0, 0.007, -0.097), frame)
 	var grip := Models.box(item, Vector3(0.055, 0.105, 0.077), Vector3(0, -0.051, -0.029), inset)
 	grip.rotation.x = -0.18
@@ -39,17 +46,47 @@ static func build(kind: int) -> Node3D:
 	Models.box(item, Vector3(0.022, 0.032, 0.018), Vector3(0, -0.015, -0.119), frame)
 	Models.box(slide, Vector3(0.033, 0.030, 0.004), MUZZLE + Vector3(0, 0.005, -0.0007), inset)
 	Models.box(slide, Vector3(0.010, 0.010, 0.013), FRONT - Vector3.UP * 0.005, inset)
+	Models.box(slide, Vector3(0.005, 0.003, 0.001), FRONT + Vector3(0, -0.003, 0.0068), Color("#d6cdb1"), true)
 	for side in [-1, 1]:
 		Models.box(slide, Vector3(0.010, 0.010, 0.015), REAR + Vector3(0.015 * side, -0.005, 0.0), inset)
 	var magazine := build_magazine()
 	magazine.name = "Magazine"
-	magazine.position = Vector3(0, -0.086, -0.022)
+	magazine.position = Vector3(0, -0.108, -0.022)
 	item.add_child(magazine)
 	var loose := build_magazine()
 	loose.name = "LooseMagazine"
 	loose.hide()
 	item.add_child(loose)
 	return item
+
+
+static func _chamfered_slide(parent: Node3D, color: Color) -> void:
+	var rim := PackedVector2Array([
+		Vector2(-0.025, 0.013), Vector2(-0.033, 0.022), Vector2(-0.033, 0.055), Vector2(-0.024, 0.068),
+		Vector2(0.024, 0.068), Vector2(0.033, 0.055), Vector2(0.033, 0.022), Vector2(0.025, 0.013)
+	])
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for index in range(rim.size()):
+		var a := rim[index]
+		var b := rim[(index + 1) % rim.size()]
+		var front_a := Vector3(a.x, a.y, -0.219)
+		var rear_a := Vector3(a.x, a.y, 0.004)
+		var front_b := Vector3(b.x, b.y, -0.219)
+		var rear_b := Vector3(b.x, b.y, 0.004)
+		for vertex in [rear_a, front_a, front_b, rear_a, front_b, rear_b,
+				Vector3(0, 0.041, -0.219), front_b, front_a, Vector3(0, 0.041, 0.004), rear_a, rear_b]:
+			surface.add_vertex(vertex)
+	surface.generate_normals()
+	var mesh := MeshInstance3D.new()
+	mesh.mesh = surface.commit()
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color
+	material.roughness = 0.74
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mesh.material_override = material
+	parent.add_child(mesh)
+
 
 
 static func build_magazine() -> Node3D:

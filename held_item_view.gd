@@ -14,9 +14,9 @@ var hands: Array[MeshInstance3D] = []
 func build(color_id: int) -> void:
 	var color: Color = Models.COLORS[color_id]
 	for side in range(2):
-		sleeves.append(Models.capsule(self, 0.059, 0.28, Vector3.ZERO, color))
-		forearms.append(Models.capsule(self, 0.050, 0.27, Vector3.ZERO, color))
-		hands.append(Models.sphere(self, 0.045, Vector3.ZERO, Models.DARK))
+		sleeves.append(Models.capsule(self, 0.048, 0.28, Vector3.ZERO, color))
+		forearms.append(Models.capsule(self, 0.043, 0.27, Vector3.ZERO, color))
+		hands.append(Models.sphere(self, 0.041, Vector3.ZERO, Models.DARK))
 	_hide_shadows(self)
 
 
@@ -44,7 +44,7 @@ func present(next_kind: int, pose: Transform3D, hand: int, two_hands: bool, visi
 		if not active:
 			continue
 		var sign := side * 2.0 - 1.0
-		var shoulder := Vector3(sign * 0.24, -0.34, 0.035)
+		var shoulder := Vector3(sign * 0.255, -0.365, 0.025)
 		var wrist := targets[0 if main else 1]
 		var elbow := Motion.elbow_at(shoulder, wrist, Vector3(sign * 0.38, -1.0, 0.25), 0.265, 0.26)
 		_fit(sleeves[side], shoulder, elbow, 0.26)

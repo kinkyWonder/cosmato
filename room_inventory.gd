@@ -5,6 +5,7 @@ signal slots_changed(kinds: PackedInt32Array, selected: int, rounds: PackedInt32
 const Player := preload("res://player.gd")
 const Catalog := preload("res://item_catalog.gd")
 const FX := preload("res://pistol_fx.gd")
+const Projectile := preload("res://arena_projectile.gd")
 const Motion := preload("res://item_motion.gd")
 const DropScene := preload("res://dropped_item.tscn")
 const Drop := preload("res://dropped_item.gd")
@@ -292,24 +293,8 @@ func _fire(peer_id: int, pilot: Player, state: Dictionary, look: Vector2) -> voi
 		return
 	entry.ammo = int(entry.ammo) - 1
 	_send_slots(peer_id)
-	var hit := _trace_pistol(pilot, eye, muzzle, -basis.z)
+	var hit: Dictionary = arena.fire_point(pilot, eye, muzzle, -basis.z, Projectile.PISTOL)
 	pistol_report.rpc(peer_id, pilot.arena_life, hit.muzzle, hit.direction, true, hit.surface)
-
-
-func _trace_pistol(_pilot: Player, eye: Vector3, muzzle: Vector3, aim: Vector3) -> Dictionary:
-	var space := get_world_3d().direct_space_state
-	var cover := space.intersect_ray(PhysicsRayQueryParameters3D.create(eye, muzzle, 1))
-	if not cover.is_empty():
-		return {"muzzle": eye.lerp(cover.position, 0.90), "direction": aim,
-			"surface": {"position": cover.position, "normal": cover.normal}}
-	var desired := eye + aim * 36.0
-	var sight := space.intersect_ray(PhysicsRayQueryParameters3D.create(eye, desired, 1))
-	if not sight.is_empty():
-		desired = sight.position + aim * 0.012
-	var direction := muzzle.direction_to(desired)
-	var surface := space.intersect_ray(PhysicsRayQueryParameters3D.create(muzzle, desired, 1))
-	return {"muzzle": muzzle, "direction": direction,
-		"surface": {"position": surface.position, "normal": surface.normal} if not surface.is_empty() else {}}
 
 
 @rpc("authority", "call_local", "reliable")

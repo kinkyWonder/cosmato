@@ -1,6 +1,7 @@
 extends CharacterBody3D
 
 const Models := preload("res://models.gd")
+const Punctures := preload("res://pilot_punctures.gd")
 const Catalog := preload("res://item_catalog.gd")
 const ItemMotion := preload("res://item_motion.gd")
 const HeldView := preload("res://held_item_view.gd")
@@ -79,6 +80,9 @@ var lower_weight := 0.0
 var pistol_age := 10.0
 var pistol_twist := 1.0
 var shot_turn := Vector2.ZERO
+var punctures := Punctures.new()
+var impact_age := 2.0
+var impact_turn := Vector3.ZERO
 var wound_emitters: Dictionary[int, Node3D] = {}
 @onready var collider: CollisionShape3D = $Collider
 
@@ -102,6 +106,7 @@ var display_bank := 0.0
 func _ready() -> void:
 	var model := Models.build(color_id, ears_enabled)
 	add_child(model)
+	add_child(punctures)
 	var local := is_multiplayer_authority()
 	model.visible = not local
 	pose = PilotPose.new(model, net_body_yaw)
@@ -237,6 +242,7 @@ func _follow_head(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
+	impact_age += delta
 	stagger = stagger.lerp(Vector2.ZERO, 1.0 - exp(-9.0 * delta))
 	if posture != Posture.UPRIGHT:
 		_display_physical_pose(delta)
@@ -284,7 +290,7 @@ func _update_camera(delta: float) -> void:
 	var shock_offset := Basis(Vector3.UP, view_yaw) * blast_feedback.displacement
 	var target_position := camera_origin + Vector3.UP * height + sideways + shock_offset
 	var target_rotation := Vector3(view_pitch - landing_dip * 0.43 + throw_recoil * 0.025 + stagger.x * 0.45,
-		view_yaw + shot_turn.x, roll + stagger.y * 0.44) + Vector3(shot_turn.y, 0, pistol_twist * kick * 0.013) + blast_feedback.rotation_kick
+		view_yaw + shot_turn.x, roll + stagger.y * 0.44) + Vector3(shot_turn.y, 0, pistol_twist * kick * 0.013) + blast_feedback.rotation_kick + _point_camera_kick()
 	camera_return *= exp(-12.0 * delta)
 	var blend := 1.0 - camera_return
 	camera.global_position = camera.global_position.lerp(target_position, blend)
@@ -327,6 +333,22 @@ func has_two_hands() -> bool:
 
 func wants_item_sight() -> bool:
 	return input_enabled and is_on_floor() and can_use_items() and held_kind == Catalog.Kind.PISTOL 		and held_phase == Catalog.Phase.READY and Input.is_action_pressed("weapon_aim")
+
+
+func point_flinch(impulse: Vector3) -> void:
+	if not camera:
+		return
+	var local := Basis(Vector3.UP, view_yaw).inverse() * impulse
+	impact_turn = Vector3(-local.z * 0.034 - local.y * 0.025, local.x * 0.018, -local.x * 0.053)
+	impact_age = 0.0
+
+
+func _point_camera_kick() -> Vector3:
+	if impact_age >= 0.26:
+		return Vector3.ZERO
+	var attack := sin(minf(impact_age / 0.034, 1.0) * PI * 0.5)
+	return impact_turn * attack * exp(-impact_age * 14.0) * cos(impact_age * 25.0)
+
 
 
 func pistol_kick() -> void:
@@ -440,6 +462,8 @@ func _display_physical_pose(delta: float) -> void:
 	if not camera:
 		return
 	blast_feedback.advance(delta)
+	camera.fov = lerpf(camera.fov, 77.0, blend)
+	shot_turn = Vector2.ZERO
 	var helmet := pose.parts[Limbs.Part.HEAD].global_transform
 	# Keep control relative to the resting helmet, with less roll during the tumble.
 	var desired := helmet.basis if settled_body else Basis.from_euler(Vector3(pitch * 0.45, yaw, 0)).slerp(helmet.basis, 0.40)
@@ -454,7 +478,7 @@ func _display_physical_pose(delta: float) -> void:
 	if not hit.is_empty():
 		eye = hit.position + hit.normal * 0.045
 	camera.global_position = camera.global_position.lerp(eye + desired * blast_feedback.displacement, blend)
-	var camera_basis := desired * Basis.from_euler(blast_feedback.rotation_kick)
+	var camera_basis := desired * Basis.from_euler(blast_feedback.rotation_kick + _point_camera_kick())
 	camera.global_basis = camera.global_basis.slerp(camera_basis, blend).orthonormalized()
 
 
@@ -515,6 +539,9 @@ func apply_arena_state(mask: int, life: int, held: bool) -> void:
 		lower_weight = 0.0
 		pistol_age = 10.0
 		shot_turn = Vector2.ZERO
+		impact_age = 2.0
+		impact_turn = Vector3.ZERO
+		punctures.clear()
 		net_motion = Vector3.ZERO
 		pose.restore_rest()
 		position = arena_spawn_at
@@ -554,6 +581,7 @@ func apply_arena_state(mask: int, life: int, held: bool) -> void:
 	_set_stance()
 	pose.set_loadout(mask, held and posture == Posture.UPRIGHT)
 	_sync_wounds(old, mask, renewed)
+	punctures.set_mask(mask)
 
 
 func arena_position() -> Vector3:

@@ -82,6 +82,10 @@ func present_item(kind: int, view: Transform3D, hand: int, visible_item: bool, w
 	if not held_visual.visible:
 		return
 	var world := head.global_transform.translated_local(Vector3(0, 0.155, -0.035)) * view
+	var primary := ItemMotion.arm_targets(world, kind, hand)[0]
+	var shoulder_at := arms[hand].global_position
+	var reach_at := primary - shoulder_at
+	world.origin += reach_at.limit_length(0.391) - reach_at
 	held_visual.global_transform = world
 	ItemMotion.move_pistol_parts(held_visual, phase, age, hand, kick)
 	var targets := ItemMotion.arm_targets(world, kind, hand, phase, age)

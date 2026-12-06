@@ -24,12 +24,12 @@ static func shot(parent: Node3D, muzzle: Vector3, direction: Vector3, fired: boo
 		light.light_energy = 1.65
 		light.light_color = Color("#ffc88b")
 		root.add_child(light)
-		var blink := Models.sphere(root, 0.041, direction * 0.038, Color("#ffe4a3"), true)
+		var blink := Models.sphere(root, 0.070, direction * 0.060, Color("#ffe4a3"), true)
 		blink.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var flash := root.create_tween()
 		flash.tween_property(light, "light_energy", 0.0, 0.058)
 		flash.parallel().tween_property(blink, "scale", Vector3.ZERO, 0.052)
-		_particles(root, direction, Color(0.61, 0.63, 0.62, 0.23), 12, 0.59, 0.025, 0.48)
+		_particles(root, direction, Color(0.61, 0.63, 0.62, 0.34), 12, 0.67, 0.033, 0.53)
 	root.get_tree().create_timer(0.95).timeout.connect(root.queue_free)
 
 

@@ -21,6 +21,8 @@ func _ready() -> void:
 		angular_velocity = Vector3(2.6, -1.7, 1.15)
 	$Mesh.hide()
 	model = Catalog.build(kind)
+	if kind == Catalog.Kind.PISTOL:
+		model.position.z = 0.101
 	add_child(model)
 	glow = ShaderMaterial.new()
 	glow.shader = Focus

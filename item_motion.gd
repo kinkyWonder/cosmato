@@ -4,7 +4,7 @@ const Catalog := preload("res://item_catalog.gd")
 
 const MAIN_GRIP := Vector3(0, -0.051, -0.021)
 const SUPPORT_GRIP := Vector3(-0.031, -0.035, -0.066)
-const MAG_SEAT := Vector3(0, -0.086, -0.022)
+const MAG_SEAT := Vector3(0, -0.108, -0.022)
 const SIGHT := Vector3(0.0, -Catalog.REAR.y, -Catalog.SIGHT_DEPTH)
 
 
@@ -24,8 +24,8 @@ static func carry(kind: int, phase: int, age: float, hand: int, stride: float,
 		0.16 * side * (1.0 - weight), 0.19 * side * (1.0 - weight) + lowered * 0.19 * side)
 	if phase == Catalog.Phase.RELOAD:
 		var dip := Catalog.eased(age / 0.28) * (1.0 - Catalog.eased((age - 1.10) / 0.43))
-		base += Vector3(0.027 * side, -0.056, 0.035) * dip
-		angle += Vector3(-0.23, -0.24 * side, 0.30 * side) * dip
+		base += Vector3(-0.109 * side, 0.089, -0.106) * dip
+		angle += Vector3(0.13, -0.35 * side, 0.40 * side) * dip
 	base += Vector3(twist * 0.009, 0.016, 0.053) * kick
 	angle += Vector3(0.28, 0.035 * twist, 0.060 * twist) * kick
 	return Transform3D(Basis.from_euler(angle), base)
@@ -57,7 +57,7 @@ static func arm_targets(pose: Transform3D, kind: int, hand: int,
 
 
 static func magazine_position(age: float, side: float) -> Vector3:
-	var pocket := Vector3(-0.21 * side, -0.27, 0.048)
+	var pocket := Vector3(-0.20 * side, -0.19, -0.053)
 	var clear := MAG_SEAT + Vector3(-0.045 * side, -0.11, 0.02)
 	if age < 0.59:
 		var remove := Catalog.eased((age - 0.31) / 0.19)

@@ -11,6 +11,7 @@ const Wave := preload("res://blast_wave.gd")
 const WAVE_RADIUS := Wave.RADIUS
 const Ragdoll := preload("res://pilot_ragdoll.gd")
 const Recovery := preload("res://pilot_recovery.gd")
+const Projectile := preload("res://arena_projectile.gd")
 const Blood := preload("res://arena_blood.gd")
 const BODY_INTERVAL := 0.05
 const BLOOD_INTERVAL := 0.26
@@ -23,6 +24,7 @@ const BLOOD_INTERVAL := 0.26
 var states: Dictionary[int, Dictionary] = {}
 var active_charges: Dictionary[int, Charge] = {}
 var next_charge := 1
+var next_puncture := 1
 var clearance := SphereShape3D.new()
 var ragdolls := Node3D.new()
 var blood := Blood.new()
@@ -54,22 +56,30 @@ func untrack(peer_id: int) -> void:
 
 func send_roster(peer_id: int) -> void:
 	var bodies: Dictionary = {}
+	var punctures: Dictionary = {}
 	for id in states:
 		var pilot := _pilot(id)
+		if pilot and not pilot.punctures.entries.is_empty():
+			punctures[id] = pilot.punctures.entries.values()
 		if pilot and pilot.posture != Player.Posture.UPRIGHT:
 			bodies[id] = {"epoch": pilot.body_epoch, "mode": pilot.posture,
 				"frame": _current_frame(id, pilot), "heading": pilot.body_heading}
-	receive_roster.rpc_id(peer_id, states, bodies, blood.marks.values())
+	receive_roster.rpc_id(peer_id, states, bodies, blood.marks.values(), punctures)
 
 
 @rpc("authority", "call_remote", "reliable")
-func receive_roster(roster: Dictionary, bodies: Dictionary, marks: Array) -> void:
+func receive_roster(roster: Dictionary, bodies: Dictionary, marks: Array, punctures: Dictionary) -> void:
 	for peer_id: int in roster:
 		var state: Dictionary = roster[peer_id]
 		_apply_state(peer_id, state.mask, state.life, state.held)
 	for peer_id: int in bodies:
 		var state: Dictionary = bodies[peer_id]
 		body_phase(peer_id, roster[peer_id].life, state.epoch, state.mode, state.frame, Vector3.ZERO, state.heading)
+	for peer_id: int in punctures:
+		var pilot := _pilot(peer_id)
+		if pilot and pilot.arena_life == int(roster[peer_id].life):
+			for record: Dictionary in punctures[peer_id]:
+				pilot.punctures.record(record, pilot.pose.parts)
 	receive_marks(marks)
 
 
@@ -86,6 +96,7 @@ func clear() -> void:
 			container.remove_child(child)
 			child.queue_free()
 	next_charge = 1
+	next_puncture = 1
 
 
 func _physics_process(delta: float) -> void:
@@ -105,6 +116,8 @@ func _physics_process(delta: float) -> void:
 		for pilot in players.get_children():
 			for wound in pilot.wound_emitters.values():
 				blood.sample(wound)
+			for source in pilot.punctures.bleeding_sources():
+				blood.sample(source)
 		for drip in get_tree().get_nodes_in_group("arena_fragment_drips"):
 			if effects.is_ancestor_of(drip):
 				blood.sample(drip)
@@ -312,10 +325,78 @@ func play_blast(point: Vector3) -> void:
 	Effects.explosion(effects, point, WAVE_RADIUS)
 
 
+func fire_point(shooter: Player, eye: Vector3, muzzle: Vector3, aim: Vector3, profile: Dictionary) -> Dictionary:
+	assert(multiplayer.is_server())
+	var targets: Array[Dictionary] = []
+	for child in players.get_children():
+		var victim := child as Player
+		if not victim or victim == shooter or victim.is_queued_for_deletion():
+			continue
+		var peer := str(victim.name).to_int()
+		targets.append({"peer": peer, "mask": victim.limb_mask, "frame": _current_frame(peer, victim)})
+	var shot := Projectile.trace(get_world_3d().direct_space_state, targets, eye, muzzle, aim, profile)
+	var hit: Dictionary = shot.hit
+	if not hit.is_empty():
+		_point_impact(hit, profile)
+	return shot
+
+
+func _point_impact(hit: Dictionary, profile: Dictionary) -> void:
+	var peer := int(hit.peer)
+	var victim := _pilot(peer)
+	if not victim:
+		return
+	hit.id = next_puncture
+	next_puncture += 1
+	var part := int(hit.part)
+	var direction: Vector3 = hit.direction
+	var lateral := Vector3(direction.x, 0, direction.z)
+	var force := float(profile.motion) * float(hit.energy)
+	var is_leg := part >= Limbs.Part.LEFT_THIGH
+	var force_down := is_leg and _breaks_support(peer, victim, part)
+	var unstable := victim.net_sprinting or not victim.net_grounded
+	if part <= Limbs.Part.HEAD and unstable:
+		var facing := Vector3.FORWARD.rotated(Vector3.UP, victim.net_body_yaw)
+		force_down = absf(lateral.normalized().dot(facing)) < 0.62 or not victim.net_grounded
+	var impulse := lateral.normalized() * force * (1.0 if force_down else 0.62)
+	impulse.y = clampf(direction.y, -0.5, 0.5) * force * 0.48
+	var contacts: Array[Dictionary] = []
+	apply_hit(victim, hit.world, impulse, contacts, 0.0, force_down)
+	var record := {"id": hit.id, "profile": hit.profile, "part": part, "entry": hit.entry,
+		"inner": hit.inner, "exit": hit.exit, "outer": hit.outer, "result": hit.result,
+		"energy": hit.energy, "remaining": hit.remaining, "direction": direction}
+	point_damage.rpc(peer, victim.arena_life, record, impulse)
+
+
+func _breaks_support(peer_id: int, pilot: Player, part: int) -> bool:
+	var is_left := part <= Limbs.Part.LEFT_FOOT
+	var limb := Limbs.Limb.LEFT_LEG if is_left else Limbs.Limb.RIGHT_LEG
+	var state := Limbs.loss(pilot.limb_mask, limb)
+	if state > Limbs.Loss.TIP:
+		return false
+	if not pilot.net_grounded or Limbs.full_legs(pilot.limb_mask) < 2:
+		return true
+	var frame := _current_frame(peer_id, pilot)
+	var foot := Limbs.Part.LEFT_FOOT if is_left else Limbs.Part.RIGHT_FOOT
+	var other := Limbs.Part.RIGHT_FOOT if is_left else Limbs.Part.LEFT_FOOT
+	var loaded := frame[foot].origin.y <= frame[other].origin.y + 0.13
+	var thigh := Limbs.Part.LEFT_THIGH if is_left else Limbs.Part.RIGHT_THIGH
+	return loaded and (part != thigh or pilot.net_sprinting)
+
+
+@rpc("authority", "call_local", "reliable")
+func point_damage(peer_id: int, life: int, record: Dictionary, impulse: Vector3) -> void:
+	var victim := _pilot(peer_id)
+	if victim and victim.arena_life == life:
+		victim.punctures.record(record, victim.pose.parts)
+		victim.point_flinch(impulse)
+
+
+
 # Shared server entry point: a source supplies motion and joint contacts. Area
 # effects select their contacts before calling this, as can a single point hit.
 func apply_hit(pilot: Player, point: Vector3, impulse: Vector3, contacts: Array[Dictionary],
-		pressure := 0.0, epicenter := false, echo := {}) -> void:
+		pressure := 0.0, force_down := false, echo := {}) -> void:
 	if not multiplayer.is_server() or not is_instance_valid(pilot) or pilot.is_queued_for_deletion():
 		return
 	var peer_id := str(pilot.name).to_int()
@@ -330,7 +411,7 @@ func apply_hit(pilot: Player, point: Vector3, impulse: Vector3, contacts: Array[
 	var side_hit := absf(forward.dot(impulse.normalized())) < 0.54
 	if not pilot.net_grounded or (pilot.net_speed > 4.3 and side_hit):
 		threshold -= 0.12
-	var topple := support == 0 or epicenter or pressure >= threshold
+	var topple := support == 0 or force_down or pressure >= threshold
 	var interrupts_recovery := rising.has(peer_id) and (mask != pilot.limb_mask or impulse.length() > 1.85)
 	var physical := falling.has(peer_id) or topple or interrupts_recovery
 	var use_character := not physical and pilot.posture == Player.Posture.UPRIGHT
