@@ -10,6 +10,8 @@ const BlastFeedback := preload("res://game/arena/blast_feedback.gd")
 const PilotPose := preload("res://game/player/pilot_pose.gd")
 const Limbs := preload("res://game/player/pilot_limbs.gd")
 const Controls := preload("res://game/ui/room_controls.gd")
+const Vision := preload("res://game/player/pilot_vision.gd")
+const Damage := preload("res://game/player/pilot_damage.gd")
 enum Posture { UPRIGHT, RAGDOLL, RECOVERING }
 const WALK_SPEED := 3.4
 const SPRINT_SPEED := 5.8
@@ -61,6 +63,8 @@ var charge_selected := true
 var blast_drift := Vector2.ZERO
 var applied_drift := Vector2.ZERO
 var blast_feedback: BlastFeedback
+var vision: Vision
+var blood_loss := 0.0
 var throw_recoil := 0.0
 var eye_height := EYE_HEIGHT
 var input_enabled := false
@@ -141,6 +145,8 @@ func _ready() -> void:
 	held_view.build(color_id)
 	blast_feedback = BlastFeedback.new()
 	add_child(blast_feedback)
+	vision = Vision.new()
+	add_child(vision)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -263,6 +269,8 @@ func _follow_head(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	impact_age += delta
+	if vision:
+		vision.present(Damage.vision_dim(blood_loss), -1.0)
 	stagger = stagger.lerp(Vector2.ZERO, 1.0 - exp(-9.0 * delta))
 	if posture != Posture.UPRIGHT:
 		_display_physical_pose(delta)
@@ -587,6 +595,7 @@ func apply_arena_state(mask: int, life: int, held: bool) -> void:
 		impact_age = 2.0
 		impact_turn = Vector3.ZERO
 		punctures.clear()
+		blood_loss = 0.0
 		net_motion = Vector3.ZERO
 		pose.restore_rest()
 		position = arena_spawn_at

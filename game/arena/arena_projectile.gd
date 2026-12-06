@@ -6,7 +6,8 @@ const Rig := preload("res://game/player/pilot_ragdoll.gd")
 enum Result { EMBEDDED, THROUGH }
 
 # Values describe only the room game's damage budget and animation response.
-const PISTOL := {"id": "pistol", "range": 36.0, "energy": 1.0, "penetration": 0.39, "motion": 2.45}
+# caliber scales the damage one round deposits in a body part.
+const PISTOL := {"id": "pistol", "range": 36.0, "energy": 1.0, "caliber": 1.0, "penetration": 0.39, "motion": 2.45}
 
 
 static func trace(space: PhysicsDirectSpaceState3D, targets: Array[Dictionary], eye: Vector3,

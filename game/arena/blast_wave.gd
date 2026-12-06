@@ -4,10 +4,23 @@ const Room := preload("res://game/arena/room.gd")
 const RADIUS := 15.5
 const DURATION := 0.18
 const SPEED := RADIUS / DURATION
+# Direct blast damage on an exposed body part falls off with distance from the
+# charge. A charge under the feet removes exposed legs, the lethal core reaches
+# the helmet only when it is almost directly below or beside it.
+const DAMAGE_RADIUS := 7.0
+const DAMAGE_PEAK := 8.0
+const DAMAGE_FALLOFF := 1.6
 
 
 static func strength_at(distance: float) -> float:
 	return 1.0 - smoothstep(2.2, RADIUS, distance)
+
+
+static func damage_at(distance: float) -> float:
+	if distance >= DAMAGE_RADIUS:
+		return 0.0
+	var fade := 1.0 - smoothstep(DAMAGE_RADIUS * 0.75, DAMAGE_RADIUS, distance)
+	return DAMAGE_PEAK * exp(-maxf(0.0, distance) / DAMAGE_FALLOFF) * fade
 
 
 static func wall_contacts(source: Vector3) -> Array[Dictionary]:

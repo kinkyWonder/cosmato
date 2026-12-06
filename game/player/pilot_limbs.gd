@@ -12,7 +12,6 @@ const COUNT := 4
 const PART_COUNT := 15
 const FIRST := [Part.LEFT_ARM, Part.RIGHT_ARM, Part.LEFT_THIGH, Part.RIGHT_THIGH]
 const PARENTS := [-1, 0, 1, 1, 3, 4, 1, 6, 7, 0, 9, 10, 0, 12, 13]
-const CUT_RANGE := [0.0, 4.5, 2.7, 1.5]
 
 
 static func loss(mask: int, limb: int) -> int:
@@ -59,24 +58,6 @@ static func has_part(mask: int, part: int) -> bool:
 		return true
 	var limb := floori(float(part - Part.LEFT_ARM) / 3.0)
 	return part < cut_part(limb, loss(mask, limb))
-
-
-static func wave_contacts(mask: int, frame: Array[Transform3D], at: Vector3) -> Array[Dictionary]:
-	var candidates: Array[Dictionary] = []
-	for limb in range(COUNT):
-		for state in range(Loss.WHOLE, loss(mask, limb), -1):
-			var distance := frame[cut_part(limb, state)].origin.distance_to(at)
-			if distance <= CUT_RANGE[state]:
-				candidates.append({"limb": limb, "state": state, "distance": distance})
-				break
-	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		if not is_equal_approx(a.distance, b.distance):
-			return a.distance < b.distance
-		return int(a.limb) < int(b.limb))
-	var torso := frame[Part.TORSO] * Vector3(0, 0.29, 0)
-	var distance := torso.distance_to(at)
-	var budget := 4 if distance <= 1.5 else 3 if distance <= 2.5 else 2 if distance <= 3.3 else 1
-	return candidates.slice(0, budget)
 
 
 # Both area and point attacks submit joint contacts. Resolve each limb once and

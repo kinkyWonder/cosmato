@@ -15,6 +15,7 @@ const Ragdoll := preload("res://game/player/pilot_ragdoll.gd")
 const Recovery := preload("res://game/player/pilot_recovery.gd")
 const Projectile := preload("res://game/arena/arena_projectile.gd")
 const Blood := preload("res://game/arena/arena_blood.gd")
+const Damage := preload("res://game/player/pilot_damage.gd")
 const BODY_INTERVAL := 0.05
 const BLOOD_INTERVAL := 0.26
 
@@ -34,11 +35,14 @@ var falling: Dictionary[int, Ragdoll] = {}
 var rising: Dictionary[int, Recovery] = {}
 var body_time := 0.0
 var blood_time := 0.0
+var damage_books: Dictionary[int, Damage] = {}
+var rng := RandomNumberGenerator.new()
 
 
 func _ready() -> void:
 	charge_spawner.spawn_function = _make_charge
 	clearance.radius = 0.17
+	rng.randomize()
 	add_child(ragdolls)
 	add_child(blood)
 
@@ -53,6 +57,7 @@ func track_spawn(pilot: Player) -> void:
 
 func untrack(peer_id: int) -> void:
 	states.erase(peer_id)
+	damage_books.erase(peer_id)
 	_discard_body(peer_id)
 
 
@@ -67,6 +72,10 @@ func send_roster(peer_id: int) -> void:
 			bodies[id] = {"epoch": pilot.body_epoch, "mode": pilot.posture,
 				"frame": _current_frame(id, pilot), "heading": pilot.body_heading}
 	receive_roster.rpc_id(peer_id, states, bodies, blood.marks.values(), punctures)
+	for id in damage_books:
+		var book := damage_books[id]
+		if book.blood_loss > 0.0:
+			receive_vitals.rpc_id(peer_id, id, book.life, book.blood_loss)
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -87,6 +96,7 @@ func receive_roster(roster: Dictionary, bodies: Dictionary, marks: Array, punctu
 
 func clear() -> void:
 	states.clear()
+	damage_books.clear()
 	active_charges.clear()
 	falling.clear()
 	rising.clear()
@@ -115,6 +125,7 @@ func _physics_process(delta: float) -> void:
 		receive_body_frames.rpc(snapshots)
 	if blood_time >= BLOOD_INTERVAL:
 		blood_time = fmod(blood_time, BLOOD_INTERVAL)
+		_bleed(BLOOD_INTERVAL)
 		for pilot in players.get_children():
 			for wound in pilot.wound_emitters.values():
 				blood.sample(wound)
@@ -305,27 +316,62 @@ func _detonate(body: RigidBody3D) -> void:
 	active_charges.erase(charge.owner_id)
 	var point := charge.global_position
 	play_blast.rpc(point)
+	var origin := point + Vector3.UP * 0.07
+	var space := get_world_3d().direct_space_state
 	for child in players.get_children():
 		var pilot := child as Player
 		if not pilot or pilot.is_queued_for_deletion():
 			continue
-		var frame := _current_frame(str(pilot.name).to_int(), pilot)
+		var peer_id := str(pilot.name).to_int()
+		var frame := _current_frame(peer_id, pilot)
 		var center := frame[Limbs.Part.TORSO] * Vector3(0, 0.27, 0)
 		var radial := center - point
 		var distance := radial.length()
 		if distance >= WAVE_RADIUS:
 			continue
+		var parts := Damage.blast_parts(space, origin, frame, pilot.limb_mask)
+		var book := _book(peer_id, pilot)
+		var body_open := _body_exposure(parts)
 		var horizontal := Vector3(radial.x, 0.0, radial.z)
 		var fallback := Vector3.FORWARD.rotated(Vector3.UP, pilot.net_body_yaw)
 		var direction := horizontal.normalized() if horizontal.length() > 0.05 else fallback
-		var strength := Wave.strength_at(distance)
+		var strength := Wave.strength_at(distance) * lerpf(0.4, 1.0, body_open)
 		var force := strength * strength
 		var elevation := clampf(radial.y / maxf(0.65, horizontal.length()), -0.5, 0.63)
 		var impulse := direction * (0.50 * strength + 7.5 * force) + Vector3.UP * (elevation * force * 2.8)
 		var echo := Wave.reflection(point, frame[Limbs.Part.HEAD] * Vector3(0, 0.157, -0.18))
-		apply_hit(pilot, point, impulse, Limbs.wave_contacts(pilot.limb_mask, frame, point), strength,
-			distance <= 1.5, echo)
+		var contacts := _blast_losses(book, pilot.limb_mask, parts)
+		apply_hit(pilot, point, impulse, contacts, strength, Wave.damage_at(distance) * body_open >= 2.4, echo)
 	charge.queue_free()
+
+
+func _body_exposure(parts: Array[Dictionary]) -> float:
+	var total := 0.0
+	var count := 0
+	for entry in parts:
+		if int(entry.part) <= Limbs.Part.HEAD:
+			total += float(entry.exposure)
+			count += 1
+	return total / float(count) if count > 0 else 0.0
+
+
+# Every exposed part takes its own share of the blast. Each limb then gives way
+# at the most proximal joint whose accumulated damage fails its roll.
+func _blast_losses(book: Damage, mask: int, parts: Array[Dictionary]) -> Array[Dictionary]:
+	for entry in parts:
+		book.add(int(entry.part), float(entry.amount))
+	var contacts: Array[Dictionary] = []
+	for limb in range(Limbs.COUNT):
+		for state in range(Limbs.Loss.WHOLE, Limbs.loss(mask, limb), -1):
+			var part := Limbs.cut_part(limb, state)
+			var exposed := false
+			for entry in parts:
+				if int(entry.part) == part and float(entry.amount) > 0.05:
+					exposed = true
+			if exposed and rng.randf() < Damage.blast_loss_chance(book.severity(part)):
+				contacts.append({"limb": limb, "state": state})
+				break
+	return contacts
 
 
 @rpc("authority", "call_local", "reliable")
@@ -345,11 +391,11 @@ func fire_point(shooter: Player, eye: Vector3, muzzle: Vector3, aim: Vector3, pr
 	var shot := Projectile.trace(get_world_3d().direct_space_state, targets, eye, muzzle, aim, profile)
 	var hit: Dictionary = shot.hit
 	if not hit.is_empty():
-		_point_impact(hit, profile)
+		_point_impact(hit, profile, eye.distance_to(hit.world))
 	return shot
 
 
-func _point_impact(hit: Dictionary, profile: Dictionary) -> void:
+func _point_impact(hit: Dictionary, profile: Dictionary, distance: float) -> void:
 	var peer := int(hit.peer)
 	var victim := _pilot(peer)
 	if not victim:
@@ -368,12 +414,64 @@ func _point_impact(hit: Dictionary, profile: Dictionary) -> void:
 		force_down = absf(lateral.normalized().dot(facing)) < 0.62 or not victim.net_grounded
 	var impulse := lateral.normalized() * force * (1.0 if force_down else 0.62)
 	impulse.y = clampf(direction.y, -0.5, 0.5) * force * 0.48
-	var contacts: Array[Dictionary] = []
+	var contacts := _point_losses(_book(peer, victim), victim.limb_mask, hit, profile, distance)
+	if not contacts.is_empty() and is_leg:
+		force_down = true
 	apply_hit(victim, hit.world, impulse, contacts, 0.0, force_down)
 	var record := {"id": hit.id, "profile": hit.profile, "part": part, "entry": hit.entry,
 		"inner": hit.inner, "exit": hit.exit, "outer": hit.outer, "result": hit.result,
 		"energy": hit.energy, "remaining": hit.remaining, "direction": direction}
 	point_damage.rpc(peer, victim.arena_life, record, impulse)
+
+
+# The part found by the shot trace accumulates damage. A limb segment may give
+# way at the joint closest to the entry point.
+func _point_losses(book: Damage, mask: int, hit: Dictionary, profile: Dictionary, _distance: float) -> Array[Dictionary]:
+	var part := int(hit.part)
+	book.add(part, Damage.point_amount(profile, hit))
+	var contacts: Array[Dictionary] = []
+	var limb := Damage.limb_of(part)
+	if limb < 0:
+		return contacts
+	var joint := Damage.nearest_joint(part, hit.entry)
+	var state := int(joint.state)
+	if state <= Limbs.loss(mask, limb):
+		return contacts
+	if rng.randf() < Damage.point_loss_chance(book.severity(part), joint.proximity, profile):
+		contacts.append({"limb": limb, "state": state})
+	return contacts
+
+
+func _book(peer_id: int, pilot: Player) -> Damage:
+	var book: Damage = damage_books.get(peer_id)
+	if not book:
+		book = Damage.new()
+		damage_books[peer_id] = book
+	if book.life != pilot.arena_life:
+		book.reset(pilot.arena_life)
+	return book
+
+
+func _bleed(delta: float) -> void:
+	for peer_id in states:
+		var pilot := _pilot(peer_id)
+		if not pilot:
+			continue
+		var book := _book(peer_id, pilot)
+		var rate := Damage.bleed_rate(pilot.limb_mask, pilot.punctures.entries.size())
+		if rate <= 0.0:
+			continue
+		book.blood_loss += rate * delta
+		if book.blood_loss - book.sent_loss >= 0.5:
+			book.sent_loss = book.blood_loss
+			receive_vitals.rpc(peer_id, book.life, book.blood_loss)
+
+
+@rpc("authority", "call_local", "reliable")
+func receive_vitals(peer_id: int, life: int, loss: float) -> void:
+	var pilot := _pilot(peer_id)
+	if pilot and pilot.arena_life == life:
+		pilot.blood_loss = maxf(pilot.blood_loss, loss)
 
 
 func _breaks_support(peer_id: int, pilot: Player, part: int) -> bool:
