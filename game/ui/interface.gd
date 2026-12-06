@@ -8,6 +8,7 @@ signal resume_requested
 signal respawn_requested
 signal exit_requested
 signal sensitivity_changed(value: float)
+signal fov_changed(value: float)
 signal binding_changed(action: String, code: int)
 signal bindings_reset
 
@@ -62,6 +63,9 @@ var sensitivity_value: Label
 var settings_layer: Control
 var settings_categories: Control
 var controls_page: Control
+var video_page: Control
+var fov_slider: HSlider
+var fov_value: Label
 var binding_status: Label
 var binding_cancel: Button
 var binding_buttons: Dictionary[String, Button] = {}
@@ -465,7 +469,31 @@ func _build_settings() -> void:
 	_button(categories, "Управление", true).pressed.connect(func():
 		settings_categories.hide()
 		controls_page.show())
+	_button(categories, "Видео").pressed.connect(func():
+		settings_categories.hide()
+		video_page.show())
 	_button(categories, "Назад").pressed.connect(_close_settings)
+
+	var video := _card(center, 440)
+	video_page = video.get_parent()
+	_label(video, "Видео", 32)
+	var fov_row := HBoxContainer.new()
+	video.add_child(fov_row)
+	var fov_caption := _label(fov_row, "Поле зрения (по вертикали)", 16, MUTED)
+	fov_caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	fov_value = _label(fov_row, "77°", 16, ACCENT)
+	fov_slider = HSlider.new()
+	fov_slider.min_value = 37.0
+	fov_slider.max_value = 117.0
+	fov_slider.step = 1.0
+	fov_slider.value = 77.0
+	fov_slider.custom_minimum_size.y = 25.0
+	fov_slider.value_changed.connect(func(value: float):
+		fov_value.text = "%d°" % int(value)
+		fov_changed.emit(value))
+	video.add_child(fov_slider)
+	_label(video, "При прицеливании обзор сужается на 9°.", 14, MUTED)
+	_button(video, "Назад").pressed.connect(_show_settings_categories)
 
 	var menu := _card(center, 440)
 	controls_page = menu.get_parent()
@@ -531,6 +559,7 @@ func _close_settings() -> void:
 func _show_settings_categories() -> void:
 	_cancel_binding()
 	controls_page.hide()
+	video_page.hide()
 	settings_categories.show()
 
 
@@ -552,7 +581,7 @@ func handle_settings_input(event: InputEvent) -> bool:
 	if binding_action.is_empty():
 		if not event.is_action_pressed("ui_cancel"):
 			return false
-		if controls_page.visible:
+		if controls_page.visible or video_page.visible:
 			_show_settings_categories()
 		else:
 			_close_settings()
@@ -592,6 +621,11 @@ func refresh_bindings() -> void:
 		Controls.binding_text("inventory_throw"), Controls.binding_text("weapon_aim"),
 		Controls.binding_text("weapon_reload"),
 	]
+
+
+func set_fov(value: float) -> void:
+	fov_slider.set_value_no_signal(value)
+	fov_value.text = "%d°" % int(value)
 
 
 func set_sensitivity(value: float) -> void:

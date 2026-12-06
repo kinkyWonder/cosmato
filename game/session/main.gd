@@ -28,6 +28,7 @@ var chat_open := false
 var settings := ConfigFile.new()
 var controls := Controls.new()
 var sensitivity := Player.DEFAULT_SENSITIVITY
+var field_of_view := Player.DEFAULT_FOV
 var join_remaining := 0.0
 var guest_color := 0
 var guest_ears := false
@@ -51,6 +52,7 @@ func _ready() -> void:
 	arena.respawned.connect(_on_arena_respawn)
 	ui.exit_requested.connect(_leave_room)
 	ui.sensitivity_changed.connect(_set_sensitivity)
+	ui.fov_changed.connect(_set_fov)
 	ui.binding_changed.connect(_save_binding)
 	ui.bindings_reset.connect(_reset_bindings)
 	ui.chat_view.submitted.connect(_send_chat)
@@ -247,6 +249,7 @@ func _on_focus_exited() -> void:
 func _enter_game(player: Node) -> void:
 	local_player = player
 	local_player.mouse_sensitivity = sensitivity
+	local_player.set_base_fov(field_of_view)
 	inventory.enter(player)
 	ui.enter_game()
 	_set_paused(false)
@@ -320,9 +323,14 @@ func _load_settings() -> void:
 		var stored: Variant = settings.get_value("controls", "mouse_sensitivity", Player.DEFAULT_SENSITIVITY)
 		if (stored is float or stored is int) and is_finite(float(stored)):
 			sensitivity = clampf(float(stored), 0.5, 6.0)
+		# Configs from v0.14 have no video section; keep their values and use 77°.
+		var fov: Variant = settings.get_value("video", "field_of_view", Player.DEFAULT_FOV)
+		if (fov is float or fov is int) and is_finite(float(fov)):
+			field_of_view = clampf(roundf(float(fov)), Player.MIN_FOV, Player.MAX_FOV)
 	controls.load_bindings(settings)
 	ui.refresh_bindings()
 	ui.set_sensitivity(sensitivity)
+	ui.set_fov(field_of_view)
 
 
 func _set_sensitivity(value: float) -> void:
@@ -330,6 +338,14 @@ func _set_sensitivity(value: float) -> void:
 	if is_instance_valid(local_player):
 		local_player.mouse_sensitivity = value
 	settings.set_value("controls", "mouse_sensitivity", value)
+	_save_settings()
+
+
+func _set_fov(value: float) -> void:
+	field_of_view = clampf(roundf(value), Player.MIN_FOV, Player.MAX_FOV)
+	if is_instance_valid(local_player):
+		local_player.set_base_fov(field_of_view)
+	settings.set_value("video", "field_of_view", int(field_of_view))
 	_save_settings()
 
 
