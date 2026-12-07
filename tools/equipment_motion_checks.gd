@@ -25,6 +25,7 @@ func run() -> void:
 		var handle := slide.get_node_or_null("ChargingHandle") as Node3D if kind == Catalog.Kind.AUTOMATIC else null
 		var moving := handle if handle else slide
 		var home := moving.transform
+		var home_in_item := item.to_local(moving.global_position)
 		for hand in [0, 1]:
 			var ready := Motion.carry(kind, Catalog.Phase.READY, 0, hand, 0.0)
 			var raised := Motion.carry(kind, Catalog.Phase.DRAW, Catalog.DRAW_TIME, hand, 0.0)
@@ -48,9 +49,11 @@ func run() -> void:
 			Motion.move_pistol_parts(item, Catalog.Phase.RELOAD, Catalog.RELOAD_INSERT + 0.001, hand, 0, Catalog.MAG_HAD, kind)
 			expect(clip.visible and not loose.visible, "insert event swaps appearance exactly once")
 			Motion.move_pistol_parts(item, Catalog.Phase.RELOAD, 1.22, hand, 0, Catalog.MAG_HAD, kind)
-			expect(moving.position.z > home.origin.z + 0.01, "authored reload motion moves actual imported part")
+			expect(item.to_local(moving.global_position).distance_to(home_in_item) > 0.01,
+				"authored reload motion moves actual imported part, including a handle nested under the slide")
 			Motion.move_pistol_parts(item, Catalog.Phase.READY, 0, hand, 0, Catalog.MAG_LOADED, kind)
-			expect(moving.transform.is_equal_approx(home), "motion never accumulates a transform offset")
+			expect(moving.transform.is_equal_approx(home)
+				and item.to_local(moving.global_position).is_equal_approx(home_in_item), "motion never accumulates a transform offset")
 		item.queue_free()
 	print("COSMATO_EQUIPMENT_MOTION_OK" if failures == 0 else "COSMATO_EQUIPMENT_MOTION_FAILED")
 	quit(0 if failures == 0 else 1)

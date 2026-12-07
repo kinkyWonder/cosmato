@@ -131,6 +131,7 @@ var stand_buffer := 0.0
 var sight_weight := 0.0
 var lower_weight := 0.0
 var pistol_age := 10.0
+var last_shot_kind := Catalog.Kind.NONE
 var pistol_twist := 1.0
 var shot_recoil := 0.0
 var shot_turn := Vector2.ZERO
@@ -626,7 +627,7 @@ func _update_camera(delta: float) -> void:
 
 # Only unscoped items use the older camera narrowing. A rifle scope zooms its glass only.
 func aimed_fov() -> float:
-	var narrowing := 0.0 if Catalog.has_scope(held_kind) else AIM_NARROWING * sight_weight
+	var narrowing := 0.0 if Catalog.has_scope(held_kind) or (held_kind == Catalog.Kind.AUTOMATIC and not third_person) else AIM_NARROWING * sight_weight
 	return maxf(24.0, base_fov - narrowing - shock_fov)
 
 
@@ -724,8 +725,9 @@ func _point_camera_kick() -> Vector3:
 
 
 
-func pistol_kick(recoil := 0.0) -> void:
+func pistol_kick(recoil := 0.0, kind := Catalog.Kind.NONE) -> void:
 	pistol_age = 0.0
+	last_shot_kind = held_kind if kind == Catalog.Kind.NONE else kind
 	pistol_twist = -pistol_twist
 	shot_recoil = recoil
 
@@ -739,12 +741,13 @@ func _update_held(delta: float) -> void:
 	var hand := firing_hand()
 	var show_item := can_use_items() and held_phase != Catalog.Phase.EMPTY
 	var aiming := wants_item_sight() if camera else held_aim and net_grounded
-	sight_weight = lerpf(sight_weight, 1.0 if show_item and aiming else 0.0, 1.0 - exp(-20.0 * delta))
+	sight_weight = move_toward(sight_weight, 1.0 if show_item and aiming else 0.0, delta / Catalog.aim_seconds(held_kind))
 	lower_weight = lerpf(lower_weight, 1.0 if net_sprinting or not net_grounded else 0.0, 1.0 - exp(-17.0 * delta))
 	var view := ItemMotion.carry(held_kind, held_phase, held_age, hand, sin(gait_phase) * gait_amount,
 		sight_weight, kick * shot_recoil * (1.0 if has_two_hands() else 1.25), lower_weight, pistol_twist)
 	var weight := Catalog.carry_weight(held_phase, held_age)
-	pose.present_item(held_kind, view, hand, show_item, weight, held_phase, held_age, kick, held_magazine)
+	var shot_age := pistol_age if held_kind == last_shot_kind else 999.0
+	pose.present_item(held_kind, view, hand, show_item, weight, held_phase, held_age, kick, held_magazine, shot_age)
 	if held_view:
 		# First-person hands only; in third person the body model shows the item.
 		var first_person := not third_person and boom_weight < 0.5
@@ -755,11 +758,13 @@ func _update_held(delta: float) -> void:
 		var scoped := Catalog.has_scope(held_kind)
 		var scoped_first_person := first_person and scoped
 		var hands := Optic.align_view(view, sight_weight, Catalog.RIFLE_SIGHT_GRIP) if scoped_first_person else view
-		held_view.present(held_kind, _sway_hands(hands, delta), hand, has_two_hands(), show_item and first_person, held_phase, held_age, kick, held_magazine)
+		held_view.present(held_kind, _sway_hands(hands, delta), hand, has_two_hands(), show_item and first_person, held_phase, held_age, kick, held_magazine, shot_age)
 		if scoped_first_person:
 			held_view.set_optic_stock_visible(sight_weight < 0.64)
 		if scoped_first_person and show_item and aiming and sight_weight > 0.70:
 			optic.present(camera, held_view.item, shot_eye(), aim_look(), smoothstep(0.70, 0.93, sight_weight))
+		elif first_person and held_kind == Catalog.Kind.AUTOMATIC and show_item and aiming and sight_weight > 0.67:
+			optic.present_collimator(camera, held_view.item, shot_eye(), aim_look(), smoothstep(0.67, 0.96, sight_weight))
 		else:
 			optic.deactivate()
 
@@ -1323,9 +1328,14 @@ func _item_cues() -> void:
 		Catalog.Phase.RELOAD:
 			_cue_at(0.24, "mag_release", at)
 			if held_magazine & Catalog.MAG_HAD:
-				_cue_at(Catalog.RELOAD_EJECT, "mag_eject", at)
-			_cue_at(Catalog.RELOAD_INSERT - 0.08, "mag_insert", at)
-			_cue_at(Catalog.RELOAD_TIME - 0.26, "slide_rack", at)
+				_cue_at(Catalog.reload_eject(held_kind), "mag_eject", at)
+			_cue_at(Catalog.reload_insert(held_kind) - (0.0 if held_kind == Catalog.Kind.RIFLE else 0.08), "mag_insert", at)
+			var rack_at := Catalog.reload_duration(held_kind) - 0.26
+			if held_kind == Catalog.Kind.RIFLE:
+				# The authored 2.44 s bolt-lock pose in the 3.30 s source clip.
+				var insert := Catalog.reload_insert(held_kind)
+				rack_at = lerpf(insert, Catalog.reload_duration(held_kind), (2.44 - 1.92) / (3.30 - 1.92))
+			_cue_at(rack_at, "slide_rack", at)
 		Catalog.Phase.DRAW:
 			_cue_at(0.04, "pickup", at, -8.0)
 

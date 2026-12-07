@@ -8,13 +8,14 @@ const SUPPORT_GRIP := Vector3(-0.031, -0.035, -0.066)
 const AUTO_SUPPORT_GRIP := Vector3(-0.041, -0.031, -0.204)
 const MAG_SEAT := Vector3(0, -0.108, -0.022)
 const SIGHT := Vector3(0.0, -Catalog.REAR.y, -Catalog.SIGHT_DEPTH)
-# Slightly closer to the helmet, but always outside the near plane.
-const PISTOL_EYE_RELIEF := 0.275
 const CHARGE_READY := Vector3(0.22, -0.24, -0.48)
 const CHARGE_IGNITION := Vector3(0.19, -0.36, -0.56)
 const CHARGE_RELEASE := Vector3(0.16, -0.18, -0.45)
 const CHARGE_READY_YAW := -0.40
 const CHARGE_IGNITION_PITCH := 0.36
+const RIFLE_CYCLE_TIME := Catalog.RIFLE_INTERVAL
+const AUTHORED_SWAP := {Catalog.Kind.PISTOL: Vector3(0.42, 1.18, 1.66),
+	Catalog.Kind.AUTOMATIC: Vector3(0.46, 1.48, 2.04), Catalog.Kind.RIFLE: Vector3(0.84, 1.92, 2.15)}
 
 
 static func carry(kind: int, phase: int, age: float, hand: int, stride: float,
@@ -29,7 +30,7 @@ static func carry(kind: int, phase: int, age: float, hand: int, stride: float,
 			Vector3(0.065 * side, -0.17, -0.42), reveal)
 		at += Vector3(pulse * 0.027 * side, pulse * 0.016, absf(pulse) * -0.02)
 		return Transform3D(Basis.from_euler(Vector3(-0.2 * reveal, 0.15 * side, pulse * 0.5 * side)), at)
-	var up := Vector3(Catalog.HIP.x * side, Catalog.HIP.y, Catalog.HIP.z)
+	var up := Catalog.muzzle_grip(kind, false, side)
 	if kind == Catalog.Kind.DYNAMITE:
 		if phase >= Catalog.Phase.THROW_WINDUP:
 			return _charge_throw(phase, age, side)
@@ -37,9 +38,7 @@ static func carry(kind: int, phase: int, age: float, hand: int, stride: float,
 	var rest := Vector3(0.27 * side, -0.58, -0.25)
 	var advance := Catalog.eased(age / Catalog.DROP_TIME) if phase == Catalog.Phase.DROP else 0.0
 	var focus := smoothstep(0.0, 1.0, aim) * weight if Catalog.is_firearm(kind) else 0.0
-	var sight := Vector3(SIGHT.x, SIGHT.y, -PISTOL_EYE_RELIEF) if kind == Catalog.Kind.PISTOL else SIGHT
-	if Catalog.has_scope(kind):
-		sight = Catalog.RIFLE_SIGHT_GRIP
+	var sight := Catalog.muzzle_grip(kind, true, side)
 	var ingress := sin(focus * PI)
 	var base := rest.lerp(up, weight).lerp(sight, focus)
 	base += Vector3(0.025 * side, -0.023, 0.024) * ingress
@@ -66,9 +65,10 @@ static func carry(kind: int, phase: int, age: float, hand: int, stride: float,
 				base += Vector3(side * 0.050, -0.031, 0.034) * swing
 				angle += Vector3(-0.16, side * 0.12, side * 0.17) * swing
 			Catalog.Phase.RELOAD:
-				var dip := smoothstep(0.0, 0.26, age) * (1.0 - smoothstep(1.13, Catalog.RELOAD_TIME, age))
-				var seat := _pulse(age, Catalog.RELOAD_INSERT - 0.055, Catalog.RELOAD_INSERT, Catalog.RELOAD_INSERT + 0.16)
-				var rack := _pulse(age, 1.08, 1.21, 1.40)
+				var beat := _reload_pose_age(age, kind)
+				var dip := smoothstep(0.0, 0.26, beat) * (1.0 - smoothstep(1.13, Catalog.RELOAD_TIME, beat))
+				var seat := _pulse(beat, Catalog.RELOAD_INSERT - 0.055, Catalog.RELOAD_INSERT, Catalog.RELOAD_INSERT + 0.16)
+				var rack := _pulse(beat, 1.08, 1.21, 1.40)
 				var lean := Vector3(-0.12 * side, 0.067, -0.055) if automatic else Vector3(-0.096 * side, 0.083, -0.102)
 				base += lean * dip + Vector3(0, 0.025, -0.023) * seat
 				angle += Vector3(0.14, -0.30 * side, (0.35 if automatic else 0.51) * side) * dip
@@ -146,19 +146,20 @@ static func arm_targets(pose: Transform3D, kind: int, hand: int,
 		rest *= Catalog.COMPACT_SCALE
 	var support := Vector3(rest.x * side, rest.y, rest.z)
 	if phase == Catalog.Phase.RELOAD:
+		var beat := _reload_pose_age(age, kind)
 		var mag_grip := Vector3(-0.026 * side, -0.022, 0.019) if automatic else Vector3(-0.029 * side, -0.016, 0.021)
 		var stage := Catalog.RELOAD_INSERT
-		if age < 0.31:
-			var release := smoothstep(0.07, 0.31, age)
+		if beat < 0.31:
+			var release := smoothstep(0.07, 0.31, beat)
 			support = support.lerp(_magazine_seat(kind) + mag_grip, release)
 			support += Vector3(-0.042 * side, -0.040, 0.024) * sin(release * PI)
-		elif age < stage:
+		elif beat < stage:
 			support = magazine_position(age, side, kind) + mag_grip
 		else:
 			var lever := Vector3(-0.045 * side, 0.068, -0.059) if automatic else Vector3(-0.029 * side, 0.077, -0.081)
-			var grab := smoothstep(stage + 0.025, 1.16, age)
-			var return_to_grip := smoothstep(1.20, Catalog.RELOAD_TIME, age)
-			lever.z += _pulse(age, 1.13, 1.22, 1.33) * 0.041
+			var grab := smoothstep(stage + 0.025, 1.16, beat)
+			var return_to_grip := smoothstep(1.20, Catalog.RELOAD_TIME, beat)
+			lever.z += _pulse(beat, 1.13, 1.22, 1.33) * 0.041
 			support = (_magazine_seat(kind) + mag_grip).lerp(lever, grab).lerp(support, return_to_grip)
 	elif phase == Catalog.Phase.DRAW:
 		var close := smoothstep(0.0, Catalog.DRAW_TIME * (0.94 if automatic else 0.81), age)
@@ -167,7 +168,30 @@ static func arm_targets(pose: Transform3D, kind: int, hand: int,
 	return [pose * MAIN_GRIP, pose * support]
 
 
+static func presented_arm_targets(item: Node3D, pose: Transform3D, kind: int, hand: int,
+		phase: int, age: float, shot_age: float) -> Array[Vector3]:
+	var targets := arm_targets(pose, kind, hand, phase, age)
+	if not item.get_meta("previous_authored_parts", []).is_empty():
+		var control := item.get_node_or_null("Bolt" if kind == Catalog.Kind.RIFLE else "Slide") as Node3D
+		if control == null:
+			return targets
+		var side := 1.0 if hand == 1 else -1.0
+		var local := control.position + Vector3(-0.027 * side, 0.008, 0.014)
+		if phase == Catalog.Phase.RELOAD and age > Catalog.reload_insert(kind):
+			var beat := _reload_pose_age(age, kind)
+			var follow := smoothstep(Catalog.RELOAD_INSERT, 1.14, beat) * (1.0 - smoothstep(1.34, Catalog.RELOAD_TIME, beat))
+			targets[1] = targets[1].lerp(pose * local, follow)
+		elif kind == Catalog.Kind.RIFLE and phase == Catalog.Phase.READY:
+			# The support hand stays on the fore-end while the firing hand
+			# reaches for the authored bolt during the visible cycle.
+			var progress := shot_age / RIFLE_CYCLE_TIME
+			var follow := smoothstep(0.15, 0.27, progress) * (1.0 - smoothstep(0.67, 0.87, progress))
+			targets[0] = targets[0].lerp(pose * local, follow)
+	return targets
+
+
 static func magazine_position(age: float, side: float, kind := Catalog.Kind.PISTOL) -> Vector3:
+	age = _reload_pose_age(age, kind)
 	var automatic := Catalog.has_long_grip(kind)
 	var pocket := Vector3(-0.18 * side, -0.23, -0.005) if automatic else Vector3(-0.17 * side, -0.19, -0.031)
 	var seat := _magazine_seat(kind)
@@ -187,7 +211,8 @@ static func _magazine_seat(kind: int) -> Vector3:
 
 
 static func move_pistol_parts(item: Node3D, phase: int, age: float, hand: int, kick: float,
-		magazine := Catalog.MAG_LOADED | Catalog.MAG_HAD, kind := Catalog.Kind.PISTOL) -> void:
+		magazine := Catalog.MAG_LOADED | Catalog.MAG_HAD, kind := Catalog.Kind.PISTOL, shot_age := 999.0,
+		owns_mount := false) -> void:
 	var clip := item.get_node_or_null("Magazine") as Node3D
 	var loose := item.get_node_or_null("LooseMagazine") as Node3D
 	var slide := item.get_node_or_null("Bolt" if kind == Catalog.Kind.RIFLE else "Slide") as Node3D
@@ -198,29 +223,139 @@ static func move_pistol_parts(item: Node3D, phase: int, age: float, hand: int, k
 	var reloading := phase == Catalog.Phase.RELOAD
 	var automatic := Catalog.has_long_grip(kind)
 	var had := magazine & Catalog.MAG_HAD != 0
+	var beat := _reload_pose_age(age, kind) if reloading else age
+	var player := item.get_node_or_null("AnimationPlayer") as AnimationPlayer
+	var has_clip := AUTHORED_SWAP.has(kind) and player != null and player.has_animation("Reload")
+	if has_clip:
+		_reset_authored_parts(item)
+		if reloading:
+			var data := player.get_animation("Reload")
+			var marks: Vector3 = AUTHORED_SWAP[kind]
+			var at := _reload_sample_time(age, kind, marks, data.length)
+			var root_offset := _sample_authored_parts(item, player, data, at)
+			if owns_mount:
+				item.transform *= root_offset
+			# The authoritative dropped magazine is the only old magazine
+			# after eject; never show the authored falling duplicate.
+			var fresh := beat >= 0.63 and age < Catalog.reload_insert(kind)
+			clip.visible = (had and beat < 0.31) or age >= Catalog.reload_insert(kind)
+			var authored_basis := clip.basis
+			clip.transform = _visual_rest(clip)
+			loose.visible = fresh or (had and beat >= 0.31 and age < Catalog.reload_eject(kind))
+			if loose.visible:
+				loose.position = magazine_position(age, 1.0 if hand == 1 else -1.0, kind)
+				var rest_basis: Basis = _visual_rest(loose).basis
+				# Ignore baked scale/translation from the non-interactive demo:
+				# this detached visual follows the same grasp as the hands.
+				loose.basis = authored_basis.orthonormalized().scaled_local(rest_basis.get_scale()) \
+					if fresh and absf(authored_basis.determinant()) > 0.00001 else rest_basis
+			return
+		elif kind == Catalog.Kind.RIFLE:
+			var casing := item.get_node_or_null("Casing") as Node3D
+			if casing:
+				casing.visible = false
+			if shot_age >= 0.0 and shot_age < RIFLE_CYCLE_TIME and phase == Catalog.Phase.READY and player.has_animation("BoltCycle"):
+				var data := player.get_animation("BoltCycle")
+				var offset := _sample_authored_parts(item, player, data, shot_age / RIFLE_CYCLE_TIME * data.length)
+				# Existing camera and optic alignment continue to own the
+				# shot kick. Only use whole-item authored movement after recoil.
+				var blend := smoothstep(0.14, 0.26, shot_age)
+				if owns_mount:
+					item.transform *= Transform3D.IDENTITY.interpolate_with(offset, blend)
+				if casing:
+					casing.visible = casing.scale.length_squared() > 0.00001
+			clip.visible = magazine & Catalog.MAG_LOADED != 0
+			loose.visible = false
+			return
 	if reloading:
-		clip.visible = (age < 0.31 and had) or age >= Catalog.RELOAD_INSERT
-		loose.visible = (had and age >= 0.31 and age < Catalog.RELOAD_EJECT) \
-			or (age >= 0.63 and age < Catalog.RELOAD_INSERT)
+		clip.visible = (beat < 0.31 and had) or age >= Catalog.reload_insert(kind)
+		loose.visible = (had and beat >= 0.31 and age < Catalog.reload_eject(kind)) \
+			or (beat >= 0.63 and age < Catalog.reload_insert(kind))
 	else:
 		clip.visible = magazine & Catalog.MAG_LOADED != 0
 		loose.visible = false
 	var side := 1.0 if hand == 1 else -1.0
 	if loose.visible:
 		loose.position = magazine_position(age, side, kind)
-		var roll := _pulse(age, 0.31, 0.345, Catalog.RELOAD_EJECT) + _pulse(age, 0.60, 0.77, Catalog.RELOAD_INSERT)
+		var roll := _pulse(beat, 0.31, 0.345, Catalog.RELOAD_EJECT) + _pulse(beat, 0.60, 0.77, Catalog.RELOAD_INSERT)
 		loose.rotation = Vector3(-0.24 * roll, -0.16 * side * roll, 0.46 * side * roll)
 	var fitted_handle := slide.get_node_or_null("ChargingHandle") as Node3D if automatic else null
 	var animated := fitted_handle if fitted_handle else slide
 	var action := kick * (0.018 if automatic else 0.029)
 	if reloading:
-		action += (0.027 if automatic else 0.024) * _pulse(age, 1.13, 1.22, 1.33)
+		action += (0.027 if automatic else 0.024) * _pulse(beat, 1.13, 1.22, 1.33)
 	_move_visual_z(animated, action)
 	var trigger := item.get_node_or_null("Trigger") as Node3D
 	if trigger:
 		var base: Transform3D = _visual_rest(trigger)
 		base.basis *= Basis(Vector3.RIGHT, -kick * 0.13)
 		trigger.transform = base
+
+
+static func _reload_pose_age(age: float, kind: int) -> float:
+	if kind != Catalog.Kind.RIFLE:
+		return age
+	var eject := Catalog.reload_eject(kind)
+	var insert := Catalog.reload_insert(kind)
+	if age < eject:
+		return remap(clampf(age, 0.0, eject), 0.0, eject, 0.0, Catalog.RELOAD_EJECT)
+	if age < insert:
+		return remap(age, eject, insert, Catalog.RELOAD_EJECT, Catalog.RELOAD_INSERT)
+	var duration := Catalog.reload_duration(kind)
+	return remap(minf(age, duration), insert, duration, Catalog.RELOAD_INSERT, Catalog.RELOAD_TIME)
+
+
+static func _reload_sample_time(age: float, kind: int, marks: Vector3, length: float) -> float:
+	if kind == Catalog.Kind.RIFLE:
+		var eject := Catalog.reload_eject(kind)
+		var insert := Catalog.reload_insert(kind)
+		if age < eject:
+			return remap(clampf(age, 0.0, eject), 0.0, eject, 0.0, marks.x)
+		if age < insert:
+			return remap(age, eject, insert, marks.x, marks.y)
+		var duration := Catalog.reload_duration(kind)
+		return remap(minf(age, duration), insert, duration, marks.y, length)
+	if age < Catalog.RELOAD_EJECT:
+		return remap(clampf(age, 0.0, Catalog.RELOAD_EJECT), 0.0, Catalog.RELOAD_EJECT, 0.0, marks.x)
+	if age < Catalog.RELOAD_INSERT:
+		return remap(age, Catalog.RELOAD_EJECT, Catalog.RELOAD_INSERT, marks.x, marks.y)
+	if age < 1.22:
+		return remap(age, Catalog.RELOAD_INSERT, 1.22, marks.y, marks.z)
+	return remap(minf(age, Catalog.RELOAD_TIME), 1.22, Catalog.RELOAD_TIME, marks.z, length)
+
+
+static func _reset_authored_parts(item: Node3D) -> void:
+	for node: Node3D in item.get_meta("previous_authored_parts", []):
+		node.transform = _visual_rest(node)
+	item.remove_meta("previous_authored_parts")
+
+
+static func _sample_authored_parts(item: Node3D, player: AnimationPlayer, data: Animation, at: float) -> Transform3D:
+	var transforms := {}
+	var clip_root := player.get_node(player.root_node)
+	var offset := Transform3D.IDENTITY
+	for track in range(data.get_track_count()):
+		var target := clip_root.get_node_or_null(data.track_get_path(track)) as Node3D
+		if target == null:
+			continue
+		var value: Transform3D = offset if target == item else transforms.get(target, _visual_rest(target))
+		match data.track_get_type(track):
+			Animation.TYPE_POSITION_3D:
+				value.origin = data.position_track_interpolate(track, at)
+			Animation.TYPE_ROTATION_3D:
+				value.basis = Basis(data.rotation_track_interpolate(track, at)).scaled_local(value.basis.get_scale())
+			Animation.TYPE_SCALE_3D:
+				value.basis = value.basis.orthonormalized().scaled_local(data.scale_track_interpolate(track, at))
+			_:
+				continue
+		if target == item:
+			offset = value
+		else:
+			transforms[target] = value
+	for target: Node3D in transforms:
+		target.transform = transforms[target]
+	item.set_meta("previous_authored_parts", transforms.keys())
+	return offset
 
 
 static func _pulse(t: float, start: float, top: float, end: float) -> float:

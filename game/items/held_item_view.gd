@@ -29,7 +29,7 @@ func build(color_id: int, avatar := 0) -> void:
 
 
 func present(next_kind: int, pose: Transform3D, hand: int, two_hands: bool, visible_item: bool, phase: int, age: float, kick: float,
-		magazine := Catalog.MAG_LOADED | Catalog.MAG_HAD) -> void:
+		magazine := Catalog.MAG_LOADED | Catalog.MAG_HAD, shot_age := 999.0) -> void:
 	if next_kind != kind:
 		if item:
 			remove_child(item)
@@ -54,8 +54,8 @@ func present(next_kind: int, pose: Transform3D, hand: int, two_hands: bool, visi
 	elif kind == Catalog.Kind.MEDKIT:
 		Motion.show_medkit(item, phase, age)
 	elif Catalog.is_firearm(kind):
-		Motion.move_pistol_parts(item, phase, age, hand, kick, magazine, kind)
-	var targets := Motion.arm_targets(pose, kind, hand, phase, age)
+		Motion.move_pistol_parts(item, phase, age, hand, kick, magazine, kind, shot_age, true)
+	var targets := Motion.presented_arm_targets(item, item.transform, kind, hand, phase, age, shot_age)
 	for side in range(2):
 		var main := side == hand
 		var active := main or (two_hands and (Catalog.is_firearm(kind) or kind == Catalog.Kind.MEDKIT))

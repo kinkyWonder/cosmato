@@ -6,6 +6,7 @@ signal healing_changed(active: bool, progress: float)
 
 const Player := preload("res://game/player/player.gd")
 const Catalog := preload("res://game/items/item_catalog.gd")
+const Controls := preload("res://game/ui/room_controls.gd")
 const FX := preload("res://game/items/pistol_fx.gd")
 const Projectile := preload("res://game/arena/arena_projectile.gd")
 const Motion := preload("res://game/items/item_motion.gd")
@@ -144,7 +145,7 @@ func send_roster(peer_id: int) -> void:
 	for id in equipment:
 		var pilot := _pilot(id)
 		var state := equipment[id]
-		equip_update.rpc_id(peer_id, id, pilot.arena_life, _presentation(state, _duration(state.phase) - state.left))
+		equip_update.rpc_id(peer_id, id, pilot.arena_life, _presentation(state, _phase_age(state)))
 
 
 func remove_player(peer_id: int, died: bool) -> void:
@@ -212,7 +213,7 @@ func handle_input(event: InputEvent) -> bool:
 	if event.is_action_pressed("inventory_throw"):
 		if not event.is_echo():
 			_queue_item_use()
-			repeat_fire = Catalog.AUTOMATIC_INTERVAL
+			repeat_fire = Catalog.fire_interval(local_kinds[selected_slot])
 		return true
 	if event.is_action_pressed("inventory_pickup"):
 		local_actions.append({"type": Action.PICKUP, "slot": selected_slot})
@@ -273,9 +274,9 @@ func _physics_process(delta: float) -> void:
 	if is_instance_valid(local_player) and local_player.input_enabled and local_player.can_use_items() \
 			and Catalog.is_automatic(local_player.held_kind) and local_player.held_phase == Catalog.Phase.READY \
 			and local_kinds[selected_slot] == local_player.held_kind and local_rounds[selected_slot] > 0 \
-			and Input.is_action_pressed("inventory_throw") and repeat_fire <= 0.00001:
+			and Controls.held("inventory_throw") and repeat_fire <= 0.00001:
 		_queue_item_use()
-		repeat_fire = Catalog.AUTOMATIC_INTERVAL
+		repeat_fire = Catalog.fire_interval(local_player.held_kind)
 	_flush_input()
 	if not multiplayer.is_server():
 		return
@@ -318,8 +319,10 @@ func _submit(action: int, slot: int, id: int, input: Dictionary = {}) -> void:
 	var life := int(input.get("life", local_player.arena_life))
 	if arena.log_hits and shot_id > 0:
 		var basis := _fire_basis(look)
-		arena.log_shot_view(local_player, local_player.shot_eye(),
-			muzzle_at(local_player, basis, local_player.held_aim), -basis.z, _profile(local_kinds[slot]), shot_id, pose_tick)
+		var aim := local_player.wants_item_sight()
+		var kind := local_kinds[slot]
+		arena.log_shot_view(local_player, local_player.shot_eye(), muzzle_at(local_player, basis, aim),
+			shot_direction(basis, kind, aim, shot_id, multiplayer.get_unique_id()), _profile(kind), shot_id, pose_tick)
 	if multiplayer.is_server():
 		_apply_action(1, life, action, slot, id, look, shot_id, pose_tick)
 	else:
@@ -470,7 +473,7 @@ func _apply_action(peer_id: int, life: int, action: int, slot: int, item_id: int
 			state.inserted = false
 			state.ejected = not items[item_id].get("loaded", true)
 			state.had_magazine = not state.ejected
-			_begin(peer_id, state, Catalog.Phase.RELOAD, item_id, Catalog.RELOAD_TIME)
+			_begin(peer_id, state, Catalog.Phase.RELOAD, item_id, Catalog.reload_duration(kind))
 
 
 # The server may supply unlimited spares, but every loaded magazine is finite.
@@ -486,7 +489,7 @@ func _set_aim(peer_id: int, pilot: Player, state: Dictionary, enabled: bool) -> 
 	var aim: bool = enabled and Catalog.is_firearm(kind) and state.phase == Catalog.Phase.READY 		and pilot.can_use_items() and pilot.net_grounded
 	if state.aim != aim:
 		state.aim = aim
-		equip_update.rpc(peer_id, pilot.arena_life, _presentation(state, _duration(state.phase) - state.left))
+		equip_update.rpc(peer_id, pilot.arena_life, _presentation(state, _phase_age(state)))
 
 
 func _fire(peer_id: int, pilot: Player, state: Dictionary, look: Vector2, shot_id: int, pose_tick: float) -> void:
@@ -512,13 +515,17 @@ func _fire(peer_id: int, pilot: Player, state: Dictionary, look: Vector2, shot_i
 	pistol_report.rpc(peer_id, pilot.arena_life, shot_id, hit.muzzle, hit.direction, true, hit.surface, kind, hit.end)
 
 
-# Shared deterministic direction for the current host tuning. Hip fire
-# keeps the previous envelope; only the automatic's sights tighten it.
+# Deterministic gameplay scatter for host and client. The rifle is deliberately
+# unreliable without its optic, and exact when aimed.
 static func shot_direction(basis: Basis, kind: int, aimed: bool, shot_id: int, peer_id: int) -> Vector3:
 	var direction := -basis.z
-	if not Catalog.is_automatic(kind):
+	var spread := 0.0
+	match kind:
+		Catalog.Kind.AUTOMATIC: spread = 0.015 if aimed else 0.048
+		Catalog.Kind.COMPACT: spread = 0.021 if aimed else 0.052
+		Catalog.Kind.RIFLE: spread = 0.0 if aimed else 0.20
+	if spread == 0.0:
 		return direction
-	var spread := 0.015 if aimed else 0.048
 	var scatter := RandomNumberGenerator.new()
 	scatter.seed = shot_id * 65537 + peer_id
 	return (direction + basis.x * scatter.randf_range(-spread, spread)
@@ -532,14 +539,15 @@ static func _fire_basis(look: Vector2) -> Basis:
 
 static func muzzle_at(pilot: Player, basis: Basis, aim: bool) -> Vector3:
 	var side := 1.0 if pilot.firing_hand() == 1 else -1.0
-	var grip := Vector3(Catalog.HIP.x * side, Catalog.HIP.y, Catalog.HIP.z)
-	if aim:
-		grip = Catalog.RIFLE_SIGHT_GRIP if Catalog.has_scope(pilot.held_kind) else Motion.SIGHT
+	var grip := Motion.SIGHT if aim and pilot.held_kind == Catalog.Kind.PISTOL else Catalog.muzzle_grip(pilot.held_kind, aim, side)
 	return pilot.shot_eye() + basis * (grip + Catalog.muzzle(pilot.held_kind))
 
 
 static func _profile(kind: int) -> Dictionary:
-	return Projectile.AUTOMATIC if Catalog.is_automatic(kind) else Projectile.PISTOL
+	match kind:
+		Catalog.Kind.AUTOMATIC: return Projectile.AUTOMATIC
+		Catalog.Kind.COMPACT: return Projectile.COMPACT
+	return Projectile.PISTOL
 
 
 @rpc("authority", "call_local", "reliable")
@@ -552,7 +560,7 @@ func pistol_report(peer_id: int, life: int, shot_id: int, muzzle: Vector3, direc
 			"reused_local_cue": predicted, "wall": surface.get("position")})
 	if not predicted:
 		if pilot and pilot.arena_life == life and fired:
-			pilot.pistol_kick(Catalog.AUTOMATIC_CAMERA_KICK if Catalog.has_long_grip(kind) else 0.0)
+			pilot.pistol_kick(Catalog.shot_kick(kind), kind)
 		_shot_cues(pilot, muzzle, direction, fired, kind)
 	if fired:
 		FX.tracer(arena.effects, muzzle, end)
@@ -604,8 +612,10 @@ func _predict_shot(shot_id: int, look: Vector2) -> void:
 	predicted_cooldown = Catalog.fire_interval(kind)
 	predicted_shots[shot_id] = {"time": Time.get_ticks_msec(), "fired": fired, "item": item_id, "life": pilot.arena_life}
 	if fired:
-		pilot.pistol_kick(Catalog.AUTOMATIC_CAMERA_KICK if Catalog.has_long_grip(kind) else 0.0)
-	_shot_cues(pilot, muzzle_at(pilot, basis, pilot.held_aim), -basis.z, fired, kind)
+		pilot.pistol_kick(Catalog.shot_kick(kind), kind)
+	var aiming := pilot.wants_item_sight()
+	_shot_cues(pilot, muzzle_at(pilot, basis, aiming),
+		shot_direction(basis, kind, aiming, shot_id, multiplayer.get_unique_id()), fired, kind)
 
 
 func _take_prediction(shot_id: int, life: int, fired: bool) -> bool:
@@ -741,14 +751,15 @@ func _advance_reload(peer_id: int, pilot: Player, state: Dictionary, desired: in
 		return
 	state.left = maxf(0.0, float(state.left) - delta)
 	var entry := items[int(state.id)]
-	var age := Catalog.RELOAD_TIME - float(state.left)
-	if not state.ejected and age >= Catalog.RELOAD_EJECT:
+	var kind := int(entry.kind)
+	var age := Catalog.reload_duration(kind) - float(state.left)
+	if not state.ejected and age >= Catalog.reload_eject(kind):
 		state.ejected = true
 		_eject_magazine(pilot, int(entry.ammo), int(entry.kind))
 		entry.ammo = 0
 		entry.loaded = false
 		_send_slots(peer_id)
-	if not state.inserted and age >= Catalog.RELOAD_INSERT:
+	if not state.inserted and age >= Catalog.reload_insert(kind):
 		state.inserted = true
 		var spares: PackedInt32Array = state.spares.get(int(entry.kind), PackedInt32Array())
 		if infinite_magazines:
@@ -849,7 +860,12 @@ func _presentation(state: Dictionary, age: float) -> Dictionary:
 		"phase": state.phase, "age": maxf(0.0, age), "serial": state.serial, "aim": state.aim, "mag": magazine}
 
 
-func _duration(phase: int) -> float:
+func _phase_age(state: Dictionary) -> float:
+	var kind := int(items.get(state.id, {}).get("kind", Catalog.Kind.NONE))
+	return _duration(int(state.phase), kind) - float(state.left)
+
+
+func _duration(phase: int, kind: int) -> float:
 	match phase:
 		Catalog.Phase.DRAW:
 			return Catalog.DRAW_TIME
@@ -858,7 +874,7 @@ func _duration(phase: int) -> float:
 		Catalog.Phase.DROP:
 			return Catalog.DROP_TIME
 		Catalog.Phase.RELOAD:
-			return Catalog.RELOAD_TIME
+			return Catalog.reload_duration(kind)
 		Catalog.Phase.THROW_WINDUP:
 			return Catalog.THROW_WINDUP_TIME
 		Catalog.Phase.THROW_LIT:

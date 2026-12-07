@@ -94,7 +94,7 @@ func set_loadout(mask: int, _held: bool) -> void:
 
 
 func present_item(kind: int, view: Transform3D, hand: int, visible_item: bool, weight: float, phase: int, age: float, kick: float,
-		magazine := Catalog.MAG_LOADED | Catalog.MAG_HAD) -> void:
+		magazine := Catalog.MAG_LOADED | Catalog.MAG_HAD, shot_age := 999.0) -> void:
 	if kind != held_kind:
 		model.remove_child(held_visual)
 		held_visual.queue_free()
@@ -138,8 +138,9 @@ func present_item(kind: int, view: Transform3D, hand: int, visible_item: bool, w
 	elif kind == Catalog.Kind.MEDKIT:
 		ItemMotion.show_medkit(held_visual, phase, age)
 	elif Catalog.is_firearm(kind):
-		ItemMotion.move_pistol_parts(held_visual, phase, age, hand, kick, magazine, kind)
-	var targets := ItemMotion.arm_targets(world, kind, hand, phase, age)
+		ItemMotion.move_pistol_parts(held_visual, phase, age, hand, kick, magazine, kind, shot_age, true)
+	world = held_visual.global_transform
+	var targets := ItemMotion.presented_arm_targets(held_visual, world, kind, hand, phase, age, shot_age)
 	if coordinated and brace > 0.001 and phase == Catalog.Phase.READY:
 		targets[1] = world * anchors[1].lerp(braced_support, brace)
 	var grip_basis := world.basis.orthonormalized()
@@ -196,7 +197,7 @@ func magazine_transform(hand: int, kind: int) -> Variant:
 	if held_kind != kind or not Catalog.is_firearm(kind) or not held_visual.visible or not held_visual.is_inside_tree():
 		return null
 	var side := 1.0 if hand == 1 else -1.0
-	var at := ItemMotion.magazine_position(Catalog.RELOAD_EJECT, side, kind)
+	var at := ItemMotion.magazine_position(Catalog.reload_eject(kind), side, kind)
 	return held_visual.global_transform.translated_local(at)
 
 

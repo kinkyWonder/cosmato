@@ -146,6 +146,16 @@ func run() -> void:
 			scoped.save_png(path)
 			hip_image.save_png(path.trim_suffix(".png") + "-hip.png")
 
+	var bolt := player.held_view.item.get_node("Bolt") as Node3D
+	var bolt_rest := bolt.transform
+	player.pistol_kick(Catalog.shot_kick(Catalog.Kind.RIFLE), Catalog.Kind.RIFLE)
+	await frames(roundi(Catalog.RIFLE_INTERVAL * 0.47 * 60))
+	expect(not bolt.transform.is_equal_approx(bolt_rest), "actual rifle shot presents the authored bolt cycle")
+	expect(glass.visible and feed.render_target_update_mode == SubViewport.UPDATE_ALWAYS,
+		"rifle bolt animation keeps aimed optic rendering")
+	await frames(roundi(Catalog.RIFLE_INTERVAL * 0.64 * 60))
+	expect(bolt.transform.is_equal_approx(bolt_rest) and glass.visible, "rifle bolt returns to rest while aim stays active")
+
 	var before := glass.position
 	Input.action_press("move_right")
 	await frames(12)

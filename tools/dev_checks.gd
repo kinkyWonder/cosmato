@@ -268,17 +268,18 @@ func check_menu_details(ui: Node) -> void:
 	ui.hud.show()
 	await process_frame
 	await process_frame
-	expect(body.report_label.get_line_count() > body.report().size(), "long injury descriptions wrap")
 	var page_down := InputEventKey.new()
 	page_down.physical_keycode = KEY_PAGEDOWN
 	page_down.pressed = true
-	expect(body.scroll_report(page_down) and body.report_scroll.scroll_vertical > 0, "injury list can scroll to lower entries")
 	if ui.mobile:
-		var touch = ui.touch
-		touch.set_state(true, false)
-		var inside: Vector2 = body.report_scroll.get_global_rect().get_center()
-		expect(not touch._touch_began(42, touch.get_global_transform().affine_inverse() * inside), "injury scroll area receives touches")
-		touch.set_state(false, false)
+		expect(body.compact_report().size() == 7 and body.report_label.get_line_count() == 7, "mobile groups all injured parts into seven readable rows")
+		expect(body.report_label.size.y <= body.report_scroll.size.y and not body.scroll_report(page_down), "all phone injury rows fit without scrolling")
+		body.mask = Limbs.with_loss(0, Limbs.Limb.LEFT_ARM, Limbs.Loss.WHOLE)
+		expect(body.compact_report()[3].contains("Левая рука: отсутствует"), "missing limb stays explicit in the compact report")
+		body.mask = 0
+	else:
+		expect(body.report_label.get_line_count() > body.report().size(), "long desktop injury descriptions wrap")
+		expect(body.scroll_report(page_down) and body.report_scroll.scroll_vertical > 0, "desktop injury list can scroll to lower entries")
 	body.wounds.fill(0)
 	body.severity.clear()
 	body._update_report()

@@ -69,6 +69,9 @@ jobs:
           "$GODOT_BIN" --headless --path . --script res://tools/verify_avatars.gd
           "$GODOT_BIN" --headless --path . --script res://tools/optic_checks.gd
           "$GODOT_BIN" --headless --path . --script res://tools/optic_checks.gd -- --touch-preview
+          "$GODOT_BIN" --headless --path . --fixed-fps 60 --script res://tools/weapon_cadence_checks.gd
+          "$GODOT_BIN" --headless --path . --fixed-fps 60 --script res://tools/weapon_cadence_checks.gd -- --touch-preview
+          "$GODOT_BIN" --headless --path . --script res://tools/loadout_balance_checks.gd -- --touch-preview
           "$GODOT_BIN" --headless --path . --script res://tools/touch_interaction_checks.gd -- --touch-preview
           "$GODOT_BIN" --headless --path . --script res://tools/touch_layout_checks.gd -- --touch-preview
 
@@ -114,6 +117,9 @@ jobs:
 
       - name: Export Windows and Android from the same commit
         run: python3 tools/dev.py build all
+
+      - name: Verify both playable maps in both exported packages
+        run: python3 tools/check_export_maps.py "$GODOT_BIN" build/Cosmato.exe build/Cosmato-android-debug.apk
 
       - name: Verify executable, package, Android architectures and signature
         shell: bash

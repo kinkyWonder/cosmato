@@ -4,10 +4,12 @@ signal tab_changed(tab: int)
 signal room_picked(room_id: String)
 signal play_requested(room_id: String)
 signal loadout_changed(value: Dictionary)
+signal nickname_submitted(value: String)
 signal appearance_changed(color: int, headgear: int, avatar: int)
 
 const Maps := preload("res://game/maps/map_catalog.gd")
 const Chrome := preload("res://game/ui/menu_chrome.gd")
+const Profile := preload("res://game/session/profile.gd")
 const Models := preload("res://game/player/models.gd")
 const Stage := preload("res://game/ui/menu_stage.gd")
 const Discovery := preload("res://game/network/lan_discovery.gd")
@@ -24,6 +26,8 @@ var content: VBoxContainer
 var pages: Array[Control] = []
 var tabs: Array[Button] = []
 var nickname: Label
+var nickname_input: LineEdit
+var nickname_feedback: Label
 var brand: Label
 var actions: HBoxContainer
 var play_footer: PanelContainer
@@ -179,7 +183,6 @@ func _build_gear() -> void:
 		var button := Chrome.button(Models.COLOR_NAMES[index], false, 52)
 		button.tooltip_text = Models.COLOR_NAMES[index]
 		button.custom_minimum_size.x = 68
-		button.set_meta("suit_color", Models.COLORS[index])
 		button.pressed.connect(func():
 			Sound.ui_click()
 			appearance_changed.emit(index, _picked_headgear(), _picked_avatar()))
@@ -196,7 +199,42 @@ func _build_gear() -> void:
 			appearance_changed.emit(_picked_color(), key, _picked_avatar()))
 		hats.add_child(button)
 		headgear_buttons.append(button)
+	var profile := _gear_block(box, "Ник в лобби и чате")
+	nickname_input = LineEdit.new()
+	nickname_input.placeholder_text = "Имя по умолчанию"
+	nickname_input.max_length = Profile.MAX_LENGTH
+	nickname_input.custom_minimum_size = Vector2(158.0, 46.0)
+	nickname_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	profile.add_child(nickname_input)
+	var save_name := Chrome.button("Сохранить", false, 46)
+	profile.add_child(save_name)
+	nickname_feedback = Chrome.label("", 14, Chrome.MUTED)
+	nickname_feedback.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(nickname_feedback)
+	nickname_feedback.hide()
+	nickname_input.text_submitted.connect(func(value: String): nickname_submitted.emit(value))
+	save_name.pressed.connect(func():
+		Sound.ui_click()
+		nickname_submitted.emit(nickname_input.text))
 	_build_loadout(box)
+
+
+func update_nickname(value: String) -> void:
+	var changed := nickname_input.text != value or nickname_input.has_focus()
+	nickname_input.text = value
+	nickname.text = value if not value.is_empty() else "Пилот"
+	if changed or nickname_feedback.visible:
+		nickname_feedback.text = "Имя по умолчанию" if value.is_empty() else "Сохранено"
+		nickname_feedback.add_theme_color_override("font_color", Chrome.MUTED)
+		nickname_feedback.show()
+	if nickname_input.has_focus():
+		nickname_input.release_focus()
+
+
+func show_name_error(message: String) -> void:
+	nickname_feedback.text = message
+	nickname_feedback.add_theme_color_override("font_color", Color("#e7a07a"))
+	nickname_feedback.show()
 
 
 func _build_loadout(parent: VBoxContainer) -> void:
@@ -422,12 +460,18 @@ func set_appearance(color: int, headgear: int, avatar := 0) -> void:
 		avatar_buttons[index].text = ("✓  " if index == choice else "") + Models.AVATARS[index]
 	for index in range(color_buttons.size()):
 		var button := color_buttons[index]
-		var suit := Models.avatar_color(index, choice).darkened(0.40)
+		var suit := Models.avatar_albedo(index, choice)
 		var title := Models.avatar_color_name(index, choice)
 		button.text = ("✓  " if index == color else "") + title
 		button.tooltip_text = title
-		button.add_theme_stylebox_override("normal", Chrome.style(suit, Chrome.ACCENT if index == color else Chrome.EDGE, 10, 12.0, 2))
-		button.add_theme_stylebox_override("hover", Chrome.style(suit.lightened(0.10), Chrome.ACCENT, 10, 12.0, 2))
+		var ink := Color("#151823")
+		var outline := ink if index == color else Chrome.EDGE
+		button.add_theme_stylebox_override("normal", Chrome.style(suit, outline, 10, 12.0, 2))
+		button.add_theme_stylebox_override("hover", Chrome.style(suit, ink, 10, 12.0, 2))
+		button.add_theme_stylebox_override("pressed", Chrome.style(suit, ink, 10, 12.0, 3))
+		button.add_theme_stylebox_override("hover_pressed", Chrome.style(suit, ink, 10, 12.0, 3))
+		for state in ["font_color", "font_hover_color", "font_focus_color", "font_pressed_color", "font_hover_pressed_color"]:
+			button.add_theme_color_override(state, ink)
 	for index in range(headgear_buttons.size()):
 		Chrome.set_button_style(headgear_buttons[index], headgear == index)
 

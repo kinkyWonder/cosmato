@@ -374,6 +374,7 @@ func _build_menu() -> void:
 	main_menu.add_child(deck)
 	deck.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	deck.tab_changed.connect(_on_deck_tab)
+	deck.nickname_submitted.connect(func(value: String): nickname_submitted.emit(value))
 	deck.loadout_changed.connect(func(value: Dictionary):
 		set_loadout(value)
 		loadout_changed.emit(selected_loadout.duplicate()))
@@ -1231,11 +1232,13 @@ func set_nickname(value: String) -> void:
 	nickname_edit.text = value
 	nickname_status.text = "Сохранено: %s. Имя показывается в лобби и чате." % (value if not value.is_empty() else "имя по умолчанию")
 	nickname_status.add_theme_color_override("font_color", MUTED)
-	if menu_name:
-		menu_name.text = value if not value.is_empty() else "Пилот"
+	if deck:
+		deck.update_nickname(value)
 
 
 func show_nickname_error(message: String) -> void:
+	if deck and deck.tab == 1:
+		deck.show_name_error(message)
 	nickname_status.text = message
 	nickname_status.add_theme_color_override("font_color", Color("#e7a07a"))
 

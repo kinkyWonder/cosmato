@@ -131,9 +131,11 @@ static func point_loss_chance(severity_value: float, proximity: float, profile: 
 static func head_critical_chance(distance: float, head_severity: float, profile: Dictionary) -> float:
 	# Pistol balance, in arena units. Clean hits at medium range are usually
 	# survivable; repeated head damage still raises the danger without bypassing the cap.
-	if profile.get("id") == "pistol":
+	var kind := str(profile.get("id"))
+	if kind == "pistol" or kind == "compact":
 		var base := lerpf(0.45, 0.045, smoothstep(1.75, 12.0, distance))
-		return minf(0.66, base + minf(maxf(0.0, head_severity) * 0.075, 0.19))
+		var chance := minf(0.66, base + minf(maxf(0.0, head_severity) * 0.075, 0.19))
+		return chance * 0.75 if kind == "compact" else chance
 	var close := lerpf(0.9, 0.22, smoothstep(2.0, 28.0, distance))
 	close *= clampf(0.75 + float(profile.get("penetration", 0.3)) * 0.65, 0.5, 1.0)
 	return clampf(close + head_severity * 0.25, 0.0, 0.97)

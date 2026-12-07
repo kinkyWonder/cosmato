@@ -15,7 +15,6 @@ signal drag_changed(held: bool)
 const Layout := preload("res://game/mobile/touch_layout.gd")
 const Controls := preload("res://game/ui/room_controls.gd")
 const Catalog := preload("res://game/items/item_catalog.gd")
-const BodyStatus := preload("res://game/ui/body_status.gd")
 const TEXT := Color("#edeff0")
 const INK := Color("#1b1e20")
 const ACCENT := Color("#a7bdb7")
@@ -298,9 +297,6 @@ func _touch_began(index: int, point: Vector2) -> bool:
 	if not playing:
 		return false
 	if status_panel and status_panel.is_visible_in_tree() and _status_rect().has_point(point):
-		var body := status_panel as BodyStatus
-		if body and body.expanded and body.report_scroll.get_global_rect().has_point(get_global_transform() * point):
-			return false
 		Controls.touch_action("body_status", true)
 		Controls.touch_action("body_status", false)
 		return true

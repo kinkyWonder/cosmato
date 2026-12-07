@@ -26,6 +26,10 @@ static func avatar_color(color_id: int, avatar: int) -> Color:
 	return colors[clampi(color_id, 0, colors.size() - 1)]
 
 
+static func avatar_albedo(color_id: int, avatar: int) -> Color:
+	return AvatarRig.primary_albedo(avatar_color(color_id, avatar))
+
+
 static func avatar_color_name(color_id: int, avatar: int) -> String:
 	var names: Array = COLOR_NAMES if normalize_avatar(avatar) == 0 else ALIEN_COLOR_NAMES
 	return names[clampi(color_id, 0, names.size() - 1)]

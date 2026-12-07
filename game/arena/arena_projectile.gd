@@ -8,6 +8,7 @@ enum Result { EMBEDDED, THROUGH }
 # Values describe only the room game's damage budget and animation response.
 # caliber scales the damage one round deposits in a body part.
 const AUTOMATIC := {"id": "automatic", "range": 36.0, "energy": 1.15, "caliber": 1.25, "penetration": 0.47, "motion": 2.85}
+const COMPACT := {"id": "compact", "range": 29.0, "energy": 0.80, "caliber": 0.85, "penetration": 0.33, "motion": 2.25}
 const PISTOL := {"id": "pistol", "range": 36.0, "energy": 1.0, "caliber": 1.0, "penetration": 0.39, "motion": 2.45}
 
 

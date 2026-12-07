@@ -49,7 +49,8 @@ func _build() -> void:
 	touch.hotbar = ui.hotbar
 	touch.status_panel = ui.body_status
 	ui.body_status.expanded_scale = 0.58
-	ui.body_status.list_width = 210.0
+	ui.body_status.list_width = 220.0
+	ui.body_status.set_touch_summary()
 	ui.body_status.set_expanded(ui.body_status.expanded)
 	ui.hud.add_child(touch)
 	_build_settings_page()

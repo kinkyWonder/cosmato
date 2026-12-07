@@ -34,7 +34,11 @@ const SHAPES := [
 	Rect2(51, 97, 12, 36), Rect2(52, 133, 10, 33), Rect2(51, 166, 14, 9),
 ]
 
+const LIMB_NAMES := ["Левая рука", "Правая рука", "Левая нога", "Правая нога"]
+const TOUCH_REPORT_HEIGHT := 122.0
+
 var expanded := false
+var touch_summary := false
 # Touch screens use a tighter expanded panel so it stays clear of the buttons.
 var expanded_scale := EXPANDED_SCALE
 var list_width := LIST_WIDTH
@@ -83,11 +87,23 @@ func set_expanded(value: bool) -> void:
 	queue_redraw()
 
 
+func set_touch_summary() -> void:
+	touch_summary = true
+	report_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	report_scroll.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	report_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	report_label.add_theme_constant_override("line_spacing", 1)
+	_update_report()
+	_fit()
+
+
 func _fit() -> void:
 	var scale_value := expanded_scale if expanded else COMPACT_SCALE
 	var figure := BASE * scale_value
 	var width := figure.x + PAD * 2.0 + (list_width if expanded else 0.0)
 	var height := figure.y + PAD * 3.0 + BAR_HEIGHT + (14.0 if expanded else 0.0)
+	if expanded and touch_summary:
+		height = maxf(height, TOUCH_REPORT_HEIGHT + 2.0 * PAD)
 	custom_minimum_size = Vector2(width, height)
 	size = custom_minimum_size
 	report_scroll.visible = expanded
@@ -129,11 +145,11 @@ func present(pilot) -> void:
 
 
 func _update_report() -> void:
-	report_label.text = "\n".join(report())
+	report_label.text = "\n".join(compact_report() if touch_summary else report())
 
 
 func scroll_report(event: InputEvent) -> bool:
-	if not expanded or not event is InputEventKey or not event.pressed:
+	if touch_summary or not expanded or not event is InputEventKey or not event.pressed:
 		return false
 	var direction := 0
 	if event.physical_keycode == KEY_PAGEDOWN or event.keycode == KEY_PAGEDOWN:
@@ -187,6 +203,56 @@ func part_color(part: int) -> Color:
 		"bruised":
 			return BRUISED
 	return HEALTHY
+
+
+# The phone shows each limb as one row. The silhouette still identifies
+# the precise segment, and marks wounds separately from missing parts.
+func compact_report() -> PackedStringArray:
+	var lines := PackedStringArray()
+	for part in [Limbs.Part.HEAD, Limbs.Part.TORSO, Limbs.Part.PELVIS]:
+		var status := _short_status(part)
+		if not status.is_empty():
+			lines.append("%s: %s" % [PART_NAMES[part], status])
+	for limb in range(Limbs.COUNT):
+		var loss := Limbs.loss(mask, limb)
+		var status := ""
+		if loss != Limbs.Loss.INTACT:
+			if loss == Limbs.Loss.WHOLE:
+				status = "отсутствует"
+			else:
+				var tip := ["нет кисти", "нет кисти", "нет стопы", "нет стопы"]
+				var lower := ["нет предплечья", "нет предплечья", "нет голени", "нет голени"]
+				status = tip[limb] if loss == Limbs.Loss.TIP else lower[limb]
+			if loss != Limbs.loss(sealed_stump_mask, limb):
+				status += " • кровь"
+		else:
+			var first := Limbs.cut_part(limb, Limbs.Loss.WHOLE)
+			var rank := 0
+			for part in range(first, first + 3):
+				var candidate := _short_status(part)
+				var priority := ["", "ушиб", "травма", "перевязано", "ранение"].find(candidate)
+				if priority > rank:
+					rank = priority
+					status = candidate
+		if not status.is_empty():
+			lines.append("%s: %s" % [LIMB_NAMES[limb], status])
+	if lines.is_empty():
+		lines.append("Без повреждений")
+	return lines
+
+
+func _short_status(part: int) -> String:
+	if part == Limbs.Part.HEAD and critical:
+		return "критическое ранение"
+	if open_wounds[part] > 0:
+		return "ранение"
+	if wounds[part] > 0:
+		return "перевязано"
+	if part_severity(part) >= 0.6:
+		return "травма"
+	if part_severity(part) >= 0.12:
+		return "ушиб"
+	return ""
 
 
 # One readable line per affected part, for the expanded view and tests.

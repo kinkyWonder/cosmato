@@ -170,6 +170,10 @@ func _authored_sway(clip_name: StringName, weight: float) -> Quaternion:
 	return Quaternion.IDENTITY.slerp((base.inverse() * sample).normalized(), weight)
 
 
+static func primary_albedo(suit: Color) -> Color:
+	return suit.lerp(Color.WHITE, 0.10)
+
+
 func _stylize(mesh: MeshInstance3D, suit: Color) -> void:
 	for slot in range(mesh.mesh.get_surface_count()):
 		var original := mesh.mesh.surface_get_material(slot) as StandardMaterial3D
@@ -179,7 +183,7 @@ func _stylize(mesh: MeshInstance3D, suit: Color) -> void:
 		var label := original.resource_name.to_lower()
 		material.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT_WRAP
 		if label == "suit" or label == "skin":
-			material.albedo_color = suit.lerp(Color.WHITE, 0.10)
+			material.albedo_color = primary_albedo(suit)
 			material.roughness = 0.76
 		elif label == "suitdark" or label == "aliendark":
 			material.albedo_color = suit.darkened(0.56).lerp(Color("#333744"), 0.30)
