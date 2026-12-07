@@ -92,7 +92,7 @@ func send_roster(peer_id: int) -> void:
 			bodies[id] = {"epoch": pilot.body_epoch, "mode": pilot.posture,
 				"frame": _current_frame(id, pilot), "heading": pilot.body_heading, "at": pilot.global_position}
 	receive_roster.rpc_id(peer_id, states, bodies, blood.marks.values(), punctures)
-	receive_score.rpc_id(peer_id, score[0], score[1])
+	receive_score.rpc_id(peer_id, score)
 	for id in damage_books:
 		var book := damage_books[id]
 		if book.blood_loss > 0.0 or book.damaged():
@@ -117,6 +117,11 @@ func receive_roster(roster: Dictionary, bodies: Dictionary, marks: Array, punctu
 			for record: Dictionary in punctures[peer_id]:
 				pilot.punctures.record(record, pilot.pose.parts)
 	receive_marks(marks)
+
+
+func configure_capacity(capacity: int) -> void:
+	score.resize(clampi(capacity, 2, 8))
+	score.fill(0)
 
 
 func clear() -> void:
@@ -350,7 +355,7 @@ func charge_release_pose(pilot: Player) -> Dictionary:
 
 
 func has_active_charge(peer_id: int) -> bool:
-	return active_charges.has(0 if peer_id == 1 else 1)
+	return active_charges.has(peer_id)
 
 
 func release_charge(peer_id: int, release: Dictionary, lit_for: float, thrown: bool) -> bool:
@@ -375,7 +380,7 @@ func _make_charge(data: Dictionary) -> Node:
 	charge.remaining = data.remaining
 	charge.net_transform = charge.transform
 	if multiplayer.is_server():
-		active_charges[0 if charge.owner_id == 1 else 1] = charge
+		active_charges[charge.owner_id] = charge
 		charge.linear_velocity = data.motion
 		charge.angular_velocity = charge.basis.x * 0.65
 		charge.burned_out.connect(_detonate)
@@ -393,16 +398,17 @@ func throw_feedback(peer_id: int) -> void:
 
 func _detonate(body: RigidBody3D) -> void:
 	var charge := body as Charge
-	var seat := 0 if charge.owner_id == 1 else 1
-	if active_charges.get(seat) != charge:
+	var owner_id := charge.owner_id
+	if active_charges.get(owner_id) != charge:
 		return
-	active_charges.erase(seat)
+	active_charges.erase(owner_id)
 	var point := charge.global_position
 	play_blast.rpc(point)
 	var origin := point + Vector3.UP * 0.07
 	var space := get_world_3d().direct_space_state
 	# All players and all traces see the cover as it stood at detonation.
 	var cover_before: PackedVector3Array = room.active_cover_layout()
+	var rectangular := not room.has_meta("frigate_map")
 	var cover_changes: Array[Vector2i] = room.cover_blast_changes(space, origin)
 	var fragment_random := RandomNumberGenerator.new()
 	fragment_random.seed = rng.randi()
@@ -429,7 +435,7 @@ func _detonate(body: RigidBody3D) -> void:
 		var direction := horizontal.normalized() if horizontal.length() > 0.05 else fallback
 		var direct := Wave.strength_at(distance)
 		var head := frame[Limbs.Part.HEAD] * Vector3(0, 0.157, -0.18)
-		var bounce := Wave.strongest_bounce(space, origin, head, cover_before)
+		var bounce := Wave.strongest_bounce(space, origin, head, cover_before) if rectangular else {}
 		var reflected := float(bounce.get("power", 0.0))
 		# Solid cover weakens the direct shock; a nearby wall on the open side adds its echo.
 		var push := direct * lerpf(Wave.SHADOWED, 1.0, body_open)
@@ -444,7 +450,7 @@ func _detonate(body: RigidBody3D) -> void:
 		if not bounce.is_empty():
 			echo = {"point": bounce.point, "delay": bounce.delay, "gain": clampf(reflected / maxf(0.05, shock), 0.0, 1.0)}
 		else:
-			echo = Wave.reflection(point, head)
+			echo = Wave.reflection(point, head) if rectangular else {}
 			if not echo.is_empty():
 				# Plane-only echo of a wall the shock cannot reach directly.
 				echo.gain = float(echo.gain) * 0.42
@@ -560,7 +566,7 @@ func _blast_losses(book: Damage, mask: int, parts: Array[Dictionary]) -> Array[D
 
 @rpc("authority", "call_local", "reliable")
 func play_blast(point: Vector3) -> void:
-	Effects.explosion(effects, point, WAVE_RADIUS)
+	Effects.explosion(effects, point, WAVE_RADIUS, not room.has_meta("frigate_map"))
 	RoomSound.play("explosion", point)
 
 
@@ -701,7 +707,7 @@ func _make_critical(peer_id: int, pilot: Player, book: Damage, attacker_id: int,
 	book.critical_left = Damage.CRITICAL_RESPAWN
 	book.critical_headshot = headshot
 	if attacker_id != peer_id and _pilot(attacker_id):
-		book.killer_seat = 0 if attacker_id == 1 else 1
+		book.killer_seat = int(_pilot(attacker_id).get_meta("seat", -1))
 	critical_state.rpc(peer_id, pilot.arena_life, headshot, 0.0)
 
 
@@ -711,16 +717,16 @@ func _confirm_death(peer_id: int, pilot: Player) -> bool:
 	var book := damage_books[peer_id]
 	if not book.death_confirmed:
 		book.death_confirmed = true
-		if book.killer_seat >= 0:
+		if book.killer_seat >= 0 and book.killer_seat < score.size():
 			score[book.killer_seat] += 1
-			receive_score.rpc(score[0], score[1])
+			receive_score.rpc(score)
 	return true
 
 
 @rpc("authority", "call_local", "reliable")
-func receive_score(host_frags: int, guest_frags: int) -> void:
-	score[0] = host_frags
-	score[1] = guest_frags
+func receive_score(snapshot: PackedInt32Array) -> void:
+	if snapshot.size() == score.size():
+		score = snapshot.duplicate()
 
 
 func _is_critical(peer_id: int, pilot: Player) -> bool:
@@ -781,7 +787,7 @@ func _remember_bleeder(peer_id: int, pilot: Player, book: Damage, attacker_id: i
 		return
 	book.bleeding_attacker_seat = -1
 	if attacker_id != peer_id and _pilot(attacker_id):
-		book.bleeding_attacker_seat = 0 if attacker_id == 1 else 1
+		book.bleeding_attacker_seat = int(_pilot(attacker_id).get_meta("seat", -1))
 
 
 func _cannot_recover(peer_id: int, pilot: Player) -> bool:

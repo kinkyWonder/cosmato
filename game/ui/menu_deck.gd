@@ -5,6 +5,7 @@ signal room_picked(room_id: String)
 signal play_requested(room_id: String)
 signal appearance_changed(color: int, headgear: int)
 
+const Maps := preload("res://game/maps/map_catalog.gd")
 const Chrome := preload("res://game/ui/menu_chrome.gd")
 const Models := preload("res://game/player/models.gd")
 const Stage := preload("res://game/ui/menu_stage.gd")
@@ -297,19 +298,22 @@ func show_rooms(rooms: Array, selected: String, message: String) -> void:
 	selection = selected
 	for room: Dictionary in rooms:
 		var id := str(room.id)
-		var acceptable: bool = int(room.seats) < 2 and Discovery.is_compatible(str(room.version))
+		var capacity := int(room.get("max_players", 2))
+		var acceptable: bool = int(room.seats) < capacity and Discovery.is_compatible(str(room.version))
 		var panel := Chrome.panel(Color("#343a4b"), 11, 9.0, Chrome.EDGE)
 		room_rows.add_child(panel)
 		room_nodes[id] = panel
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 8)
 		panel.add_child(row)
-		var title := Chrome.label(str(room.name), 18)
+		var map_label := str(Maps.LABELS.get(str(room.get("map_id", "arena")), "Арена"))
+		var server := "%s · %s" % [room.name, map_label]
+		var title := Chrome.label(server, 18)
 		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		title.tooltip_text = str(room.name)
+		title.tooltip_text = server
 		row.add_child(title)
-		var detail := "%d/2" % int(room.seats)
+		var detail := "%d/%d" % [int(room.seats), capacity]
 		if not Discovery.is_compatible(str(room.version)):
 			detail = "Другая версия"
 		var count := Chrome.label(detail, 14, Chrome.MUTED)

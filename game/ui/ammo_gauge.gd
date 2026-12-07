@@ -11,6 +11,7 @@ const OUTLINE := Color(1, 1, 1, 0.55)
 const FILL := Color(1, 1, 1, 0.74)
 
 var loaded := -1
+var capacity := Catalog.MAGAZINE
 var spares := PackedInt32Array()
 
 
@@ -18,7 +19,8 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
-func set_magazines(loaded_rounds: int, spare_rounds: PackedInt32Array) -> void:
+func set_magazines(loaded_rounds: int, spare_rounds: PackedInt32Array, magazine_capacity := Catalog.MAGAZINE) -> void:
+	capacity = maxi(1, magazine_capacity)
 	loaded = loaded_rounds
 	spares = spare_rounds
 	var count := magazine_count()
@@ -35,9 +37,9 @@ func magazine_count() -> int:
 func fills() -> PackedFloat32Array:
 	var values := PackedFloat32Array()
 	if loaded >= 0:
-		values.append(clampf(float(loaded) / Catalog.MAGAZINE, 0.0, 1.0))
+		values.append(clampf(float(loaded) / capacity, 0.0, 1.0))
 	for rounds in spares:
-		values.append(clampf(float(rounds) / Catalog.MAGAZINE, 0.0, 1.0))
+		values.append(0.0 if rounds == -1 else clampf(float(rounds) / capacity, 0.0, 1.0))
 	return values
 
 
@@ -70,3 +72,11 @@ func _draw() -> void:
 		var closed := shape.duplicate()
 		closed.append(shape[0])
 		draw_polyline(closed, OUTLINE if index > 0 or loaded < 0 else Color(1, 1, 1, 0.85), 1.5, true)
+
+		var spare_index := index - int(loaded >= 0)
+		if spare_index >= 0 and spares[spare_index] == -1:
+			var font := get_theme_default_font()
+			var glyph := "∞"
+			var width := font.get_string_size(glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+			draw_string(font, origin + Vector2((MAG_SIZE.x - width) * 0.5, 28.0),
+				glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE)

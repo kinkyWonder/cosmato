@@ -4,8 +4,13 @@ const Models := preload("res://game/player/models.gd")
 const Player := preload("res://game/player/player.gd")
 const HALF_WIDTH := 12.0
 const HALF_DEPTH := 9.0
-const SPAWNS := [Vector3(-5.4, 0.03, 5.2), Vector3(5.4, 0.03, 5.2)]
-const SPAWN_YAWS := [-0.38, 0.38]
+const SPAWNS := [
+	Vector3(-5.4, 0.03, 5.2), Vector3(5.4, 0.03, 5.2),
+	Vector3(-9.7, 0.03, 3.8), Vector3(9.7, 0.03, 3.8),
+	Vector3(-9.0, 0.03, 7.3), Vector3(9.0, 0.03, 7.3),
+	Vector3(-2.2, 0.03, 7.3), Vector3(2.2, 0.03, 7.3),
+]
+const SPAWN_YAWS := [-0.38, 0.38, -1.02, 1.02, -0.83, 0.83, -0.28, 0.28]
 const COVER_COLUMNS := [-8.4, -2.8, 2.8, 8.4]
 const COVER_ROWS := [-6.4, -2.7, 1.0]
 const COVER_COLOR := Color("#595b59")
@@ -48,6 +53,11 @@ func _ready() -> void:
 
 	$MenuCamera.position = Vector3(-8.1, 3.4, 6.7)
 	$MenuCamera.look_at(Vector3(0.4, 1.65, -4.4))
+
+
+func spawn_transform(slot: int) -> Transform3D:
+	var index := posmod(slot, SPAWNS.size())
+	return Transform3D(Basis(Vector3.UP, SPAWN_YAWS[index]), SPAWNS[index])
 
 
 func generate_cover() -> void:

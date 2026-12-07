@@ -8,7 +8,7 @@ const WaveShell := preload("res://game/arena/shock_shell.gdshader")
 const RED := Color("#ce3f48")
 
 
-static func explosion(parent: Node3D, at: Vector3, radius: float) -> void:
+static func explosion(parent: Node3D, at: Vector3, radius: float, rectangular := true) -> void:
 	var effect := Node3D.new()
 	parent.add_child(effect)
 	effect.global_position = at
@@ -36,7 +36,7 @@ static func explosion(parent: Node3D, at: Vector3, radius: float) -> void:
 	tween.tween_property(shell, "scale", Vector3(radius, 4.5, radius), floor_wave)
 	tween.tween_method(func(alpha: float): shell.material_override.set_shader_parameter("opacity", alpha),
 		0.72, 0.0, floor_wave + 0.072).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-	for contact in Wave.wall_contacts(at):
+	for contact in (Wave.wall_contacts(at) if rectangular else []):
 		var cue := effect.create_tween()
 		cue.tween_interval(contact.delay)
 		cue.tween_callback(_wall_dust.bind(effect, contact.point, contact.normal, contact.strength))

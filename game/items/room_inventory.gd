@@ -1,7 +1,7 @@
 extends Node3D
 
 signal slots_changed(kinds: PackedInt32Array, selected: int, rounds: PackedInt32Array)
-signal magazines_changed(loaded: int, spares: PackedInt32Array)
+signal magazines_changed(loaded: int, spares: PackedInt32Array, capacity: int)
 
 const Player := preload("res://game/player/player.gd")
 const Catalog := preload("res://game/items/item_catalog.gd")
@@ -35,13 +35,15 @@ var local_slots := PackedInt32Array([0, 0, 0])
 var local_kinds := PackedInt32Array([0, 0, 0])
 var local_rounds := PackedInt32Array([0, 0, 0])
 var local_loaded := -1
+var local_magazine_capacity := Catalog.MAGAZINE
 var local_spares := PackedInt32Array()
 var inventories: Dictionary[int, PackedInt32Array] = {}
 var items: Dictionary[int, Dictionary] = {}
 var equipment: Dictionary[int, Dictionary] = {}
 var world_items: Dictionary[int, Drop] = {}
 var next_item_id := 1
-var disconnected_guest: Dictionary = {}
+var disconnected_guests: Dictionary = {}
+var infinite_magazines := false
 
 var clearance := SphereShape3D.new()
 var local_actions: Array[Dictionary] = []
@@ -70,24 +72,26 @@ func enter(player: Player) -> void:
 		local_kinds.fill(0)
 		local_rounds.fill(0)
 		local_loaded = -1
+		local_magazine_capacity = Catalog.MAGAZINE
 		local_spares = PackedInt32Array()
 		_emit_slots()
 
 
-func add_player(peer_id: int) -> void:
+func add_player(peer_id: int, seat := 0) -> void:
 	equipment[peer_id] = {"wish": 0, "slot": 0, "id": 0, "phase": Catalog.Phase.EMPTY,
-		"left": 0.0, "serial": 0, "aim": false, "cooldown": 0.0, "last_shot": 0}
-	if peer_id != 1 and not disconnected_guest.is_empty():
-		inventories[peer_id] = disconnected_guest.slots
-		equipment[peer_id].spares = disconnected_guest.spares
-		equipment[peer_id].charges_used = disconnected_guest.charges_used
-		disconnected_guest.clear()
+		"left": 0.0, "serial": 0, "aim": false, "cooldown": 0.0, "last_shot": 0, "seat": seat}
+	if peer_id != 1 and disconnected_guests.has(seat):
+		var disconnected: Dictionary = disconnected_guests[seat]
+		inventories[peer_id] = disconnected.slots
+		equipment[peer_id].spares = disconnected.spares
+		equipment[peer_id].charges_used = disconnected.charges_used
+		disconnected_guests.erase(seat)
 	else:
 		_restore_loadout(peer_id, equipment[peer_id])
 
 
 func _restore_loadout(peer_id: int, state: Dictionary) -> void:
-	var seat := 0 if peer_id == 1 else 1
+	var seat := int(state.seat)
 	var old_slots: PackedInt32Array = inventories.get(peer_id, PackedInt32Array([0, 0, 0]))
 	var slots := PackedInt32Array([0, 0, 0])
 	for index in range(old_slots.size()):
@@ -150,7 +154,7 @@ func remove_player(peer_id: int, died: bool) -> void:
 		_release_lit_charge(peer_id, state, false)
 	if died:
 		_restore_loadout(peer_id, state)
-	disconnected_guest = {"slots": inventories[peer_id], "spares": state.spares, "charges_used": state.charges_used}
+	disconnected_guests[int(state.seat)] = {"slots": inventories[peer_id], "spares": state.spares, "charges_used": state.charges_used}
 	inventories.erase(peer_id)
 	equipment.erase(peer_id)
 
@@ -174,7 +178,8 @@ func stop() -> void:
 	predicted_shots.clear()
 	predicted_cooldown = 0.0
 	next_shot_id = 1
-	disconnected_guest.clear()
+	disconnected_guests.clear()
+	infinite_magazines = false
 	inventories.clear()
 	equipment.clear()
 	items.clear()
@@ -329,10 +334,11 @@ func request_action(life: int, action: int, slot: int, id: int, look: Vector2, s
 
 
 @rpc("authority", "call_remote", "reliable")
-func receive_magazines(loaded: int, spares: PackedInt32Array) -> void:
+func receive_magazines(loaded: int, spares: PackedInt32Array, capacity: int) -> void:
 	local_loaded = loaded
+	local_magazine_capacity = capacity
 	local_spares = spares
-	magazines_changed.emit(local_loaded, local_spares)
+	magazines_changed.emit(local_loaded, local_spares, local_magazine_capacity)
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -363,17 +369,20 @@ func _send_slots(peer_id: int) -> void:
 	if weapon_slot >= 0:
 		loaded = rounds[weapon_slot]
 	var spares: PackedInt32Array = state.spares.get(kinds[weapon_slot], PackedInt32Array()) if weapon_slot >= 0 else PackedInt32Array()
+	var capacity := Catalog.magazine_size(kinds[weapon_slot]) if weapon_slot >= 0 else Catalog.MAGAZINE
+	if infinite_magazines and weapon_slot >= 0:
+		spares = PackedInt32Array([-1])
 	if peer_id == 1:
 		receive_slots(slots, kinds, rounds)
-		receive_magazines(loaded, spares)
+		receive_magazines(loaded, spares, capacity)
 	else:
 		receive_slots.rpc_id(peer_id, slots, kinds, rounds)
-		receive_magazines.rpc_id(peer_id, loaded, spares)
+		receive_magazines.rpc_id(peer_id, loaded, spares, capacity)
 
 
 func _emit_slots() -> void:
 	slots_changed.emit(local_kinds, selected_slot, local_rounds)
-	magazines_changed.emit(local_loaded, local_spares)
+	magazines_changed.emit(local_loaded, local_spares, local_magazine_capacity)
 
 
 func _apply_action(peer_id: int, life: int, action: int, slot: int, item_id: int, look: Vector2,
@@ -432,11 +441,11 @@ func _apply_action(peer_id: int, life: int, action: int, slot: int, item_id: int
 			_begin(peer_id, state, Catalog.Phase.RELOAD, item_id, Catalog.RELOAD_TIME)
 
 
-# Reloading needs both hands and a spare magazine; there is no pickup or refill.
+# The server may supply unlimited spares, but every loaded magazine is finite.
 func _can_reload(pilot: Player, state: Dictionary, entry: Dictionary) -> bool:
 	var spares: PackedInt32Array = state.spares.get(int(entry.kind), PackedInt32Array())
 	var loaded: bool = entry.get("loaded", true)
-	return pilot.has_two_hands() and pilot.net_grounded and not pilot.net_sprinting and not spares.is_empty() \
+	return pilot.has_two_hands() and pilot.net_grounded and not pilot.net_sprinting and (infinite_magazines or not spares.is_empty()) \
 		and (not loaded or int(entry.ammo) < Catalog.magazine_size(int(entry.kind)))
 
 
@@ -599,7 +608,7 @@ func _pickup(peer_id: int, pilot: Player, slots: PackedInt32Array, slot: int, id
 		if int(items[id].ammo) > capacity:
 			return
 	elif Catalog.is_firearm(item.kind):
-		var seat := 0 if peer_id == 1 else 1
+		var seat := int(equipment[peer_id].seat)
 		if items[id].seat != seat:
 			var owned := 0
 			for entry in items.values():
@@ -750,7 +759,10 @@ func _advance_reload(peer_id: int, pilot: Player, state: Dictionary, desired: in
 	if not state.inserted and age >= Catalog.RELOAD_INSERT:
 		state.inserted = true
 		var spares: PackedInt32Array = state.spares.get(int(entry.kind), PackedInt32Array())
-		if not spares.is_empty():
+		if infinite_magazines:
+			entry.ammo = Catalog.magazine_size(int(entry.kind))
+			entry.loaded = true
+		elif not spares.is_empty():
 			entry.ammo = spares[spares.size() - 1]
 			spares.remove_at(spares.size() - 1)
 			state.spares[int(entry.kind)] = spares

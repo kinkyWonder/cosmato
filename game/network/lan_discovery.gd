@@ -5,19 +5,22 @@ signal scan_state_changed(state: int)
 
 enum ScanState { SEARCHING, READY, FAILED }
 
+const Maps := preload("res://game/maps/map_catalog.gd")
 const Interfaces := preload("res://game/network/lan_interfaces.gd")
 const AndroidWifi := preload("res://game/mobile/android_wifi.gd")
 const PORT := 7001
 const PROBE := "roomlink/2?"
 const RESPONSE := "roomlink/2"
 # Bump only when the RPC/spawn schema or other wire data becomes incompatible.
-const GAMEPLAY_PROTOCOL := "7"
+const GAMEPLAY_PROTOCOL := "8"
 const PROTOCOL_SEPARATOR := "+net."
 const EXPIRY_MS := 3600
 const SCAN_SECONDS := 1.0
 const FALLBACK_BROADCAST := "255.255.255.255"
 
-var occupied := false
+var player_count := 1
+var max_players := 2
+var map_id := "arena"
 var room_name := ""
 var rooms: Dictionary = {}
 
@@ -78,7 +81,7 @@ func _set_scan_state(value: int) -> void:
 	scan_state_changed.emit(value)
 
 
-func start_host() -> Error:
+func start_host(capacity := 2, selected_map := "arena") -> Error:
 	stop()
 	var result := listener.bind(PORT, "0.0.0.0")
 	if result != OK:
@@ -86,6 +89,8 @@ func start_host() -> Error:
 	AndroidWifi.hold_multicast(true)
 	host_id = Crypto.new().generate_random_bytes(8).hex_encode()
 	room_name = _room_name(host_id)
+	max_players = capacity
+	map_id = selected_map
 	return OK
 
 
@@ -96,7 +101,9 @@ func stop() -> void:
 	probes.clear()
 	local_addresses.clear()
 	host_id = ""
-	occupied = false
+	player_count = 1
+	max_players = 2
+	map_id = "arena"
 	browsing = false
 	probe_remaining = 0.0
 	scan_remaining = 0.0
@@ -205,8 +212,7 @@ func _send_probes() -> void:
 
 
 func _answer_probes() -> void:
-	var seats := 2 if occupied else 1
-	var response := "%s|%s|%d|%s" % [RESPONSE, host_id, seats, wire_version()]
+	var response := "%s|%s|%d|%s|%d|%s" % [RESPONSE, host_id, player_count, wire_version(), max_players, map_id]
 	var data := response.to_ascii_buffer()
 	for packet in range(mini(listener.get_available_packet_count(), 64)):
 		var query := listener.get_packet()
@@ -215,17 +221,28 @@ func _answer_probes() -> void:
 
 
 func _receive_room(text: String, address: String, now: int) -> bool:
-	var fields := text.split("|", true, 4)
-	if fields.size() != 4 or fields[0] != RESPONSE:
+	# Keep legacy discovery rows visible as incompatible. Join uses the host's
+	# authoritative room RPC, never the broadcast's map/capacity.
+	var fields := text.split("|", true, 6)
+	if fields.size() not in [4, 6] or fields[0] != RESPONSE:
 		return false
 	var id := fields[1]
-	if id.length() != 16 or not id.is_valid_hex_number() or fields[2] not in ["1", "2"]:
+	if id.length() != 16 or not id.is_valid_hex_number() or not fields[2].is_valid_int():
 		return false
 	var version := fields[3]
 	var version_number := version.get_slice("-", 0)
 	if version.length() > 32 or not version_number.replace(".", "").is_valid_int():
 		return false
 	var seats := int(fields[2])
+	var capacity := 2
+	var selected_map := "arena"
+	if fields.size() == 6:
+		if not fields[4].is_valid_int() or not Maps.has_map(fields[5]):
+			return false
+		selected_map = fields[5]
+		capacity = int(fields[4])
+	if seats < 1 or capacity < 2 or seats > capacity or capacity > int(Maps.CAPACITIES.get(selected_map, 0)):
+		return false
 
 	if rooms.has(id):
 		var room: Dictionary = rooms[id]
@@ -236,17 +253,20 @@ func _receive_room(text: String, address: String, now: int) -> bool:
 		if next_address == address:
 			room.address_seen = now
 		room.seen = now
-		if room.address == next_address and room.version == version and room.seats == seats:
+		if room.address == next_address and room.version == version and room.seats == seats \
+			and room.max_players == capacity and room.map_id == selected_map:
 			return false
 		room.address = next_address
 		room.version = version
 		room.seats = seats
+		room.max_players = capacity
+		room.map_id = selected_map
 		return true
 
 	if rooms.size() >= 64:
 		return false
 	rooms[id] = {"id": id, "address": address, "name": _room_name(id), "version": version,
-		"seats": seats, "seen": now, "address_seen": now}
+		"seats": seats, "max_players": capacity, "map_id": selected_map, "seen": now, "address_seen": now}
 	return true
 
 

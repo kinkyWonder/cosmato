@@ -405,7 +405,7 @@ func round_cases(game: Node, host: bool) -> void:
 		expect(false, "pickup check completed")
 		return
 	if host:
-		expect(await wait_until(func() -> bool: return not inventory.disconnected_guest.is_empty()), "guest loadout retained on disconnect")
+		expect(await wait_until(func() -> bool: return inventory.disconnected_guests.has(1)), "guest loadout retained on disconnect")
 	else:
 		game._leave_room()
 	if not await rendezvous(marker + "_left", host):

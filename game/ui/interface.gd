@@ -1,6 +1,6 @@
 extends CanvasLayer
 
-signal host_requested(color_id: int)
+signal host_requested(color_id: int, map_id: String, max_players: int, infinite_magazines: bool)
 signal join_requested(room_id: String, color_id: int)
 signal direct_requested(address: String, color_id: int)
 signal cancel_requested
@@ -20,6 +20,7 @@ signal nickname_submitted(text: String)
 signal theme_changed(theme_id: String)
 signal appearance_changed(color_id: int, headgear: int)
 
+const Maps := preload("res://game/maps/map_catalog.gd")
 const LanDiscovery := preload("res://game/network/lan_discovery.gd")
 const Catalog := preload("res://game/items/item_catalog.gd")
 const Inventory := preload("res://game/items/room_inventory.gd")
@@ -84,6 +85,13 @@ var linking_room := false
 var status: Label
 var chat_view: RoomChatView
 var host_button: Button
+var host_setup: Control
+var host_card: PanelContainer
+var host_map: OptionButton
+var host_capacity: OptionButton
+var host_unlimited: CheckButton
+var host_confirm: Button
+var host_cancel: Button
 var join_button: Button
 var cancel_button: Button
 var sensitivity_slider: HSlider
@@ -174,6 +182,7 @@ func menu_layers() -> Array[Control]:
 
 
 func show_menu(message := "") -> void:
+	close_host_setup()
 	_close_settings()
 	main_menu.show()
 	hud.hide()
@@ -216,13 +225,14 @@ func set_rooms(rooms: Array) -> void:
 			return a.id < b.id)
 		for room: Dictionary in rooms:
 			var compatible: bool = LanDiscovery.is_compatible(room.version)
-			var title := "%s   ·   %d/2" % [room.name, room.seats]
+			var capacity := int(room.get("max_players", 2))
+			var title := "%s   ·   %d/%d" % [room.name, room.seats, capacity]
 			if not compatible:
 				title += "   ·   v%s (несовместима)" % LanDiscovery.release_label(room.version)
 			var index := room_list.add_item(title)
 			room_list.set_item_metadata(index, room.id)
-			room_list.set_item_disabled(index, room.seats >= 2 or not compatible)
-			if room.id == selected and compatible and room.seats < 2:
+			room_list.set_item_disabled(index, room.seats >= capacity or not compatible)
+			if room.id == selected and compatible and room.seats < capacity:
 				room_list.select(index)
 		room_list.force_update_list_size()
 		scrollbar.value = scroll
@@ -378,9 +388,9 @@ func _build_menu() -> void:
 	room_refresh.pressed.connect(func():
 		RoomSound.ui_click()
 		room_refresh_requested.emit())
-	host_button = MenuSkin.button("Создать комнату")
+	host_button = MenuSkin.button("Создать сервер")
 	deck.actions.add_child(host_button)
-	host_button.pressed.connect(func(): host_requested.emit(selected_color))
+	host_button.pressed.connect(_open_host_setup)
 	direct_toggle = MenuSkin.button("По IP")
 	direct_toggle.toggle_mode = true
 	deck.actions.add_child(direct_toggle)
@@ -410,6 +420,113 @@ func _build_menu() -> void:
 	deck.actions.add_child(cancel_button)
 	cancel_button.pressed.connect(func(): cancel_requested.emit())
 	status = deck.status
+	_build_host_setup()
+
+
+func _build_host_setup() -> void:
+	host_setup = Control.new()
+	main_menu.add_child(host_setup)
+	host_setup.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_shade(host_setup, Color("#0d101bef"))
+	var center := _scroll_center(host_setup)
+	host_card = MenuSkin.panel(Color("#202432"), 19, 22.0)
+	center.add_child(host_card)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 9)
+	host_card.add_child(column)
+	column.add_child(MenuSkin.label("Создать сервер", 26))
+	column.add_child(MenuSkin.label("Карта", 15, MenuSkin.MUTED))
+	host_map = OptionButton.new()
+	MenuSkin.set_button_style(host_map)
+	host_map.add_theme_font_size_override("font_size", 17)
+	host_map.fit_to_longest_item = false
+	column.add_child(host_map)
+	for id: String in Maps.LABELS:
+		var index := host_map.item_count
+		host_map.add_item(Maps.LABELS[id])
+		host_map.set_item_metadata(index, id)
+	host_map.item_selected.connect(func(_index: int):
+		RoomSound.ui_click()
+		_update_host_capacity())
+	column.add_child(MenuSkin.label("Макс. игроков (с хостом)", 15, MenuSkin.MUTED))
+	host_capacity = OptionButton.new()
+	MenuSkin.set_button_style(host_capacity)
+	host_capacity.add_theme_font_size_override("font_size", 17)
+	host_capacity.fit_to_longest_item = false
+	column.add_child(host_capacity)
+	host_unlimited = CheckButton.new()
+	host_unlimited.text = "Бесконечные магазины"
+	host_unlimited.add_theme_font_size_override("font_size", 17)
+	MenuSkin.set_button_style(host_unlimited)
+	column.add_child(host_unlimited)
+	var hint := MenuSkin.label("Патроны в оружии кончаются. Перезарядка нужна.", 14, MenuSkin.MUTED)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(hint)
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 9)
+	column.add_child(actions)
+	host_cancel = MenuSkin.button("Отмена")
+	host_confirm = MenuSkin.button("Создать", true)
+	for button in [host_cancel, host_confirm]:
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		actions.add_child(button)
+	host_cancel.pressed.connect(func():
+		RoomSound.ui_click()
+		close_host_setup())
+	host_confirm.pressed.connect(func():
+		if not host_setup.visible or host_capacity.selected < 0:
+			return
+		var selected_map := _selected_host_map()
+		var capacity := host_capacity.get_selected_id()
+		var unlimited := host_unlimited.button_pressed
+		close_host_setup()
+		RoomSound.ui_click()
+		host_requested.emit(selected_color, selected_map, capacity, unlimited))
+	_update_host_capacity()
+	host_setup.hide()
+
+
+func _selected_host_map() -> String:
+	return str(host_map.get_item_metadata(host_map.selected)) if host_map.selected >= 0 else "arena"
+
+
+func _update_host_capacity() -> void:
+	var capacity := maxi(2, host_capacity.get_selected_id())
+	var limit := int(Maps.CAPACITIES.get(_selected_host_map(), 2))
+	host_capacity.clear()
+	for count in range(2, limit + 1):
+		host_capacity.add_item(str(count), count)
+	host_capacity.select(mini(capacity, limit) - 2)
+
+
+func _open_host_setup() -> void:
+	if linking_room:
+		return
+	RoomSound.ui_click()
+	deck.hide()
+	host_setup.show()
+	_fit_host_setup()
+	if not mobile:
+		host_map.grab_focus()
+
+
+func close_host_setup() -> bool:
+	if not is_instance_valid(host_setup) or not host_setup.visible:
+		return false
+	host_setup.hide()
+	deck.show()
+	return true
+
+
+func _fit_host_setup() -> void:
+	host_card.custom_minimum_size.x = clampf(host_setup.size.x - 26.0, 0.0, 480.0)
+	var height := deck.touch_height() if mobile else 43.0
+	for button: Button in [host_map, host_capacity, host_unlimited, host_confirm, host_cancel]:
+		button.custom_minimum_size.y = height
+	for option: OptionButton in [host_map, host_capacity]:
+		var popup := option.get_popup()
+		popup.add_theme_constant_override("v_separation", roundi(height * 0.5))
+		popup.add_theme_font_size_override("font_size", 17)
 
 
 func _select_room_by_id(room_id: String) -> void:
@@ -423,11 +540,12 @@ func _fit_deck_actions() -> void:
 	if not deck:
 		return
 	var tight := deck.size.x < 660
-	host_button.text = "Создать" if tight else "Создать комнату"
+	host_button.text = "Создать" if tight else "Создать сервер"
 	room_refresh.text = "Ищем…" if room_scan_state == LanDiscovery.ScanState.SEARCHING else ("Обновить" if not tight else "↻")
 	for button: Button in [room_refresh, host_button, direct_toggle, direct_button, cancel_button]:
 		button.custom_minimum_size.y = deck.touch_height() if mobile else 43.0
 	direct_address.custom_minimum_size.y = deck.touch_height() if mobile else 38.0
+	_fit_host_setup()
 
 
 func _build_hud() -> void:
@@ -457,7 +575,7 @@ func _build_hud() -> void:
 	ammo_gauge.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	ammo_gauge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	ammo_gauge.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	set_magazines(-1, PackedInt32Array())
+	set_magazines(-1, PackedInt32Array(), 1)
 	_build_score()
 
 
@@ -486,15 +604,26 @@ func _build_score() -> void:
 		score_names.append(pilot_name)
 
 
-func set_score(host_name: String, guest_name: String, score: PackedInt32Array) -> void:
-	if score_names[0].text != host_name:
-		score_names[0].text = host_name
-	if score_names[1].text != guest_name:
-		score_names[1].text = guest_name
-	for seat in range(2):
-		var value := str(score[seat])
-		if score_counts[seat].text != value:
-			score_counts[seat].text = value
+func set_score(names: PackedStringArray, score: PackedInt32Array, local_seat: int) -> void:
+	# Two fields still fit on a phone: in larger rooms, show this pilot and
+	# the highest-scoring other active pilot, without changing match scoring.
+	var shown := PackedInt32Array([0, 1])
+	if names.size() > 2:
+		var other := -1
+		for seat in range(mini(names.size(), score.size())):
+			if seat != local_seat and not names[seat].is_empty() and (other < 0 or score[seat] > score[other]):
+				other = seat
+		shown = PackedInt32Array([local_seat, other])
+	for index in range(shown.size()):
+		var seat := shown[index]
+		var pilot_name := names[seat] if seat >= 0 and seat < names.size() else ""
+		if names.size() == 2 and pilot_name.is_empty():
+			pilot_name = Profile.DEFAULT_HOST if index == 0 else Profile.DEFAULT_GUEST
+		var value := str(score[seat]) if seat >= 0 and seat < score.size() else "–"
+		if score_names[index].text != pilot_name:
+			score_names[index].text = pilot_name
+		if score_counts[index].text != value:
+			score_counts[index].text = value
 
 
 func _place_score() -> void:
@@ -551,8 +680,8 @@ func set_body_expanded(value: bool) -> void:
 	_place_status()
 
 
-func set_magazines(loaded: int, spares: PackedInt32Array) -> void:
-	ammo_gauge.set_magazines(loaded, spares)
+func set_magazines(loaded: int, spares: PackedInt32Array, capacity: int) -> void:
+	ammo_gauge.set_magazines(loaded, spares, capacity)
 	_place_magazines()
 
 
