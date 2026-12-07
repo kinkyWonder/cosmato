@@ -30,6 +30,12 @@ const STEP_RUN := 0.3
 const STEP_COUNT := 15     # 15 steps to 3.0 m, the deck edge is the 16th
 const STAIR_TOP_X := HALL + STEP_RUN * STEP_COUNT  # 12.5
 const RAIL_HEIGHT := 1.05
+# Direction from the station to the sun; the directional light shines along -TO_SUN.
+const TO_SUN := Vector3(-0.62, 0.30, -0.50)
+# Earth below the station, off to the north-east.
+const PLANET_DIR := Vector3(0.62, -0.50, -0.60)
+const PLANET_DIST := 400.0
+const PLANET_R := 300.0
 
 var scene: Node3D
 var mats := {}
@@ -98,27 +104,26 @@ func _build() -> void:
 # --- materials --------------------------------------------------------------
 
 func _materials() -> void:
-	mats.hull = _mat(Color("#9a95a0"), 0.82, "hull")
-	mats.hull_dark = _mat(Color("#615c66"), 0.85, "hull")
-	mats.floor = _mat(Color("#86818b"), 0.88, "floor")
-	mats.floor_dark = _mat(Color("#6a656f"), 0.9, "floor")
-	mats.trim = _mat(Color("#48444d"), 0.7, "metal")
-	mats.crate = _mat(Color("#7c7882"), 0.8, "crate")
-	mats.crate_edge = _mat(Color("#6e6a74"), 0.7, "metal")
-	mats.orange = _mat(Color("#d9622a"), 0.55, "metal", Color("#c8501c"), 0.18)
-	mats.orange_glow = _mat(Color("#ff6a24"), 0.5, "", Color("#ff4f12"), 0.75)
-	mats.lamp = _mat(Color("#f4f1ea"), 0.4, "", Color("#fff6ea"), 2.2)
-	mats.rock = _mat(Color("#5b5762"), 1.0, "")
-	var planet := StandardMaterial3D.new()
-	planet.albedo_texture = load("res://game/maps/fregat/textures/planet_albedo.png")
-	planet.roughness = 1.0
-	planet.metallic_specular = 0.1
-	planet.emission_enabled = true
-	planet.emission = Color("#0c1630")
-	planet.emission_energy_multiplier = 1.0
-	mats.planet = planet
+	# warm mauve-grey palette after the reference sheet
+	mats.hull = _mat(Color("#9a8b8f"), 0.85, "hull")
+	mats.hull_dark = _mat(Color("#6b5f63"), 0.88, "hull")
+	mats.floor = _mat(Color("#a09594"), 0.9, "floor")
+	mats.floor_dark = _mat(Color("#83787a"), 0.9, "floor")
+	mats.trim = _mat(Color("#4f4649"), 0.75, "metal")
+	mats.crate = _mat(Color("#6a5f62"), 0.85, "crate")
+	mats.crate_edge = _mat(Color("#7d7174"), 0.75, "metal")
+	mats.orange = _mat(Color("#d2642e"), 0.6, "metal", Color("#c8501c"), 0.12)
+	mats.orange_glow = _mat(Color("#e0662c"), 0.5, "", Color("#ff5a1a"), 0.38)
+	mats.lamp = _mat(Color("#fbf6ee"), 0.4, "", Color("#fff3e4"), 2.4)
+	mats.rock = _mat(Color("#6d6466"), 1.0, "metal")
+	var earth := ShaderMaterial.new()
+	earth.shader = load("res://game/maps/fregat/planet_earth.gdshader")
+	earth.set_shader_parameter("sun_dir", TO_SUN)
+	mats.planet = earth
 	var atmo := ShaderMaterial.new()
 	atmo.shader = load("res://game/maps/fregat/planet_atmosphere.gdshader")
+	atmo.set_shader_parameter("sun_dir", TO_SUN)
+	atmo.set_shader_parameter("inner", PLANET_R / (PLANET_R * 1.035))
 	mats.atmosphere = atmo
 
 
@@ -136,7 +141,7 @@ func _mat(color: Color, rough: float, tex: String, emit := Color.BLACK, energy :
 		m.albedo_texture = load("res://game/maps/fregat/textures/%s_albedo.png" % tex)
 		m.normal_enabled = true
 		m.normal_texture = load("res://game/maps/fregat/textures/%s_normal.png" % tex)
-		m.normal_scale = 0.8
+		m.normal_scale = 0.55
 		m.uv1_triplanar = true
 		m.uv1_world_triplanar = true
 		m.uv1_scale = Vector3.ONE * TEX_SCALE
@@ -419,7 +424,7 @@ func _ao(space: PhysicsDirectSpaceState3D, p: Vector3, n: Vector3, dirs: Array) 
 			var f := 1.0 - origin.distance_to(hit.position) / REACH
 			occ += f * 0.6 + 0.4
 	occ /= dirs.size()
-	return clampf(1.0 - occ * 0.72, 0.3, 1.0)
+	return clampf(1.0 - occ * 0.6, 0.42, 1.0)
 
 
 func collider(parent: Node3D, size: Vector3, at: Vector3, name := "Collider", rot := Vector3.ZERO) -> StaticBody3D:
@@ -470,28 +475,32 @@ func _environment() -> void:
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("#9a9cb8")
-	env.ambient_light_energy = 0.38
+	env.ambient_light_color = Color("#a6929c")
+	env.ambient_light_energy = 0.55
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 1.2
+	env.tonemap_exposure = 1.05
+	env.tonemap_white = 6.0
 	env.glow_enabled = true
-	env.glow_intensity = 0.5
-	env.glow_bloom = 0.05
-	env.glow_hdr_threshold = 1.1
+	env.glow_intensity = 0.6
+	env.glow_bloom = 0.04
+	env.glow_hdr_threshold = 1.0
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 0.92
+	env.adjustment_contrast = 0.96
 	world.environment = env
 	scene.add_child(world)
 
 	var sun := DirectionalLight3D.new()
 	sun.name = "StarLight"
-	sun.light_color = Color("#d8dcf0")
-	sun.light_energy = 0.32
+	sun.light_color = Color("#ffe8d0")
+	sun.light_energy = 0.75
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 60.0
-	sun.rotation = Vector3(deg_to_rad(-58.0), deg_to_rad(-35.0), 0.0)
+	sun.basis = Basis.looking_at(-TO_SUN.normalized(), Vector3.UP)
 	scene.add_child(sun)
 
 
-func _omni(parent: Node3D, at: Vector3, energy: float, reach: float, color := Color("#f1ede6"),
+func _omni(parent: Node3D, at: Vector3, energy: float, reach: float, color := Color("#ffe6d2"),
 		shadow := false) -> void:
 	var light := OmniLight3D.new()
 	light.position = at
@@ -764,23 +773,23 @@ func _space(space: Node3D) -> void:
 	var planet := MeshInstance3D.new()
 	planet.name = "Planet"
 	var sphere := SphereMesh.new()
-	sphere.radius = 55.0
-	sphere.height = 110.0
-	sphere.radial_segments = 40
-	sphere.rings = 20
+	sphere.radius = PLANET_R
+	sphere.height = PLANET_R * 2.0
+	sphere.radial_segments = 96
+	sphere.rings = 48
 	sphere.material = mats.planet
 	planet.mesh = sphere
-	planet.position = Vector3(105, -6, -125)
+	planet.position = PLANET_DIR.normalized() * PLANET_DIST
 	planet.rotation = Vector3(0.35, 0.8, 0.2)
 	planet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	space.add_child(planet)
 	var halo := MeshInstance3D.new()
 	halo.name = "Atmosphere"
 	var shell := SphereMesh.new()
-	shell.radius = 57.5
-	shell.height = 115.0
-	shell.radial_segments = 40
-	shell.rings = 20
+	shell.radius = PLANET_R * 1.035
+	shell.height = PLANET_R * 2.07
+	shell.radial_segments = 96
+	shell.rings = 48
 	shell.material = mats.atmosphere
 	halo.mesh = shell
 	halo.position = planet.position
