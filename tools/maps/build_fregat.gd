@@ -10,6 +10,7 @@ extends SceneTree
 # (pointing +X) and rotated by 0, 90, 180 and 270 degrees.
 
 const OUT := "res://game/maps/fregat/fregat.tscn"
+const VISUALS := "res://game/maps/fregat/fregat_visuals.scn"
 const SCRIPT_PATH := "res://game/maps/fregat/fregat.gd"
 const SKY_SHADER := "res://game/maps/fregat/space_sky.gdshader"
 const DUMP := "user://fregat_boxes.json"
@@ -36,7 +37,11 @@ var buckets := {}
 var dump: Array = []
 
 
-func _init() -> void:
+func _initialize() -> void:
+	_build.call_deferred()
+
+
+func _build() -> void:
 	_materials()
 	scene = Node3D.new()
 	scene.name = "Fregat"
@@ -59,7 +64,17 @@ func _init() -> void:
 	_space(space)
 	_spawns(spawns)
 	_menu_camera()
-	_flush_meshes(_group(scene, "Visuals"))
+	var visuals := Node3D.new()
+	visuals.name = "Visuals"
+	await _flush_meshes(visuals)
+	_own(visuals, visuals)
+	var vpacked := PackedScene.new()
+	vpacked.pack(visuals)
+	ResourceSaver.save(vpacked, VISUALS, ResourceSaver.FLAG_COMPRESS)
+	visuals.free()
+	var vinst := (load(VISUALS) as PackedScene).instantiate()
+	scene.add_child(vinst)
+	vinst.owner = scene
 
 	_own(scene, scene)
 	var packed := PackedScene.new()
@@ -83,25 +98,50 @@ func _init() -> void:
 # --- materials --------------------------------------------------------------
 
 func _materials() -> void:
-	mats.hull = _mat(Color("#8b8790"), 0.86)
-	mats.hull_dark = _mat(Color("#5a565e"), 0.88)
-	mats.floor = _mat(Color("#77737b"), 0.92)
-	mats.floor_dark = _mat(Color("#605c64"), 0.92)
-	mats.trim = _mat(Color("#46434a"), 0.8)
-	mats.crate = _mat(Color("#4a474e"), 0.85)
-	mats.crate_edge = _mat(Color("#67636b"), 0.8)
-	mats.orange = _mat(Color("#e06a2c"), 0.6, Color("#e06a2c"), 0.25)
-	mats.orange_glow = _mat(Color("#ff8a3d"), 0.5, Color("#ff7a2a"), 2.2)
-	mats.lamp = _mat(Color("#f4f1ea"), 0.4, Color("#f6f2ea"), 3.0)
-	mats.planet = _mat(Color("#6c8fc4"), 0.95, Color("#20314f"), 0.35)
-	mats.rock = _mat(Color("#55525a"), 1.0)
+	mats.hull = _mat(Color("#9a95a0"), 0.82, "hull")
+	mats.hull_dark = _mat(Color("#615c66"), 0.85, "hull")
+	mats.floor = _mat(Color("#86818b"), 0.88, "floor")
+	mats.floor_dark = _mat(Color("#6a656f"), 0.9, "floor")
+	mats.trim = _mat(Color("#48444d"), 0.7, "metal")
+	mats.crate = _mat(Color("#7c7882"), 0.8, "crate")
+	mats.crate_edge = _mat(Color("#6e6a74"), 0.7, "metal")
+	mats.orange = _mat(Color("#d9622a"), 0.55, "metal", Color("#c8501c"), 0.18)
+	mats.orange_glow = _mat(Color("#ff6a24"), 0.5, "", Color("#ff4f12"), 0.75)
+	mats.lamp = _mat(Color("#f4f1ea"), 0.4, "", Color("#fff6ea"), 2.2)
+	mats.rock = _mat(Color("#5b5762"), 1.0, "")
+	var planet := StandardMaterial3D.new()
+	planet.albedo_texture = load("res://game/maps/fregat/textures/planet_albedo.png")
+	planet.roughness = 1.0
+	planet.metallic_specular = 0.1
+	planet.emission_enabled = true
+	planet.emission = Color("#0c1630")
+	planet.emission_energy_multiplier = 1.0
+	mats.planet = planet
+	var atmo := ShaderMaterial.new()
+	atmo.shader = load("res://game/maps/fregat/planet_atmosphere.gdshader")
+	mats.atmosphere = atmo
 
 
-func _mat(color: Color, rough: float, emit := Color.BLACK, energy := 0.0) -> StandardMaterial3D:
+const NO_AO := ["orange_glow", "lamp"]
+const TEX_SCALE := 0.3  # textures span ~3.3 m
+
+
+func _mat(color: Color, rough: float, tex: String, emit := Color.BLACK, energy := 0.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = color
 	m.roughness = rough
-	m.metallic_specular = 0.25
+	m.metallic_specular = 0.3
+	m.vertex_color_use_as_albedo = true
+	if tex != "":
+		m.albedo_texture = load("res://game/maps/fregat/textures/%s_albedo.png" % tex)
+		m.normal_enabled = true
+		m.normal_texture = load("res://game/maps/fregat/textures/%s_normal.png" % tex)
+		m.normal_scale = 0.8
+		m.uv1_triplanar = true
+		m.uv1_world_triplanar = true
+		m.uv1_scale = Vector3.ONE * TEX_SCALE
+		m.uv1_triplanar_sharpness = 4.0
+		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	if energy > 0.0:
 		m.emission_enabled = true
 		m.emission = emit
@@ -165,32 +205,221 @@ func _region(p: Vector3) -> String:
 func _merge(size: Vector3, xf: Transform3D, mat_key: String) -> void:
 	var key := "%s/%s" % [_region(xf.origin), mat_key]
 	if not buckets.has(key):
-		var st := SurfaceTool.new()
-		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		buckets[key] = st
-	var mesh := BoxMesh.new()
-	mesh.size = size
-	(buckets[key] as SurfaceTool).append_from(mesh, 0, xf)
+		buckets[key] = {"v": PackedVector3Array(), "n": PackedVector3Array()}
+	_chamfer_box(size, xf, buckets[key])
+
+
+# Low-poly box with chamfered edges (flat shaded); big faces are split into
+# ~1 m cells so baked vertex AO has resolution.
+func _chamfer_box(size: Vector3, xf: Transform3D, out: Dictionary) -> void:
+	var h := size * 0.5
+	var smallest := minf(size.x, minf(size.y, size.z))
+	var c := 0.0 if smallest < 0.14 else minf(0.07, smallest * 0.12)
+	var axes := [Vector3.RIGHT, Vector3.UP, Vector3.BACK]
+	for a in range(3):
+		var b := (a + 1) % 3
+		var d := (a + 2) % 3
+		for s: float in [-1.0, 1.0]:
+			var ea: Vector3 = axes[a]
+			var eb: Vector3 = axes[b]
+			var ed: Vector3 = axes[d]
+			var base := ea * s * h[a]
+			var p00 := base - eb * (h[b] - c) - ed * (h[d] - c)
+			var du := eb * 2.0 * (h[b] - c)
+			var dv := ed * 2.0 * (h[d] - c)
+			_quad(out, xf, p00, du, dv, ea * s)
+	if c <= 0.0:
+		return
+	# edges: between axis a and axis b, running along d
+	for a in range(3):
+		var b := (a + 1) % 3
+		var d := (a + 2) % 3
+		var ea: Vector3 = axes[a]
+		var eb: Vector3 = axes[b]
+		var ed: Vector3 = axes[d]
+		for sa: float in [-1.0, 1.0]:
+			for sb: float in [-1.0, 1.0]:
+				var p1 := ea * sa * h[a] + eb * sb * (h[b] - c) - ed * (h[d] - c)
+				var p2 := ea * sa * (h[a] - c) + eb * sb * h[b] - ed * (h[d] - c)
+				_quad(out, xf, p1, p2 - p1, ed * 2.0 * (h[d] - c), (ea * sa + eb * sb).normalized())
+	for sx: float in [-1.0, 1.0]:
+		for sy: float in [-1.0, 1.0]:
+			for sz: float in [-1.0, 1.0]:
+				var p1 := Vector3(sx * h.x, sy * (h.y - c), sz * (h.z - c))
+				var p2 := Vector3(sx * (h.x - c), sy * h.y, sz * (h.z - c))
+				var p3 := Vector3(sx * (h.x - c), sy * (h.y - c), sz * h.z)
+				_tri(out, xf, p1, p2, p3, Vector3(sx, sy, sz).normalized())
+
+
+func _quad(out: Dictionary, xf: Transform3D, p00: Vector3, du: Vector3, dv: Vector3, n: Vector3) -> void:
+	var nu := maxi(1, int(ceil(du.length() / 1.4)))
+	var nv := maxi(1, int(ceil(dv.length() / 1.4)))
+	for i in range(nu):
+		for j in range(nv):
+			var a := p00 + du * (float(i) / nu) + dv * (float(j) / nv)
+			var b := p00 + du * (float(i + 1) / nu) + dv * (float(j) / nv)
+			var cc := p00 + du * (float(i + 1) / nu) + dv * (float(j + 1) / nv)
+			var d := p00 + du * (float(i) / nu) + dv * (float(j + 1) / nv)
+			_tri(out, xf, a, b, cc, n)
+			_tri(out, xf, a, cc, d, n)
+
+
+func _tri(out: Dictionary, xf: Transform3D, a: Vector3, b: Vector3, c: Vector3, n: Vector3) -> void:
+	# Godot treats clockwise triangles (seen from the front) as front faces.
+	if (b - a).cross(c - a).dot(n) > 0.0:
+		var t := b
+		b = c
+		c = t
+	var wn := (xf.basis * n).normalized()
+	var verts: PackedVector3Array = out.v
+	var norms: PackedVector3Array = out.n
+	verts.append(xf * a)
+	verts.append(xf * b)
+	verts.append(xf * c)
+	norms.append(wn)
+	norms.append(wn)
+	norms.append(wn)
+	out.v = verts
+	out.n = norms
+
+
+# Extruded profile in the parent's XY plane between z0 and z1. With rise set,
+# the top edge of a quad profile follows y += (x - x_left) * rise (a sloped cap).
+func prism(parent: Node3D, profile: Array, z0: float, z1: float, mat_key: String, rise := 0.0) -> void:
+	var pts: Array = []
+	for i in range(profile.size()):
+		var q: Vector2 = profile[i]
+		pts.append(q)
+	if rise != 0.0:
+		# raise the two top corners along the slope from the left end
+		var left: float = (pts[0] as Vector2).x
+		pts[2] = Vector2(pts[2].x, pts[3].y + (pts[2].x - left) * rise)
+	var xf := _world_xf(parent)
+	var key := "%s/%s" % [_region(xf * Vector3((pts[0].x + pts[1].x) * 0.5, 0, (z0 + z1) * 0.5)), mat_key]
+	if not buckets.has(key):
+		buckets[key] = {"v": PackedVector3Array(), "n": PackedVector3Array()}
+	var out: Dictionary = buckets[key]
+	var count := pts.size()
+	for i in range(1, count - 1):
+		var a: Vector2 = pts[0]
+		var b: Vector2 = pts[i]
+		var c: Vector2 = pts[i + 1]
+		_tri(out, xf, Vector3(a.x, a.y, z1), Vector3(b.x, b.y, z1), Vector3(c.x, c.y, z1), Vector3.BACK)
+		_tri(out, xf, Vector3(a.x, a.y, z0), Vector3(b.x, b.y, z0), Vector3(c.x, c.y, z0), Vector3.FORWARD)
+	var centre := Vector2.ZERO
+	for q: Vector2 in pts:
+		centre += q
+	centre /= count
+	for i in range(count):
+		var a: Vector2 = pts[i]
+		var b: Vector2 = pts[(i + 1) % count]
+		var edge := b - a
+		var nrm := Vector3(edge.y, -edge.x, 0).normalized()
+		if Vector2(nrm.x, nrm.y).dot((a + b) * 0.5 - centre) < 0.0:
+			nrm = -nrm
+		_quad(out, xf, Vector3(a.x, a.y, z0), Vector3(edge.x, edge.y, 0), Vector3(0, 0, z1 - z0), nrm)
+
+
+func _world_xf(node: Node) -> Transform3D:
+	var xf := Transform3D.IDENTITY
+	while node and node is Node3D:
+		xf = (node as Node3D).transform * xf
+		node = node.get_parent()
+	return xf
 
 
 func _flush_meshes(parent: Node3D) -> void:
 	var keys := buckets.keys()
 	keys.sort()
+	# occluder for the AO bake: every opaque triangle
+	var faces := PackedVector3Array()
+	for key: String in keys:
+		if key.split("/")[1] in NO_AO:
+			continue
+		faces.append_array(buckets[key].v)
+	var shape := ConcavePolygonShape3D.new()
+	shape.set_faces(faces)
+	shape.backface_collision = true
+	var body := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	cs.shape = shape
+	body.add_child(cs)
+	root.add_child(body)
+	await physics_frame
+	await physics_frame
+	var space := root.get_world_3d().direct_space_state
+	var dirs := _hemisphere(14)
+	var cache := {}
+	var rays := 0
+	var total := 0
 	for key: String in keys:
 		var parts := key.split("/")
+		var verts: PackedVector3Array = buckets[key].v
+		var norms: PackedVector3Array = buckets[key].n
+		var colors := PackedColorArray()
+		colors.resize(verts.size())
+		for i in range(verts.size()):
+			var ao := 1.0
+			if not parts[1] in NO_AO:
+				var ck := "%d,%d,%d|%d,%d,%d" % [roundi(verts[i].x * 50), roundi(verts[i].y * 50), roundi(verts[i].z * 50),
+					roundi(norms[i].x * 10), roundi(norms[i].y * 10), roundi(norms[i].z * 10)]
+				if cache.has(ck):
+					ao = cache[ck]
+				else:
+					ao = _ao(space, verts[i], norms[i], dirs)
+					cache[ck] = ao
+					rays += dirs.size()
+			colors[i] = Color(ao, ao, ao)
+		total += verts.size()
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = verts
+		arrays[Mesh.ARRAY_NORMAL] = norms
+		arrays[Mesh.ARRAY_COLOR] = colors
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		mesh.surface_set_material(0, mats[parts[1]])
 		var region := parent.get_node_or_null(parts[0]) as Node3D
 		if region == null:
 			region = _group(parent, parts[0])
-		var st := buckets[key] as SurfaceTool
-		st.index()
-		var mesh := st.commit()
-		mesh.surface_set_material(0, mats[parts[1]])
 		var instance := MeshInstance3D.new()
 		instance.name = parts[1]
 		instance.mesh = mesh
 		if parts[1] in ["lamp", "orange_glow", "orange", "trim", "crate_edge"]:
 			instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		region.add_child(instance)
+	body.queue_free()
+	print("fregat: %d vertices, %d AO rays" % [total, rays])
+
+
+func _hemisphere(count: int) -> Array:
+	# cosine-weighted directions around +Z (golden spiral)
+	var out := []
+	for i in range(count):
+		var u := (i + 0.5) / count
+		var r := sqrt(u)
+		var phi := i * 2.39996
+		out.append(Vector3(r * cos(phi), r * sin(phi), sqrt(1.0 - u)))
+	return out
+
+
+func _ao(space: PhysicsDirectSpaceState3D, p: Vector3, n: Vector3, dirs: Array) -> float:
+	var t := n.cross(Vector3.UP if absf(n.y) < 0.9 else Vector3.RIGHT).normalized()
+	var bt := n.cross(t)
+	var origin := p + n * 0.02
+	var occ := 0.0
+	const REACH := 2.2
+	var q := PhysicsRayQueryParameters3D.new()
+	for d: Vector3 in dirs:
+		var dir := t * d.x + bt * d.y + n * d.z
+		q.from = origin
+		q.to = origin + dir * REACH
+		var hit := space.intersect_ray(q)
+		if not hit.is_empty():
+			var f := 1.0 - origin.distance_to(hit.position) / REACH
+			occ += f * 0.6 + 0.4
+	occ /= dirs.size()
+	return clampf(1.0 - occ * 0.72, 0.3, 1.0)
 
 
 func collider(parent: Node3D, size: Vector3, at: Vector3, name := "Collider", rot := Vector3.ZERO) -> StaticBody3D:
@@ -224,7 +453,8 @@ func _record(parent: Node3D, size: Vector3, at: Vector3, rot: Vector3, mat_key: 
 func _own(node: Node, owner: Node) -> void:
 	for child in node.get_children():
 		child.owner = owner
-		_own(child, owner)
+		if child.scene_file_path == "":
+			_own(child, owner)
 
 
 # --- environment ------------------------------------------------------------
@@ -240,17 +470,21 @@ func _environment() -> void:
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("#a7abc2")
-	env.ambient_light_energy = 0.42
+	env.ambient_light_color = Color("#9a9cb8")
+	env.ambient_light_energy = 0.38
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 1.05
+	env.tonemap_exposure = 1.2
+	env.glow_enabled = true
+	env.glow_intensity = 0.5
+	env.glow_bloom = 0.05
+	env.glow_hdr_threshold = 1.1
 	world.environment = env
 	scene.add_child(world)
 
 	var sun := DirectionalLight3D.new()
 	sun.name = "StarLight"
-	sun.light_color = Color("#c9d4ff")
-	sun.light_energy = 0.75
+	sun.light_color = Color("#d8dcf0")
+	sun.light_energy = 0.32
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 60.0
 	sun.rotation = Vector3(deg_to_rad(-58.0), deg_to_rad(-35.0), 0.0)
@@ -343,6 +577,14 @@ func _hall(geo: Node3D, cover: Node3D, glass: Node3D, lights: Node3D) -> void:
 			box(hall, Vector3(0.62, y0, 0.62), Vector3(p.x, y0 * 0.5, p.z), "hull_dark", true, "Pillar")
 			box(hall, Vector3(0.66, 0.5, 0.66), Vector3(p.x, 1.25, p.z), "orange", false)
 			box(hall, Vector3(0.8, 0.18, 0.8), Vector3(p.x, y0 - 0.09, p.z), "hull", false)
+			# angled knee braces from the pillar head to the slab (outward, both axes)
+			var out_dir := Vector3(signf(p.x), 0, 0) if absf(p.x) > absf(p.z) else Vector3(0, 0, signf(p.z))
+			var brace_at := p + out_dir * 0.55 + Vector3(0, y0 - 0.45, 0)
+			var yaw := atan2(-out_dir.z, out_dir.x)
+			var brace := _group(hall, "Brace")
+			brace.position = brace_at
+			brace.rotation = Vector3(0, yaw, 0)
+			box(brace, Vector3(1.1, 0.22, 0.4), Vector3.ZERO, "hull_dark", false, "", Vector3(0, 0, deg_to_rad(42.0)))
 
 	# outer walls: corner segments of the hall between the wing openings
 	for q in range(4):
@@ -352,16 +594,18 @@ func _hall(geo: Node3D, cover: Node3D, glass: Node3D, lights: Node3D) -> void:
 			# wall at x = HALL..HALL+WALL, z from WING_HALF to HALL+WALL (sign sz)
 			var z0 := WING_HALF * sz
 			var z1 := (HALL + WALL) * sz
-			var win0 := 4.55 * sz
-			var win1 := 7.55 * sz
-			block(w, Vector3(HALL, 0, z0), Vector3(o, 4.4, z1), "hull", true, "Wall")
-			block(w, Vector3(HALL, 7.2, z0), Vector3(o, HALL_TOP, z1), "hull", true, "Wall")
-			block(w, Vector3(HALL, 4.4, z0), Vector3(o, 7.2, win0), "hull", true, "Wall")
-			block(w, Vector3(HALL, 4.4, win1), Vector3(o, 7.2, z1), "hull", true, "Wall")
-			collider(w, Vector3(0.1, 2.8, 3.0), Vector3(HALL + 0.2, 5.8, (4.55 + 7.55) * 0.5 * sz), "Glass")
+			var win0 := 4.45 * sz
+			var win1 := 7.65 * sz
+			block(w, Vector3(HALL, 0, z0), Vector3(o, 4.0, z1), "hull", true, "Wall")
+			block(w, Vector3(HALL, 7.6, z0), Vector3(o, HALL_TOP, z1), "hull", true, "Wall")
+			block(w, Vector3(HALL, 4.0, z0), Vector3(o, 7.6, win0), "hull", true, "Wall")
+			block(w, Vector3(HALL, 4.0, win1), Vector3(o, 7.6, z1), "hull", true, "Wall")
+			collider(w, Vector3(0.1, 3.6, 3.2), Vector3(HALL + 0.2, 5.8, (4.45 + 7.65) * 0.5 * sz), "Glass")
+			# window mullion
+			block(w, Vector3(HALL + 0.1, 4.0, 6.0 * sz - 0.06), Vector3(HALL + 0.3, 7.6, 6.0 * sz + 0.06), "trim", false)
 			# window frame and wall belts, inner face
-			block(w, Vector3(HALL - 0.06, 4.3, win0), Vector3(HALL, 4.4, win1), "trim", false)
-			block(w, Vector3(HALL - 0.06, 7.2, win0), Vector3(HALL, 7.3, win1), "trim", false)
+			block(w, Vector3(HALL - 0.08, 3.9, win0), Vector3(HALL, 4.0, win1), "trim", false)
+			block(w, Vector3(HALL - 0.08, 7.6, win0), Vector3(HALL, 7.7, win1), "trim", false)
 			block(w, Vector3(HALL - 0.04, 0.0, z0), Vector3(HALL, 0.18, z1), "trim", false)
 			block(w, Vector3(HALL - 0.04, 0.95, z0), Vector3(HALL, 1.45, z1), "orange", false)
 			block(w, Vector3(HALL - 0.04, DECK + 0.6, z0), Vector3(HALL, DECK + 0.75, z1), "orange", false)
@@ -393,7 +637,7 @@ func _hall(geo: Node3D, cover: Node3D, glass: Node3D, lights: Node3D) -> void:
 		var basis := Basis(Vector3.UP, q * PI * 0.5)
 		var p := basis * Vector3(6.75, y0 - 0.02, 6.75)
 		box(hall, Vector3(1.3, 0.05, 0.35), p, "lamp", false, "Lamp", Vector3(0, q * PI * 0.5, 0))
-		_omni(lights, Vector3(p.x, y0 - 0.35, p.z), 1.1, 6.5)
+		_omni(lights, Vector3(p.x, y0 - 0.35, p.z), 1.5, 7.5)
 		var top := basis * Vector3(5.0, r0 - 0.03, 0)
 		box(hall, Vector3(0.4, 0.05, 2.2), top, "lamp", false, "Lamp", Vector3(0, q * PI * 0.5, 0))
 	_omni(lights, Vector3(0, 6.8, 0), 3.2, 17.0, Color("#f3efe8"))
@@ -482,9 +726,16 @@ func _wing(w: Node3D, cover: Node3D, glass: Node3D, lights: Node3D, angle: float
 		var rail_mid := (start + finish) * 0.5 + n * 0.95
 		box(stair, Vector3(length, 0.07, 0.07), Vector3(rail_mid.x, rail_mid.y, z), "orange", false, "Handrail",
 			Vector3(0, 0, tilt))
-		var str_mid := (start + finish) * 0.5 + n * 0.05
-		box(stair, Vector3(length, 0.25, 0.06), Vector3(str_mid.x, str_mid.y, z), "trim", false, "Stringer",
-			Vector3(0, 0, tilt))
+		# cheek plate: solid side under the stair line, a bit above the step noses
+		var zc := (STAIR_HALF + 0.03) * sz
+		prism(stair, [Vector2(x0 - STEP_RUN - 0.05, 0.0), Vector2(STAIR_TOP_X + 0.02, 0.0),
+			Vector2(STAIR_TOP_X + 0.02, DECK + 0.12), Vector2(x0 - STEP_RUN - 0.05, 0.12)],
+			zc - 0.04, zc + 0.04, "hull_dark", slope)
+		for k in range(1, 5):
+			var t := k / 5.0
+			var px := lerpf(start.x, finish.x, t)
+			var py := lerpf(start.y, finish.y, t)
+			box(stair, Vector3(0.05, 0.95, 0.05), Vector3(px, py + 0.5, z), "trim", false)
 	block(stair, Vector3(STAIR_TOP_X - 0.04, 0.4, -STAIR_HALF), Vector3(STAIR_TOP_X, 0.9, STAIR_HALF), "orange", false)
 	# railings round the stairwell on the deck
 	railing(w, Vector2(x0, STAIR_HALF + 0.05), Vector2(STAIR_TOP_X, STAIR_HALF + 0.05), DECK)
@@ -520,8 +771,21 @@ func _space(space: Node3D) -> void:
 	sphere.material = mats.planet
 	planet.mesh = sphere
 	planet.position = Vector3(105, -6, -125)
+	planet.rotation = Vector3(0.35, 0.8, 0.2)
 	planet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	space.add_child(planet)
+	var halo := MeshInstance3D.new()
+	halo.name = "Atmosphere"
+	var shell := SphereMesh.new()
+	shell.radius = 57.5
+	shell.height = 115.0
+	shell.radial_segments = 40
+	shell.rings = 20
+	shell.material = mats.atmosphere
+	halo.mesh = shell
+	halo.position = planet.position
+	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	space.add_child(halo)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
 	for i in range(14):
