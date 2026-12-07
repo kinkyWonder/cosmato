@@ -13,6 +13,7 @@ signal fov_changed(value: float)
 signal graphics_changed(preset: int)
 signal binding_changed(action: String, code: int)
 signal bindings_reset
+signal touch_layout_changed(value: Dictionary)
 signal touch_settings_changed(look_sensitivity: float, button_scale: float, opacity: float)
 signal audio_changed(master: float, effects: float)
 signal third_person_changed(enabled: bool)
@@ -656,9 +657,12 @@ func _place_score() -> void:
 func _place_status() -> void:
 	var corner := status_corner()
 	body_status.position = corner
+	body_status.scale = Vector2.ONE
 	chat_view.position = Vector2(corner.x, corner.y + body_status.size.y + 10.0)
 	if score_panel:
 		_place_score()
+	if mobile:
+		mobile.fit_widgets()
 
 
 func status_corner() -> Vector2:
@@ -756,10 +760,10 @@ func set_inventory(slots: PackedInt32Array, selected: int, rounds: PackedInt32Ar
 		slot_panels[index].add_theme_stylebox_override(
 			"panel", active_slot_style if index == selected else inactive_slot_style)
 		var dynamite := slots[index] == Catalog.Kind.DYNAMITE
-		var pistol := slots[index] == Catalog.Kind.PISTOL
+		var firearm := Catalog.is_firearm(slots[index])
 		slot_icons[index].set_kind(slots[index])
 		slot_icons[index].visible = slots[index] != 0
-		slot_counts[index].visible = dynamite or pistol
+		slot_counts[index].visible = dynamite or firearm
 		slot_counts[index].text = "—" if rounds[index] < 0 else str(rounds[index])
 	if mobile and selected >= 0 and selected < slots.size():
 		touch.set_item(slots[selected])
@@ -985,6 +989,11 @@ func _cancel_binding() -> void:
 
 
 func handle_settings_input(event: InputEvent) -> bool:
+	if mobile and mobile.editor and mobile.editor.visible:
+		if event.is_action_pressed("ui_cancel"):
+			mobile.editor.close()
+			return true
+		return false
 	if not settings_layer.visible and not settings_docked:
 		return false
 	if binding_action.is_empty():

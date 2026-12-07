@@ -11,6 +11,7 @@ signal look_dragged(turn: Vector2)
 signal chat_close_requested
 signal interaction_changed(held: bool)
 
+const Layout := preload("res://game/mobile/touch_layout.gd")
 const Controls := preload("res://game/ui/room_controls.gd")
 const Catalog := preload("res://game/items/item_catalog.gd")
 const BodyStatus := preload("res://game/ui/body_status.gd")
@@ -33,11 +34,11 @@ enum Corner { BOTTOM_RIGHT, BOTTOM_LEFT, TOP_RIGHT }
 # Offsets are measured from a corner of the safe area at button scale 1.
 const BUTTONS := [
 	{"id": "fire", "icon": "fire", "action": "inventory_throw", "text": "Огонь", "mode": Mode.HOLD,
-		"corner": Corner.BOTTOM_RIGHT, "at": Vector2(-104, -128), "radius": 54.0},
+		"corner": Corner.BOTTOM_RIGHT, "at": Vector2(-220, -221), "radius": 54.0},
 	{"id": "aim", "icon": "aim", "action": "weapon_aim", "text": "Прицел", "mode": Mode.TOGGLE,
 		"corner": Corner.BOTTOM_RIGHT, "at": Vector2(-104, -262), "radius": 38.0},
-	{"id": "interact", "icon": "action", "text": "Взаимодействие", "mode": Mode.HOLD,
-		"corner": Corner.BOTTOM_RIGHT, "at": Vector2(-220, -221), "radius": 41.0},
+	{"id": "interact", "icon": "interact", "text": "Взаимодействие", "mode": Mode.HOLD,
+		"corner": Corner.BOTTOM_RIGHT, "at": Vector2(-104, -128), "radius": 41.0},
 	{"id": "jump", "icon": "jump", "action": "jump", "text": "Прыжок", "mode": Mode.HOLD,
 		"corner": Corner.BOTTOM_RIGHT, "at": Vector2(-228, -82), "radius": 40.0},
 	{"id": "crouch", "icon": "crouch", "action": "crouch", "text": "Присесть", "mode": Mode.TOGGLE,
@@ -59,6 +60,8 @@ var chat_mode := false
 var opacity := DEFAULT_OPACITY
 var button_scale := DEFAULT_SCALE
 var layout_scale := DEFAULT_SCALE
+var layout_overrides: Dictionary = {}
+var stick_scale := 1.0
 var hotbar: Control
 var fire_text := "Огонь"
 var fire_icon := "fire"
@@ -80,7 +83,7 @@ var look_finger := -1
 
 
 func _ready() -> void:
-	for name in ["fire", "throw", "action", "aim", "reload", "jump", "pickup", "crouch", "drop", "sprint", "pause", "chat", "close", "view"]:
+	for name in ["fire", "throw", "action", "aim", "interact", "jump", "crouch", "drop", "sprint", "pause", "chat", "close", "view"]:
 		var texture := load(ICON_DIR + name + ".svg") as Texture2D
 		if texture:
 			icons[name] = texture
@@ -108,16 +111,8 @@ func set_state(is_playing: bool, is_chat: bool) -> void:
 
 
 func set_item(kind: int) -> void:
-	match kind:
-		Catalog.Kind.PISTOL, Catalog.Kind.AUTOMATIC:
-			fire_text = "Огонь"
-			fire_icon = "fire"
-		Catalog.Kind.DYNAMITE:
-			fire_text = "Бросок"
-			fire_icon = "throw"
-		_:
-			fire_text = "Действие"
-			fire_icon = "action"
+	fire_text = "Бросок" if kind == Catalog.Kind.DYNAMITE else "Огонь"
+	fire_icon = "throw" if kind == Catalog.Kind.DYNAMITE else "fire"
 	queue_redraw()
 
 
@@ -154,6 +149,11 @@ func safe_rect() -> Rect2:
 	return safe
 
 
+func set_layout_overrides(value: Dictionary) -> void:
+	layout_overrides = Layout.sanitize(value)
+	layout()
+
+
 func layout() -> void:
 	var safe := safe_rect().grow(-MARGIN)
 	# Scale the bottom clusters together on narrow/square views. The user
@@ -167,9 +167,15 @@ func layout() -> void:
 		var offset: Vector2 = button.at
 		# Top-row buttons keep their size; only the gameplay buttons scale.
 		var grow := 1.0 if int(button.corner) == Corner.TOP_RIGHT else layout_scale
-		centers[button.id] = corner + offset * grow
-		radii[button.id] = float(button.radius) * grow
-	stick_home = Vector2(safe.position.x + 130.0 * layout_scale, safe.end.y - 130.0 * layout_scale)
+		var update: Dictionary = layout_overrides.get(button.id, {})
+		var diameter := Vector2.ONE * float(button.radius) * grow * 2.0
+		var factor := Layout.factor(update, diameter * 1.12, safe)
+		centers[button.id] = Layout.center(update, corner + offset * grow, diameter * factor * 1.12, safe)
+		radii[button.id] = diameter.x * factor * 0.5
+	var stick: Dictionary = layout_overrides.get("stick", {})
+	var stick_default := Vector2(safe.position.x + 130.0 * layout_scale, safe.end.y - 130.0 * layout_scale)
+	stick_scale = Layout.factor(stick, Vector2.ONE * 2.0 * STICK_RADIUS * layout_scale, safe)
+	stick_home = Layout.center(stick, stick_default, Vector2.ONE * 2.0 * stick_radius(), safe)
 	if stick_finger < 0:
 		stick_center = stick_home
 	queue_redraw()
@@ -201,7 +207,7 @@ func top_row_bottom() -> float:
 
 
 func stick_radius() -> float:
-	return STICK_RADIUS * layout_scale
+	return STICK_RADIUS * layout_scale * stick_scale
 
 
 func button_at(point: Vector2) -> String:
@@ -220,19 +226,19 @@ func button_at(point: Vector2) -> String:
 func slot_at(point: Vector2) -> int:
 	if not hotbar or not hotbar.is_visible_in_tree():
 		return -1
-	var origin := get_global_transform().affine_inverse() * hotbar.global_position
+	var local_origin := get_global_transform() * point
 	var count := hotbar.get_child_count()
 	for index in range(count):
 		var slot := hotbar.get_child(index) as Control
-		var rect := Rect2(origin + slot.position, slot.size).grow(6.0)
-		if rect.has_point(point):
+		var rect := Rect2(Vector2.ZERO, slot.size).grow(6.0)
+		if rect.has_point(slot.get_global_transform().affine_inverse() * local_origin):
 			return index
 	return -1
 
 
 func _status_rect() -> Rect2:
 	var origin := get_global_transform().affine_inverse() * status_panel.global_position
-	return Rect2(origin, status_panel.size).grow(8.0)
+	return Rect2(origin, status_panel.get_global_rect().size).grow(8.0)
 
 
 func icon_name(id: String) -> String:
@@ -286,14 +292,20 @@ func _touch_began(index: int, point: Vector2) -> bool:
 		Controls.touch_action(action, false)
 		return true
 	var safe := safe_rect()
-	if stick_finger < 0 and point.x < safe.position.x + safe.size.x * 0.42 and point.y > top_row_bottom():
+	var fixed := Dictionary(layout_overrides.get("stick", {})).has("at")
+	var radius := stick_radius()
+	var stick_hit := point.distance_to(stick_home) <= radius * 1.18 if fixed \
+		else point.x < safe.position.x + safe.size.x * 0.42 and point.y > top_row_bottom()
+	if stick_finger < 0 and stick_hit:
 		stick_finger = index
-		# The joystick appears under the thumb but keeps its ring on screen.
-		var radius := stick_radius()
-		var right_edge := safe.position.x + safe.size.x * 0.42
-		var sprint_bottom: float = centers["sprint"].y + radii["sprint"] * 1.12
-		stick_center = Vector2(clampf(point.x, safe.position.x + radius, maxf(safe.position.x + radius, right_edge - radius)),
-			clampf(point.y, minf(safe.end.y - radius, maxf(top_row_bottom(), sprint_bottom) + radius), safe.end.y - radius))
+		if fixed:
+			stick_center = stick_home
+		else:
+			# Keep the ordinary floating joystick when the user has not moved it.
+			var right_edge := safe.position.x + safe.size.x * 0.42
+			var sprint_bottom: float = centers["sprint"].y + radii["sprint"] * 1.12 if not layout_overrides.has("sprint") else top_row_bottom()
+			stick_center = Vector2(clampf(point.x, safe.position.x + radius, maxf(safe.position.x + radius, right_edge - radius)),
+				clampf(point.y, minf(safe.end.y - radius, maxf(top_row_bottom(), sprint_bottom) + radius), safe.end.y - radius))
 		_move_stick(point)
 		return true
 	if look_finger < 0:

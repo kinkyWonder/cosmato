@@ -91,6 +91,7 @@ func _ready() -> void:
 	ui.theme_changed.connect(_set_mobile_theme)
 	ui.chat_view.submitted.connect(_send_chat)
 	ui.touch_settings_changed.connect(_set_touch_settings)
+	ui.touch_layout_changed.connect(_set_touch_layout)
 	if ui.touch:
 		_connect_touch()
 	chat.history_received.connect(ui.chat_view.replace_history)
@@ -114,6 +115,8 @@ func _connect_touch() -> void:
 		ui.touch.chat_close_requested.connect(_set_chat_open.bind(false))
 		ui.touch.interaction_changed.connect(_touch_interaction)
 	ui.set_touch_settings(mobile.look, mobile.button_scale, mobile.opacity)
+	if ui.mobile:
+		ui.mobile.set_layout(mobile.layout)
 
 
 func _touch_look(drag: Vector2) -> void:
@@ -541,6 +544,8 @@ func _finish_prewarm() -> void:
 
 
 func _leave_room(message := "") -> void:
+	if ui.mobile and ui.mobile.editor.visible:
+		ui.mobile.editor.close()
 	session = Session.MENU
 	if multiplayer.multiplayer_peer is ENetMultiplayerPeer:
 		multiplayer.multiplayer_peer.close()
@@ -666,6 +671,8 @@ func _load_settings() -> void:
 	ui.set_fov(field_of_view)
 	_apply_graphics_quality()
 	ui.set_touch_settings(mobile.look, mobile.button_scale, mobile.opacity)
+	if ui.mobile:
+		ui.mobile.set_layout(mobile.layout)
 
 
 func _save_appearance(color_id: int, headgear_id: int) -> void:
@@ -679,6 +686,12 @@ func _stored_float(section: String, key: String, fallback: float, low: float, hi
 	if (stored is float or stored is int) and is_finite(float(stored)):
 		return clampf(float(stored), low, high)
 	return fallback
+
+
+func _set_touch_layout(value: Dictionary) -> void:
+	mobile.layout = value
+	mobile.store(settings)
+	_save_settings()
 
 
 func _set_touch_settings(look: float, button_scale: float, opacity: float) -> void:

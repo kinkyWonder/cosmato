@@ -7,6 +7,8 @@ extends Node
 # devices (tests call attach() directly); the PC build never does, so the
 # desktop interface and its key/mouse controls stay untouched.
 
+const Layout := preload("res://game/mobile/touch_layout.gd")
+const LayoutEditor := preload("res://game/mobile/touch_layout_editor.gd")
 const TouchControls := preload("res://game/mobile/touch_controls.gd")
 const MobileTheme := preload("res://game/mobile/mobile_theme.gd")
 const Inventory := preload("res://game/items/room_inventory.gd")
@@ -29,6 +31,8 @@ var scale_value: Label
 var opacity_value: Label
 var theme_buttons: Dictionary[String, Button] = {}
 var theme_id := MobileTheme.DEFAULT_THEME
+var editor: LayoutEditor
+var layout_overrides: Dictionary = {}
 
 
 static func attach(interface) -> Node:
@@ -49,6 +53,13 @@ func _build() -> void:
 	ui.body_status.set_expanded(ui.body_status.expanded)
 	ui.hud.add_child(touch)
 	_build_settings_page()
+	editor = LayoutEditor.new()
+	editor.name = "TouchLayoutEditor"
+	editor.z_index = 45
+	ui.add_child(editor)
+	editor.applied.connect(func(value: Dictionary):
+		set_layout(value)
+		ui.touch_layout_changed.emit(layout_overrides))
 	ui.direct_address.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_URL
 	ui.chat_view.entry.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_DEFAULT
 
@@ -79,6 +90,8 @@ func _build_settings_page() -> void:
 		slider.value_changed.connect(func(_value: float):
 			_show_values()
 			ui.touch_settings_changed.emit(look_slider.value, scale_slider.value, opacity_slider.value))
+	var editor_button: Button = ui._button(card, "Настроить раскладку HUD")
+	editor_button.pressed.connect(open_editor)
 	ui._label(card, "Цветовая тема", 16, ui.MUTED)
 	var themes := HFlowContainer.new()
 	themes.add_theme_constant_override("h_separation", 10)
@@ -105,7 +118,7 @@ func set_touch_settings(look_sensitivity: float, button_scale: float, opacity: f
 	opacity_slider.set_value_no_signal(opacity)
 	_show_values()
 	touch.configure(button_scale, opacity)
-	fit_hud()
+	ui._fit_hud()
 
 
 func _show_values() -> void:
@@ -138,6 +151,8 @@ func controls_hint() -> String:
 # maximum, and the pilot preview shrinks to leave room.
 func fit_menus() -> void:
 	var safe := touch.safe_rect()
+	if editor and editor.visible:
+		_refresh_editor.call_deferred()
 	for layer: Control in ui.menu_layers():
 		layer.set_anchors_preset(Control.PRESET_TOP_LEFT)
 		layer.position = safe.position
@@ -154,6 +169,7 @@ func fit_menus() -> void:
 func fit_hud() -> void:
 	touch.layout()
 	var hotbar: Control = ui.hotbar
+	hotbar.scale = Vector2.ONE
 	var view: Vector2 = ui.get_viewport().get_visible_rect().size
 	var safe := touch.safe_rect()
 	var bottom_inset: float = view.y - safe.end.y
@@ -174,6 +190,8 @@ func fit_hud() -> void:
 		hotbar.offset_bottom = hotbar.offset_top + slot
 	hotbar.offset_left = middle - view.x * 0.5 - width / 2.0
 	hotbar.offset_right = hotbar.offset_left + width
+	_apply_widget("hotbar", hotbar)
+	_apply_widget("reticle", ui.aim_dot)
 
 
 func status_corner() -> Vector2:
@@ -187,6 +205,7 @@ func status_corner() -> Vector2:
 
 
 func place_magazines(gauge: Control) -> void:
+	gauge.scale = Vector2.ONE
 	var view: Vector2 = ui.get_viewport().get_visible_rect().size
 	var safe := touch.safe_rect()
 	gauge.set_anchors_preset(Control.PRESET_TOP_RIGHT)
@@ -194,6 +213,77 @@ func place_magazines(gauge: Control) -> void:
 	gauge.offset_left = gauge.offset_right - gauge.custom_minimum_size.x
 	gauge.offset_top = touch.top_row_bottom()
 	gauge.offset_bottom = gauge.offset_top + gauge.custom_minimum_size.y
+	_apply_widget("magazines", gauge)
+
+
+func set_layout(value: Dictionary) -> void:
+	layout_overrides = Layout.sanitize(value)
+	touch.set_layout_overrides(layout_overrides)
+	ui._fit_hud()
+
+
+func _widgets() -> Dictionary:
+	return {
+		"hotbar": ui.hotbar, "status": ui.body_status, "chat_panel": ui.chat_view,
+		"magazines": ui.ammo_gauge, "score": ui.score_panel, "reticle": ui.aim_dot,
+	}
+
+
+func fit_widgets() -> void:
+	var widgets := _widgets()
+	for id in ["status", "chat_panel", "score"]:
+		_apply_widget(id, widgets[id])
+
+
+func _apply_widget(id: String, node: Control) -> void:
+	node.scale = Vector2.ONE
+	node.pivot_offset = Vector2.ZERO
+	if not layout_overrides.has(id):
+		return
+	var safe := touch.safe_rect().grow(-4.0)
+	var entry: Dictionary = layout_overrides[id]
+	var factor := Layout.factor(entry, node.size, safe)
+	if id == "reticle":
+		node.pivot_offset = node.size * 0.5
+	else:
+		var baseline := node.position + node.size * 0.5
+		var dimensions := node.size * factor
+		node.position = Layout.center(entry, baseline, dimensions, safe) - dimensions * 0.5
+	node.scale = Vector2.ONE * factor
+
+
+func open_editor() -> void:
+	# A fresh draft cannot leak into the live HUD until the user saves.
+	_show_editor(layout_overrides)
+
+
+func _refresh_editor() -> void:
+	if editor.visible:
+		_show_editor(editor.draft)
+
+
+func _show_editor(draft: Dictionary) -> void:
+	var current := layout_overrides
+	set_layout({})
+	var safe := touch.safe_rect().grow(-4.0)
+	var shapes := {}
+	var icons := {}
+	shapes.stick = Rect2(touch.stick_home - Vector2.ONE * touch.stick_radius(), Vector2.ONE * touch.stick_radius() * 2.0)
+	for id: String in touch.centers:
+		var radius: float = touch.radii[id]
+		shapes[id] = Rect2(touch.centers[id] - Vector2.ONE * radius, Vector2.ONE * radius * 2.0)
+		var texture: Texture2D = touch.icons.get(touch.icon_name(id))
+		if texture:
+			icons[id] = texture
+	var widgets := _widgets()
+	for id: String in widgets:
+		var node: Control = widgets[id]
+		var rect := Rect2(node.position, node.size)
+		if id == "magazines" and rect.size.x < 10.0:
+			rect = Rect2(safe.end.x - 78.0, touch.top_row_bottom(), 50.0, 50.0)
+		shapes[id] = rect
+	set_layout(current)
+	editor.begin(safe, shapes, icons, draft)
 
 
 # Lift the focused text field above the on-screen keyboard.

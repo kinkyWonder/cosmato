@@ -83,6 +83,14 @@ func _draw() -> void:
 			_outlined(shapes.band, DETAIL)
 			draw_circle(shapes.spark, 2.1, EDGE)
 			draw_circle(shapes.spark, 1.3, Color("#ffd27a"))
+		Catalog.Kind.AUTOMATIC:
+			# Compact arcade silhouette, readable without colour.
+			_outlined(PackedVector2Array([Vector2(1, 8), Vector2(8, 8), Vector2(12, 6), Vector2(25, 6),
+				Vector2(26, 8), Vector2(33, 8), Vector2(33, 11), Vector2(25, 11),
+				Vector2(25, 13), Vector2(20, 13), Vector2(21, 20), Vector2(16, 20),
+				Vector2(15, 13), Vector2(12, 13), Vector2(10, 18), Vector2(7, 17),
+				Vector2(8, 12), Vector2(1, 14)]))
+			draw_line(Vector2(17, 8), Vector2(23, 8), DETAIL, 1.1, true)
 		Catalog.Kind.PISTOL:
 			var shapes := pistol_shapes()
 			draw_polyline(shapes.guard, EDGE, 3.0, true)
