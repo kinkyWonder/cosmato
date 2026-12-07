@@ -211,7 +211,7 @@ func _join_room(room_id: String, color_id: int) -> void:
 	if room.is_empty() or room.seats >= 2:
 		ui.show_menu("Эта комната больше недоступна.")
 		return
-	if room.version != LanDiscovery.game_version():
+	if not LanDiscovery.is_compatible(room.version):
 		ui.show_menu("У комнаты другая версия игры.")
 		return
 	_connect_to_room(room.address, color_id)
@@ -242,7 +242,7 @@ func _connect_to_room(address: String, color_id: int) -> void:
 
 func _request_spawn() -> void:
 	if session == Session.JOINING:
-		register_guest.rpc_id(1, guest_color, LanDiscovery.game_version(), guest_ears, nickname)
+		register_guest.rpc_id(1, guest_color, LanDiscovery.wire_version(), guest_ears, nickname)
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -252,7 +252,7 @@ func register_guest(color_id: int, client_version: String, ears := false, guest_
 	var peer_id := multiplayer.get_remote_sender_id()
 	if peer_id <= 1 or players.has_node(str(peer_id)):
 		return
-	if client_version != LanDiscovery.game_version():
+	if not LanDiscovery.is_compatible(client_version):
 		join_rejected.rpc_id(peer_id, LanDiscovery.game_version())
 		return
 	if color_id < 0 or color_id >= Models.COLOR_NAMES.size():
@@ -276,7 +276,7 @@ func receive_cover(layout: PackedVector3Array) -> void:
 @rpc("authority", "call_remote", "reliable")
 func join_rejected(host_version: String) -> void:
 	if session == Session.JOINING:
-		_leave_room("У хоста версия %s. Запусти одинаковую версию на обоих ПК." % host_version)
+		_leave_room("У хоста версия %s. Обнови обе версии RoomLink до совместимых." % host_version)
 
 
 func _make_player(data: Dictionary) -> Node:
@@ -422,8 +422,8 @@ func _update_player_input() -> void:
 		ui.touch.set_state(playable, chat_open and not paused)
 	if not playable:
 		inventory.cancel_controls()
-	# Phones have no pointer to capture; touch look comes from the controls.
-	if OS.has_feature("mobile"):
+	# Preview keeps the mouse visible so it can play the role of one finger.
+	if OS.has_feature("mobile") or Controls.touch_preview():
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	else:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if playable else Input.MOUSE_MODE_VISIBLE

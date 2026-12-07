@@ -124,6 +124,8 @@ func _ready() -> void:
 	set_rooms([])
 	show_menu()
 	get_viewport().size_changed.connect(_fit_layout)
+	if Controls.touch_preview():
+		Input.emulate_touch_from_mouse = true
 	if Controls.touch_supported():
 		enable_touch()
 	_fit_layout.call_deferred()
@@ -190,10 +192,10 @@ func set_rooms(rooms: Array) -> void:
 				return a.name.naturalnocasecmp_to(b.name) < 0
 			return a.id < b.id)
 		for room: Dictionary in rooms:
-			var compatible: bool = room.version == LanDiscovery.game_version()
+			var compatible: bool = LanDiscovery.is_compatible(room.version)
 			var title := "%s   ·   %d/2" % [room.name, room.seats]
 			if not compatible:
-				title += "   ·   v%s" % room.version
+				title += "   ·   v%s (несовместима)" % LanDiscovery.release_label(room.version)
 			var index := room_list.add_item(title)
 			room_list.set_item_metadata(index, room.id)
 			room_list.set_item_disabled(index, room.seats >= 2 or not compatible)

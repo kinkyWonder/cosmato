@@ -58,6 +58,7 @@ var playing := false
 var chat_mode := false
 var opacity := DEFAULT_OPACITY
 var button_scale := DEFAULT_SCALE
+var layout_scale := DEFAULT_SCALE
 var hotbar: Control
 var fire_text := "Огонь"
 var fire_icon := "fire"
@@ -153,6 +154,9 @@ func safe_rect() -> Rect2:
 
 func layout() -> void:
 	var safe := safe_rect().grow(-MARGIN)
+	# Scale the bottom clusters together on narrow/square views. The user
+	# preference remains intact when returning to a wider viewport.
+	layout_scale = minf(button_scale, minf(safe.size.x / 590.0, safe.size.y / 440.0))
 	for button: Dictionary in BUTTONS:
 		var corner := safe.end
 		match int(button.corner):
@@ -160,10 +164,10 @@ func layout() -> void:
 			Corner.TOP_RIGHT: corner = Vector2(safe.end.x, safe.position.y)
 		var offset: Vector2 = button.at
 		# Top-row buttons keep their size; only the gameplay buttons scale.
-		var grow := 1.0 if int(button.corner) == Corner.TOP_RIGHT else button_scale
+		var grow := 1.0 if int(button.corner) == Corner.TOP_RIGHT else layout_scale
 		centers[button.id] = corner + offset * grow
 		radii[button.id] = float(button.radius) * grow
-	stick_home = Vector2(safe.position.x + 130.0 * button_scale, safe.end.y - 130.0 * button_scale)
+	stick_home = Vector2(safe.position.x + 130.0 * layout_scale, safe.end.y - 130.0 * layout_scale)
 	if stick_finger < 0:
 		stick_center = stick_home
 	queue_redraw()
@@ -195,7 +199,7 @@ func top_row_bottom() -> float:
 
 
 func stick_radius() -> float:
-	return STICK_RADIUS * button_scale
+	return STICK_RADIUS * layout_scale
 
 
 func button_at(point: Vector2) -> String:
@@ -281,8 +285,10 @@ func _touch_began(index: int, point: Vector2) -> bool:
 		stick_finger = index
 		# The joystick appears under the thumb but keeps its ring on screen.
 		var radius := stick_radius()
-		stick_center = Vector2(clampf(point.x, safe.position.x + radius, safe.end.x - radius),
-			clampf(point.y, safe.position.y + radius, safe.end.y - radius))
+		var right_edge := safe.position.x + safe.size.x * 0.42
+		var sprint_bottom: float = centers["sprint"].y + radii["sprint"] * 1.12
+		stick_center = Vector2(clampf(point.x, safe.position.x + radius, maxf(safe.position.x + radius, right_edge - radius)),
+			clampf(point.y, minf(safe.end.y - radius, maxf(top_row_bottom(), sprint_bottom) + radius), safe.end.y - radius))
 		_move_stick(point)
 		return true
 	if look_finger < 0:

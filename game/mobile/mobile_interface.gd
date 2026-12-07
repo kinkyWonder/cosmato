@@ -196,15 +196,18 @@ func place_magazines(gauge: Control) -> void:
 
 # Lift the focused text field above the on-screen keyboard.
 func _avoid_keyboard() -> void:
-	var menu: Control = ui.main_menu
-	var lift := 0.0
+	var safe := touch.safe_rect()
 	var keyboard := DisplayServer.virtual_keyboard_get_height() if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD) else 0
 	var focused := ui.get_viewport().gui_get_focus_owner() as LineEdit
-	if keyboard > 0 and focused and focused.is_visible_in_tree() and focused != ui.chat_view.entry:
-		var view: Vector2 = ui.get_viewport().get_visible_rect().size
-		var window := Vector2(DisplayServer.window_get_size())
-		var covered: float = float(keyboard) * (view.y / maxf(1.0, window.y))
-		var bottom := focused.get_global_rect().end.y - menu.position.y
-		lift = clampf(bottom + 12.0 - (view.y - covered), 0.0, covered)
-	if not is_equal_approx(menu.position.y, -lift):
-		menu.position.y = -lift
+	var view: Vector2 = ui.get_viewport().get_visible_rect().size
+	var window := Vector2(DisplayServer.window_get_size())
+	var covered := float(keyboard) * (view.y / maxf(1.0, window.y))
+	for layer: Control in [ui.main_menu, ui.settings_layer]:
+		var lift := 0.0
+		if covered > 0.0 and focused and focused.is_visible_in_tree() and layer.is_ancestor_of(focused):
+			var field_bottom_at_rest := focused.get_global_rect().end.y - layer.position.y + safe.position.y
+			var visible_bottom := minf(safe.end.y, view.y - covered)
+			lift = clampf(field_bottom_at_rest + 12.0 - visible_bottom, 0.0, covered)
+		var y := safe.position.y - lift
+		if not is_equal_approx(layer.position.y, y):
+			layer.position.y = y

@@ -164,9 +164,15 @@ static func release_touch() -> void:
 	touch_move = Vector2.ZERO
 
 
-# Touch controls appear on Android and on any device with a touchscreen.
+# Use arguments after "--": the same desktop editor can preview the phone UI.
+static func touch_preview() -> bool:
+	return OS.get_cmdline_user_args().has("--touch-preview")
+
+
 static func touch_supported() -> bool:
-	return OS.has_feature("android") or OS.has_feature("ios") or DisplayServer.is_touchscreen_available()
+	if OS.has_feature("android") or OS.has_feature("ios"):
+		return true
+	return touch_preview() or (not OS.get_cmdline_user_args().has("--desktop-preview") and DisplayServer.is_touchscreen_available())
 
 
 static func _is_wheel(button: int) -> bool:

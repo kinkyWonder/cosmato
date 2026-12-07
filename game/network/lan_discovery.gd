@@ -7,6 +7,9 @@ const AndroidWifi := preload("res://game/mobile/android_wifi.gd")
 const PORT := 7001
 const PROBE := "roomlink/2?"
 const RESPONSE := "roomlink/2"
+# Bump only when the RPC/spawn schema or other wire data becomes incompatible.
+const GAMEPLAY_PROTOCOL := "1"
+const PROTOCOL_SEPARATOR := "+net."
 const EXPIRY_MS := 3600
 const FALLBACK_BROADCAST := "255.255.255.255"
 
@@ -28,6 +31,19 @@ var suspended := false
 
 static func game_version() -> String:
 	return str(ProjectSettings.get_setting("application/config/version"))
+
+
+static func wire_version() -> String:
+	return game_version() + PROTOCOL_SEPARATOR + GAMEPLAY_PROTOCOL
+
+
+static func release_label(version: String) -> String:
+	return version.get_slice(PROTOCOL_SEPARATOR, 0)
+
+
+static func is_compatible(version: String) -> bool:
+	var fields := version.split(PROTOCOL_SEPARATOR)
+	return fields.size() == 2 and not fields[0].is_empty() and fields[1] == GAMEPLAY_PROTOCOL
 
 
 func start_browser() -> Error:
@@ -153,7 +169,7 @@ func _send_probes() -> void:
 
 func _answer_probes() -> void:
 	var seats := 2 if occupied else 1
-	var response := "%s|%s|%d|%s" % [RESPONSE, host_id, seats, game_version()]
+	var response := "%s|%s|%d|%s" % [RESPONSE, host_id, seats, wire_version()]
 	var data := response.to_ascii_buffer()
 	for packet in range(mini(listener.get_available_packet_count(), 64)):
 		var query := listener.get_packet()

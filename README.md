@@ -18,6 +18,22 @@
 
 Все звуки синтезированы процедурно и распространяются по CC0 — см. [CREDITS.md](CREDITS.md).
 
+## Быстрая разработка
+
+Один checkout и один Godot-проект. Нужен Python 3.9+ и редактор Godot 4.7.2 в PATH; если его там нет, укажи `GODOT_BIN` или передай `--godot /путь/к/редактору` перед командой. На Windows можно заменить `python` на `py -3`.
+
+| Команда | Что делает |
+| --- | --- |
+| `python tools/dev.py pc` | Запускает интерфейс ПК. |
+| `python tools/dev.py phone` | Открывает мобильный интерфейс 20:9 на ПК. Мышь имитирует один палец. |
+| `python tools/dev.py check` | Импортирует проект, проверяет оба интерфейса и мобильные настройки в отдельном тестовом профиле. |
+| `python tools/dev.py check --network` | Также поднимает локальную комнату и подключает к ней сенсорный предпросмотр. Освободи UDP 7000/7001 перед тестом. |
+| `python tools/dev.py build all` | Собирает Windows EXE и Android APK в `build/`. Вместо `all` можно выбрать `windows` или `android`. |
+
+Для редактора или своей конфигурации запуска: `godot --path . --resolution 1000x450 -- --touch-preview`. Предпросмотр не проверяет мультитач, системную клавиатуру, вырез конкретного телефона или Wi-Fi между устройствами. Это проверять на телефоне.
+
+[GitHub Actions](../../actions) прогоняет тесты и собирает оба артефакта из одного коммита на `main` и ветках `feature/*`. EXE, APK и SHA256 лежат в артефакте запуска. В Actions у APK временный отладочный ключ; для установки поверх предыдущего APK используй один и тот же локальный debug-ключ. Не удаляй старую установку, если нужно сохранить её настройки.
+
 ## Экспорт для Windows
 
 Установи шаблоны экспорта той же версии, что и редактор Godot. Открой **Проект → Экспорт**, выбери пресет **Windows Desktop** и экспортируй в `build/RoomLink.exe`. При доступном в PATH Godot тот же пресет можно запустить из корня репозитория.
@@ -28,13 +44,13 @@ godot --headless --path . --export-release "Windows Desktop" build/RoomLink.exe
 
 ## Android
 
-Сборка для Android использует тот же код и сетевой протокол, поэтому телефон играет с Windows-ПК по общей сети Wi-Fi. Версия игры на телефоне и ПК должна совпадать: при разных версиях комната видна в списке с пометкой версии, а вход отклоняется.
+Сборка для Android использует тот же код и сетевой протокол, поэтому телефон играет с Windows-ПК по общей сети Wi-Fi. Собирай обе платформы из одного коммита. Вход проверяет версию сетевого протокола, отдельно от номера релиза; старые сборки без неё не принимаются.
 
 ### Экспорт
 
 1. Установи шаблоны экспорта Godot 4.7.2, JDK 17 и Android SDK с `platform-tools` и `build-tools` (нужен `apksigner`).
 2. В **Редактор → Настройки редактора → Экспорт → Android** укажи `Java SDK Path`, `Android SDK Path` и отладочное хранилище ключей (`debug.keystore`, пользователь `androiddebugkey`, пароль `android`). Хранилище создаётся командой `keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android -keystore debug.keystore -storepass android -dname "CN=Android Debug,O=Android,C=US" -validity 9999 -deststoretype pkcs12`. Ключи и пароли в репозиторий не добавляются.
-3. Выбери пресет **Android** (пакет `com.kinkywonder.roomlink`, arm64-v8a, горизонтальная ориентация, разрешения INTERNET, ACCESS_NETWORK_STATE, ACCESS_WIFI_STATE и CHANGE_WIFI_MULTICAST_STATE) и экспортируй APK. Из командной строки:
+3. Выбери пресет **Android** (пакет `com.kinkywonder.roomlink`, arm64-v8a для телефона и x86_64 для эмулятора, горизонтальная ориентация, разрешения INTERNET, ACCESS_NETWORK_STATE, ACCESS_WIFI_STATE и CHANGE_WIFI_MULTICAST_STATE) и экспортируй APK. Из командной строки:
 
 ```bash
 godot --headless --path . --export-debug "Android" build/RoomLink-android-debug.apk
@@ -67,7 +83,7 @@ adb install -r build/RoomLink-android-debug.apk
 
 ## Ветки
 
-С 2026-12-07 ПК-версия, Android-порт и новые процедурные анимации сведены в `main`. Новые ветки создаются от `main` и возвращаются в `main` после проверки. Старые ветки `feature/v0.15.0-roadmap`, `feature/android-port` и `feature/animations` оставлены для истории и больше не обновляются.
+С 2026-12-07 ПК-версия, Android-порт и новые процедурные анимации сведены в `main`. Новые ветки создаются от `main` и возвращаются в `main` после проверки. Ветки `feature/android-port` и `feature/animations` больше не являются базой для новой работы. Исходная desktop alpha.5 сохранена под [архивным тегом](https://github.com/kinkyWonder/physics-exp/tree/archive/roomlink-0.15.0-alpha.5-roadmap); отдельная ветка документации удалена.
 
 ## ПК и телефон
 
