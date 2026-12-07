@@ -62,7 +62,7 @@ jobs:
           "$GODOT_BIN" --headless --path . --fixed-fps 60 --script res://tools/maps/check_fregat_f.gd
           "$GODOT_BIN" --headless --path . --fixed-fps 60 --script res://tools/maps/check_cafeteria.gd
           "$GODOT_BIN" --headless --path . --fixed-fps 60 --script res://tools/maps/check_catalog.gd
-          python3 tools/check_settings_restart.py
+          python3 tools/check_settings_restart.py "$GODOT_BIN"
           python3 tools/check_server_rooms.py --godot "$GODOT_BIN"
           python3 tools/check_medkits_network.py
           "$GODOT_BIN" --headless --path . --script res://tools/touch_interaction_checks.gd -- --touch-preview

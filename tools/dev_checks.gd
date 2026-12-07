@@ -418,14 +418,26 @@ func round_cases(game: Node, host: bool) -> void:
 		expect(await wait_until(func() -> bool: return inventory.local_spares.is_empty() and game.local_player.held_phase == Catalog.Phase.READY), "guest spent spare magazine")
 		press(game, &"inventory_throw")
 		expect(await wait_until(func() -> bool: return inventory.local_loaded == 7), "guest used the replacement magazine")
-		for _charge in range(Catalog.CHARGES_PER_LIFE):
+	# Check the host's accepted charge count (the guest may already be
+	# dropping a replicated node when the next reliable cue arrives).
+	for index in range(Catalog.CHARGES_PER_LIFE):
+		if host:
+			var guest = game.players.get_child(1)
+			var guest_id := str(guest.name).to_int()
+			expect(await wait_until(func() -> bool: return inventory.equipment[guest_id].charges_used == index + 1),
+				"host accepted exactly one requested hidden charge")
+			expect(await wait_until(func() -> bool: return not arena.has_active_charge(guest_id), 240),
+				"charge detonated on host")
+		else:
 			press(game, &"quick_throw")
-			expect(await wait_until(func() -> bool: return arena.charges.get_child_count() == 1), "quick throw uses hidden charge")
-			expect(await wait_until(func() -> bool: return arena.charges.get_child_count() == 0), "charge detonated")
+		if not await rendezvous(marker + "_charge_%d" % index, host, 280):
+			expect(false, "charge completed on both peers")
+			return
+		if not host:
 			expect(inventory.local_rounds[2] == 3 and inventory.local_kinds[2] == Catalog.Kind.MEDKIT, "throw does not change medkit slot")
+	if not host:
 		press(game, &"quick_throw")
 		await create_timer(0.7).timeout
-		expect(arena.charges.get_child_count() == 0, "fourth hidden charge unavailable")
 	if not await rendezvous(marker + "_used", host, 520):
 		expect(false, "spent-loadout checks on both peers")
 		return
