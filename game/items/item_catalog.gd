@@ -32,6 +32,13 @@ const MUZZLE := Vector3(0, 0.035, -0.220)
 const HIP := Vector3(0.189, -0.227, -0.38)
 const SIGHT_DEPTH := 0.37
 
+const EQUIPMENT_ART := {
+	Kind.PISTOL: "res://assets/equipment/Cosmato-Pistol.glb",
+	Kind.AUTOMATIC: "res://assets/equipment/Cosmato-Automatic.glb",
+}
+
+static var equipment_scenes: Dictionary[int, PackedScene] = {}
+
 
 static func is_firearm(kind: int) -> bool:
 	return kind == Kind.PISTOL or kind == Kind.AUTOMATIC
@@ -53,11 +60,60 @@ static func build(kind: int) -> Node3D:
 		bundle.scale = Vector3.ONE * 0.82
 		grip.add_child(bundle)
 		return grip
-	if kind == Kind.AUTOMATIC:
-		return _build_automatic()
+	if not is_firearm(kind):
+		return Node3D.new()
+	var cosmetic := _build_equipment_art(kind)
+	if cosmetic != null:
+		return cosmetic
+	return _build_automatic() if kind == Kind.AUTOMATIC else _build_pistol()
+
+
+static func _instantiate_equipment_art(kind: int) -> Node3D:
+	var scene: PackedScene = equipment_scenes.get(kind)
+	if scene == null:
+		var path: String = EQUIPMENT_ART.get(kind, "")
+		if path.is_empty() or not ResourceLoader.exists(path, "PackedScene"):
+			return null
+		scene = load(path) as PackedScene
+		if scene == null:
+			return null
+		equipment_scenes[kind] = scene
+	var instance := scene.instantiate()
+	if instance is Node3D:
+		return instance
+	instance.free()
+	return null
+
+
+static func _build_equipment_art(kind: int) -> Node3D:
+	# The supplied props are already in the game's grip space, facing -Z.
+	# Keep all part pivots so the same scene can be animated in either view,
+	# shown on the ground, or omitted without affecting game rules.
+	var item := _instantiate_equipment_art(kind)
+	if item == null:
+		return null
+	var magazine := item.get_node_or_null("Magazine") as Node3D
+	var slide := item.get_node_or_null("Slide") as Node3D
+	if magazine == null or slide == null:
+		item.free()
+		return null
+	_hide_display_round(magazine)
+	var loose := magazine.duplicate() as Node3D
+	loose.name = "LooseMagazine"
+	loose.transform = Transform3D.IDENTITY
+	loose.hide()
+	item.add_child(loose)
+	return item
+
+
+static func _hide_display_round(magazine: Node3D) -> void:
+	var round_art := magazine.get_node_or_null("Round") as Node3D
+	if round_art:
+		round_art.hide()
+
+
+static func _build_pistol() -> Node3D:
 	var item := Node3D.new()
-	if kind != Kind.PISTOL:
-		return item
 	var frame := Color("#393c42")
 	var steel := Color("#5d646e")
 	var inset := Color("#23272b")
@@ -82,11 +138,11 @@ static func build(kind: int) -> Node3D:
 	Models.box(slide, Vector3(0.005, 0.003, 0.001), FRONT + Vector3(0, -0.003, 0.0068), Color("#d6cdb1"), true)
 	for side in [-1, 1]:
 		Models.box(slide, Vector3(0.010, 0.010, 0.015), REAR + Vector3(0.015 * side, -0.005, 0.0), inset)
-	var magazine := build_magazine()
+	var magazine := _build_basic_magazine()
 	magazine.name = "Magazine"
 	magazine.position = Vector3(0, -0.108, -0.022)
 	item.add_child(magazine)
-	var loose := build_magazine()
+	var loose := _build_basic_magazine()
 	loose.name = "LooseMagazine"
 	loose.hide()
 	item.add_child(loose)
@@ -112,11 +168,11 @@ static func _build_automatic() -> Node3D:
 		Models.box(item, Vector3(0.005, 0.012, 0.09), Vector3(side * 0.047, 0.026, -0.270), Color("#b28750"))
 		Models.box(item, Vector3(0.011, 0.012, 0.017), REAR + Vector3(side * 0.015, -0.006, 0), dark)
 	Models.box(item, Vector3(0.008, 0.016, 0.013), Vector3(0, 0.068, -0.377), trim)
-	var magazine := build_magazine()
+	var magazine := _build_basic_magazine()
 	magazine.name = "Magazine"
 	magazine.position = Vector3(0, -0.108, -0.022)
 	item.add_child(magazine)
-	var loose := build_magazine()
+	var loose := _build_basic_magazine()
 	loose.name = "LooseMagazine"
 	loose.hide()
 	item.add_child(loose)
@@ -152,7 +208,21 @@ static func _chamfered_slide(parent: Node3D, color: Color) -> void:
 
 
 
-static func build_magazine() -> Node3D:
+static func build_magazine(kind := Kind.PISTOL) -> Node3D:
+	var item := _instantiate_equipment_art(kind)
+	if item != null:
+		var magazine := item.get_node_or_null("Magazine") as Node3D
+		if magazine != null:
+			item.remove_child(magazine)
+			item.free()
+			magazine.transform = Transform3D.IDENTITY
+			_hide_display_round(magazine)
+			return magazine
+		item.free()
+	return _build_basic_magazine()
+
+
+static func _build_basic_magazine() -> Node3D:
 	var part := Node3D.new()
 	Models.box(part, Vector3(0.049, 0.063, 0.060), Vector3(0, 0.026, 0), Color("#373a40"))
 	Models.box(part, Vector3(0.060, 0.010, 0.068), Vector3(0, -0.003, 0), Color("#565c65"))

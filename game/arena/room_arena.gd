@@ -21,8 +21,12 @@ const RoomSound := preload("res://game/audio/room_sound.gd")
 const BODY_INTERVAL := 0.05
 const BLOOD_INTERVAL := 0.26
 const RESPAWN_GUARD_MS := 1500
-const DRAG_REACH := 1.65
-const DRAG_BREAK_REACH := 2.45
+const DRAG_REACH := 1.82
+const DRAG_BREAK_REACH := 2.65
+const DRAG_ASSIST_REACH := 1.20
+const DRAG_PENDING_SECONDS := 0.62
+const DRAG_BLOCK_GRACE := 0.18
+const DRAG_ANCHORS := [Limbs.Part.TORSO, Limbs.Part.PELVIS]
 # About 200 ms at the project's 60 physics ticks per second.
 const HIT_HISTORY_TICKS := 12
 
@@ -49,6 +53,8 @@ var damage_books: Dictionary[int, Damage] = {}
 var spawn_guards: Dictionary[int, Vector2i] = {}
 # Host-only map; only its carrying flag is published to the owner.
 var drags: Dictionary[int, Dictionary] = {}
+var pending_drags: Dictionary[int, Dictionary] = {}
+var drag_inputs: Dictionary[int, Dictionary] = {}
 var rng := RandomNumberGenerator.new()
 var log_hits := OS.get_cmdline_user_args().has("--hit-diagnostics")
 var host_pose_history: Array[Dictionary] = []
@@ -129,6 +135,8 @@ func clear() -> void:
 	score.fill(0)
 	damage_books.clear()
 	drags.clear()
+	pending_drags.clear()
+	drag_inputs.clear()
 	spawn_guards.clear()
 	host_pose_history.clear()
 	active_charges.clear()
@@ -195,7 +203,7 @@ func _physics_process(delta: float) -> void:
 	if snapshots_due:
 		body_time = maxf(0.0, body_time - BODY_INTERVAL)
 	_tick_critical(delta)
-	_tick_drags()
+	_tick_drags(delta)
 	_tick_remaining_bodies(delta, snapshots_due, snapshots)
 	if snapshots_due and not snapshots.is_empty():
 		receive_body_frames.rpc(snapshots)
@@ -1149,8 +1157,18 @@ func set_local_drag(held: bool, target := -1) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func request_drag(life: int, held: bool, target: int) -> void:
-	if multiplayer.is_server():
-		_request_drag(multiplayer.get_remote_sender_id(), life, held, target)
+	if not multiplayer.is_server():
+		return
+	var peer_id := multiplayer.get_remote_sender_id()
+	var pilot := _pilot(peer_id)
+	if not pilot or pilot.arena_life != life:
+		return
+	if held:
+		drag_inputs[peer_id] = {"life": life, "target": target}
+	else:
+		# Coalesce input edges before a physics step, but never postpone a release.
+		drag_inputs.erase(peer_id)
+		_request_drag(peer_id, life, false)
 
 
 func _request_drag(peer_id: int, life: int, held: bool, target := -1) -> void:
@@ -1158,39 +1176,89 @@ func _request_drag(peer_id: int, life: int, held: bool, target := -1) -> void:
 	if not carrier or carrier.arena_life != life:
 		return
 	if not held:
+		pending_drags.erase(peer_id)
 		_stop_drag(peer_id)
 		return
 	for active_id in drags.keys():
 		if int(drags[active_id].target) == peer_id:
 			_stop_drag(active_id)
 			return
-	if target == 0 or target < -1 or drags.has(peer_id) or not carrier.can_use_items() or carrier.posture != Player.Posture.UPRIGHT:
+	if target == 0 or target < -1 or drags.has(peer_id) or pending_drags.has(peer_id) \
+			or not carrier.can_use_items() or carrier.posture != Player.Posture.UPRIGHT:
 		return
+	var candidate := _drag_candidate(carrier, peer_id, target)
+	if candidate.is_empty():
+		return
+	if bool(candidate.ready):
+		_attach_drag(carrier, peer_id, int(candidate.id))
+	else:
+		# A visible and eligible pilot may still be settling. A held request may
+		# complete soon, but never persists after release or a loss of contact.
+		pending_drags[peer_id] = {"target": candidate.id, "life": life, "left": DRAG_PENDING_SECONDS}
+
+
+func _attach_drag(carrier: Player, peer_id: int, target: int) -> void:
+	var injured := _pilot(target)
+	var rig: Ragdoll = falling.get(target)
+	if not injured or not rig:
+		return
+	var away := rig.bodies[Limbs.Part.PELVIS].global_position - carrier.arena_position()
+	away.y = 0.0
+	if away.length_squared() < 0.012:
+		away = Vector3.BACK.rotated(Vector3.UP, carrier.net_body_yaw)
+	drags[peer_id] = {"target": target, "carrier_life": carrier.arena_life, "target_life": injured.arena_life,
+		"offset": away.normalized() * 0.84, "blocked": 0.0}
+	drag_state.rpc(peer_id, carrier.arena_life, true)
+
+
+func _drag_claimed(target: int) -> bool:
+	for carry: Dictionary in drags.values():
+		if int(carry.target) == target:
+			return true
+	return false
+
+
+func _drag_contact(space: PhysicsDirectSpaceState3D, at: Vector3, frame: Array[Transform3D], reach: float) -> Dictionary:
+	if frame.size() != Limbs.PART_COUNT:
+		return {}
+	var best := {}
+	var nearest := reach
+	for part: int in DRAG_ANCHORS:
+		var point := frame[part].origin
+		var distance := Vector2(point.x - at.x, point.z - at.z).length()
+		if distance <= nearest and absf(point.y - at.y) <= 1.05 \
+				and _drag_clear(space, at + Vector3.UP * 0.92, point + Vector3.UP * 0.07):
+			nearest = distance
+			best = {"point": point, "distance": distance}
+	return best
+
+
+func _drag_candidate(carrier: Player, peer_id: int, target: int) -> Dictionary:
 	var at := carrier.arena_position()
 	var space := get_world_3d().direct_space_state
-	for other_id in falling:
-		if target > 0 and other_id != target:
+	var best := {}
+	for other_id: int in falling:
+		if other_id == peer_id or (target > 0 and other_id != target) or _drag_claimed(other_id):
 			continue
 		var injured := _pilot(other_id)
 		var rig := falling[other_id]
-		if not injured or _is_critical(other_id, injured) or not _cannot_recover(other_id, injured) or not rig.available_for_drag(space):
+		if not injured or injured.posture != Player.Posture.RAGDOLL or _is_critical(other_id, injured) \
+				or not _cannot_recover(other_id, injured):
 			continue
-		var point := rig.bodies[Limbs.Part.PELVIS].global_position
-		if at.distance_to(point) > DRAG_REACH or not _drag_clear(space, point, at + Vector3.UP * 0.32):
+		var contact := _drag_contact(space, at, rig.frame(), DRAG_REACH)
+		if contact.is_empty():
 			continue
-		var away := point - at
-		away.y = 0.0
-		if away.length_squared() < 0.01:
-			continue
-		drags[peer_id] = {"target": other_id, "carrier_life": life, "target_life": injured.arena_life,
-			"offset": away.normalized() * 0.84}
-		drag_state.rpc(peer_id, life, true)
-		return
+		var ready := rig.available_for_drag(space)
+		var preferred := best.is_empty() or (ready and not bool(best.ready))
+		var closer := not best.is_empty() and ready == bool(best.ready) and float(contact.distance) < float(best.distance)
+		if preferred or closer:
+			best = {"id": other_id, "distance": contact.distance, "ready": ready}
+	return best
 
 
-
-# Mobile aim uses the displayed torso/pelvis and gives priority to the closest
-# visible target. The host checks real position, eligibility and clear reach.
+# Mobile selection uses an aim cone for torso/pelvis. Within arm's reach only,
+# allow a relaxed visible-body pick when looking toward it. The shared host
+# contact rule still decides whether the player may actually be grabbed.
 func aimed_drag_target(carrier: Player) -> Dictionary:
 	if carrier.posture != Player.Posture.UPRIGHT:
 		return {}
@@ -1200,38 +1268,69 @@ func aimed_drag_target(carrier: Player) -> Dictionary:
 	var space := get_world_3d().direct_space_state
 	var at := carrier.arena_position()
 	var best := {}
+	var nearby := {}
 	var nearest := INF
+	var nearest_assisted := INF
+	var horizontal_view := Vector3(direction.x, 0.0, direction.z).normalized()
+	if horizontal_view.is_zero_approx():
+		horizontal_view = Vector3.FORWARD.rotated(Vector3.UP, carrier.look_yaw)
 	for child in players.get_children():
 		var injured := child as Player
 		if not injured or injured == carrier or injured.critical or injured.posture != Player.Posture.RAGDOLL:
 			continue
 		var other_id := str(injured.name).to_int()
 		var lost_support := Limbs.supports(injured.limb_mask) <= 0 and not Prone.can_prone(injured.limb_mask)
-		if not (lost_support or injured.blood_loss >= Damage.INCAPACITATED_AT):
+		if not (lost_support or injured.blood_loss >= Damage.INCAPACITATED_AT) or _drag_claimed(other_id):
 			continue
 		var frame := _current_frame(other_id, injured)
-		if frame.size() != Limbs.PART_COUNT or at.distance_to(frame[Limbs.Part.PELVIS].origin) > DRAG_REACH:
+		var contact := _drag_contact(space, at, frame, DRAG_REACH)
+		if contact.is_empty():
 			continue
-		for part in [Limbs.Part.TORSO, Limbs.Part.PELVIS]:
+		for part: int in DRAG_ANCHORS:
 			var point := frame[part].origin
 			var projected := (point - eye).dot(direction)
-			if projected <= 0.0 or projected >= nearest or projected > 2.45:
+			if projected <= 0.0 or projected >= nearest or projected > 2.70:
 				continue
-			if (eye + direction * projected).distance_squared_to(point) > 0.30 * 0.30:
+			if (eye + direction * projected).distance_squared_to(point) > 0.42 * 0.42:
 				continue
-			if _drag_clear(space, eye, point):
+			if _drag_clear(space, eye, point + Vector3.UP * 0.07):
 				nearest = projected
-				best = {"id": other_id, "distance": projected}
-	return best
+				best = {"id": other_id, "distance": projected, "assisted": false}
+		var ground_delta: Vector3 = contact.point - at
+		ground_delta.y = 0.0
+		if float(contact.distance) <= DRAG_ASSIST_REACH and float(contact.distance) < nearest_assisted \
+				and (ground_delta.length_squared() < 0.04 or horizontal_view.dot(ground_delta.normalized()) > 0.18):
+			nearest_assisted = float(contact.distance)
+			nearby = {"id": other_id, "distance": eye.distance_to(contact.point), "assisted": true}
+	return nearby if best.is_empty() else best
+
 
 func _drag_clear(space: PhysicsDirectSpaceState3D, at: Vector3, destination: Vector3) -> bool:
 	if at.distance_squared_to(destination) < 0.001:
 		return true
 	var query := PhysicsRayQueryParameters3D.create(at, destination, 1)
+	query.hit_from_inside = true
 	return space.intersect_ray(query).is_empty()
 
 
-func _tick_drags() -> void:
+func _tick_drags(delta: float) -> void:
+	for peer_id in drag_inputs.keys():
+		var input := drag_inputs[peer_id]
+		_request_drag(peer_id, int(input.life), true, int(input.target))
+	drag_inputs.clear()
+	for peer_id in pending_drags.keys():
+		var waiting := pending_drags[peer_id]
+		var carrier := _pilot(peer_id)
+		waiting.left = float(waiting.left) - delta
+		if waiting.left <= 0.0 or not carrier or carrier.arena_life != int(waiting.life) \
+				or carrier.posture != Player.Posture.UPRIGHT or not carrier.can_use_items():
+			pending_drags.erase(peer_id)
+			continue
+		var candidate := _drag_candidate(carrier, peer_id, int(waiting.target))
+		if candidate.is_empty() or bool(candidate.ready):
+			pending_drags.erase(peer_id)
+			if not candidate.is_empty():
+				_attach_drag(carrier, peer_id, int(candidate.id))
 	for peer_id in drags.keys():
 		var carry: Dictionary = drags[peer_id]
 		var carrier := _pilot(peer_id)
@@ -1241,25 +1340,33 @@ func _tick_drags() -> void:
 		var unavailable := not carrier or not injured or not rig
 		if not unavailable:
 			unavailable = carrier.arena_life != int(carry.carrier_life) or injured.arena_life != int(carry.target_life)
-			unavailable = unavailable or carrier.posture != Player.Posture.UPRIGHT
+			unavailable = unavailable or carrier.posture != Player.Posture.UPRIGHT or injured.posture != Player.Posture.RAGDOLL
 			unavailable = unavailable or _is_critical(peer_id, carrier) or _is_critical(target_id, injured)
+			unavailable = unavailable or not _cannot_recover(target_id, injured)
 		if unavailable:
 			_stop_drag(peer_id)
 			continue
 		var point := rig.bodies[Limbs.Part.PELVIS].global_position
 		var at := carrier.arena_position()
+		if point.distance_to(at) > DRAG_BREAK_REACH:
+			_stop_drag(peer_id)
+			continue
 		var goal := at + Vector3(carry.offset) + Vector3.UP * 0.24
 		var space := get_world_3d().direct_space_state
-		if point.distance_to(at) > DRAG_BREAK_REACH or not _drag_clear(space, point, at + Vector3.UP * 0.35):
-			_stop_drag(peer_id)
+		if _drag_contact(space, at, rig.frame(), DRAG_BREAK_REACH).is_empty() or not _drag_clear(space, point, goal):
+			carry.blocked = float(carry.blocked) + delta
+			if carry.blocked >= DRAG_BLOCK_GRACE:
+				_stop_drag(peer_id)
 			continue
-		if not _drag_clear(space, point, goal):
-			_stop_drag(peer_id)
-			continue
+		carry.blocked = 0.0
 		rig.pull_toward(goal)
 
 
 func _stop_drags_for(peer_id: int) -> void:
+	drag_inputs.erase(peer_id)
+	for carrier in pending_drags.keys():
+		if carrier == peer_id or int(pending_drags[carrier].target) == peer_id:
+			pending_drags.erase(carrier)
 	for carrier in drags.keys():
 		if carrier == peer_id or int(drags[carrier].target) == peer_id:
 			_stop_drag(carrier)

@@ -777,7 +777,7 @@ func _advance_reload(peer_id: int, pilot: Player, state: Dictionary, desired: in
 	var age := Catalog.RELOAD_TIME - float(state.left)
 	if not state.ejected and age >= Catalog.RELOAD_EJECT:
 		state.ejected = true
-		_eject_magazine(pilot, int(entry.ammo))
+		_eject_magazine(pilot, int(entry.ammo), int(entry.kind))
 		entry.ammo = 0
 		entry.loaded = false
 		_send_slots(peer_id)
@@ -798,8 +798,8 @@ func _advance_reload(peer_id: int, pilot: Player, state: Dictionary, desired: in
 
 
 
-func _eject_magazine(pilot: Player, rounds: int) -> void:
-	var at: Variant = pilot.pose.magazine_transform()
+func _eject_magazine(pilot: Player, rounds: int, kind: int) -> void:
+	var at: Variant = pilot.pose.magazine_transform(pilot.firing_hand(), kind)
 	var place: Transform3D
 	if at is Transform3D:
 		place = at
@@ -807,11 +807,11 @@ func _eject_magazine(pilot: Player, rounds: int) -> void:
 		var eye := pilot.arena_position() + Vector3.UP * (pilot.inventory_eye_height() - 0.45)
 		place = Transform3D(Basis(Vector3.UP, pilot.net_yaw), eye + Vector3.FORWARD.rotated(Vector3.UP, pilot.net_yaw) * 0.3)
 	var drift := pilot.net_motion * 0.8 + Vector3.DOWN * 0.4
-	magazine_ejected.rpc(place, drift, rounds)
+	magazine_ejected.rpc(place, drift, rounds, kind)
 
 
 @rpc("authority", "call_local", "reliable")
-func magazine_ejected(place: Transform3D, motion: Vector3, rounds: int) -> void:
+func magazine_ejected(place: Transform3D, motion: Vector3, rounds: int, kind: int) -> void:
 	var body := RigidBody3D.new()
 	body.name = "EjectedMagazine"
 	body.collision_layer = 0
@@ -824,7 +824,7 @@ func magazine_ejected(place: Transform3D, motion: Vector3, rounds: int) -> void:
 	shape.shape = box
 	shape.position.y = 0.026
 	body.add_child(shape)
-	var model := Catalog.build_magazine()
+	var model := Catalog.build_magazine(kind)
 	body.add_child(model)
 	body.set_meta("rounds", rounds)
 	body.add_to_group("ejected_magazines")

@@ -96,15 +96,23 @@ func present_item(kind: int, view: Transform3D, hand: int, visible_item: bool, w
 	if not held_visual.visible:
 		return
 	var world := head.global_transform.translated_local(Vector3(0, 0.155, -0.035)) * view
-	var primary := ItemMotion.arm_targets(world, kind, hand)[0]
-	var shoulder_at := arms[hand].global_position
-	var reach_at := primary - shoulder_at
-	world.origin += reach_at.limit_length(0.391) - reach_at
+	# Place the visible item where both arms can reach its authored contacts.
+	# This affects only the model held by the suit, not the shot trace.
+	var anchors := ItemMotion.arm_targets(Transform3D.IDENTITY, kind, hand, phase, age)
+	var shoulder_at := arms[hand].global_position - world.basis * anchors[0]
+	var offhand := 1 - hand
+	var coordinated := not support_locked and Catalog.is_firearm(kind) \
+		and Limbs.loss(limb_mask, offhand) == Limbs.Loss.INTACT
+	var off_at := arms[offhand].global_position - world.basis * anchors[1]
+	for pass_index in range(4 if coordinated else 1):
+		world.origin = shoulder_at + (world.origin - shoulder_at).limit_length(0.385)
+		if coordinated:
+			world.origin = off_at + (world.origin - off_at).limit_length(0.385)
 	held_visual.global_transform = world
 	if kind == Catalog.Kind.DYNAMITE:
 		ItemMotion.show_held_charge(held_visual, phase, age)
 	elif Catalog.is_firearm(kind):
-		ItemMotion.move_pistol_parts(held_visual, phase, age, hand, kick, magazine)
+		ItemMotion.move_pistol_parts(held_visual, phase, age, hand, kick, magazine, kind)
 	var targets := ItemMotion.arm_targets(world, kind, hand, phase, age)
 	var grip_basis := world.basis.orthonormalized()
 	for side in range(2):
@@ -124,12 +132,13 @@ func present_item(kind: int, view: Transform3D, hand: int, visible_item: bool, w
 
 
 
-# World transform of the pistol's magazine seat, used for the ejected magazine.
-func magazine_transform() -> Variant:
-	if held_kind != Catalog.Kind.PISTOL or not held_visual.visible or not held_visual.is_inside_tree():
+# Take the falling visual from the same world pose as the support hand.
+func magazine_transform(hand: int, kind: int) -> Variant:
+	if held_kind != kind or not Catalog.is_firearm(kind) or not held_visual.visible or not held_visual.is_inside_tree():
 		return null
-	var seat := held_visual.get_node_or_null("Magazine") as Node3D
-	return seat.global_transform if seat else null
+	var side := 1.0 if hand == 1 else -1.0
+	var at := ItemMotion.magazine_position(Catalog.RELOAD_EJECT, side, kind)
+	return held_visual.global_transform.translated_local(at)
 
 
 func frame() -> Array[Transform3D]:

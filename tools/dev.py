@@ -112,7 +112,10 @@ def smoke(base, network, hit_diagnostics, round_rules=False):
                                     ("injury_checks.gd", "ROOMLINK_INJURY_CHECK_OK"),
                                     ("traversal_checks.gd", "COSMATO_TRAVERSAL_OK"),
                                     ("shard_feedback_checks.gd", "COSMATO_SHARD_FEEDBACK_CHECKS_OK"),
-                                    ("automatic_tuning_checks.gd", "COSMATO_AUTOMATIC_TUNING_OK")]:
+                                    ("automatic_tuning_checks.gd", "COSMATO_AUTOMATIC_TUNING_OK"),
+                                    ("equipment_motion_checks.gd", "COSMATO_EQUIPMENT_MOTION_OK"),
+                                    ("equipment_models_checks.gd", "COSMATO_EQUIPMENT_MODELS_OK"),
+                                    ("drag_checks.gd", "COSMATO_DRAG_CHECKS_OK")]:
                 if marker not in run(base + ["--headless", "--script", str(TOOLS / fixture)],
                                      env=desktop, capture=True, timeout=40):
                     raise SystemExit(f"{fixture} did not reach completion")

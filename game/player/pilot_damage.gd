@@ -23,9 +23,11 @@ const CRITICAL_BLACK_HOLD := 0.35
 const PUNCTURE_BLEED := 1.0
 const STUMP_BLEED := [0.0, 1.2, 1.7, 2.3]
 # Abstract arena balance units, not a medical model.
-const TOTAL_BLEED := 90.0
+const TOTAL_BLEED := 120.0
 const BLEED_CAP := 3.0
-const INCAPACITATED_AT := TOTAL_BLEED * 0.76
+# Keep incapacitation and walking penalties at their existing point, but
+# give the match more time to recover a downed player before the fade.
+const INCAPACITATED_AT := 68.4
 const VISION_ONSET := 8.0
 const VISION_SCALE := 95.0
 const VISION_LIMIT := 0.82

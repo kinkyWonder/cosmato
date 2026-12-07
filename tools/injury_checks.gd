@@ -60,6 +60,12 @@ func run() -> void:
 		expect(after.z < before.z - 0.20, "dragged pilot actually follows at floor level")
 		arena._request_drag(2, guest.arena_life, true)
 		expect(not host.carrying_pilot and arena.drags.is_empty(), "injured pilot can let go")
+	var expected := 40.0
+	expect(is_equal_approx(Damage.TOTAL_BLEED / Damage.BLEED_CAP, expected), "maximum game bleed rate leaves forty seconds from full")
+	expect(is_equal_approx(Damage.INCAPACITATED_AT, 68.4), "incapacitation begins at the same gameplay threshold")
+	book.blood_loss = 90.0 - 0.01
+	arena._bleed(0.26)
+	expect(not book.critical and not guest.critical, "old bleed-out threshold is now survivable")
 	book.blood_loss = Damage.TOTAL_BLEED - 0.01
 	arena._bleed(0.26)
 	expect(book.critical and guest.critical, "severe bleeding starts fatal transition")

@@ -42,7 +42,7 @@ func present(next_kind: int, pose: Transform3D, hand: int, two_hands: bool, visi
 	if kind == Catalog.Kind.DYNAMITE:
 		Motion.show_held_charge(item, phase, age)
 	elif Catalog.is_firearm(kind):
-		Motion.move_pistol_parts(item, phase, age, hand, kick, magazine)
+		Motion.move_pistol_parts(item, phase, age, hand, kick, magazine, kind)
 	var targets := Motion.arm_targets(pose, kind, hand, phase, age)
 	for side in range(2):
 		var main := side == hand

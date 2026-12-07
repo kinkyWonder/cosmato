@@ -61,6 +61,7 @@ var room_prepared := false
 var touch_interaction_pending := false
 var touch_interaction_held := false
 var touch_drag_started := false
+var desktop_drag_pending := false
 
 var admissions: Dictionary[int, Dictionary] = {}
 
@@ -145,6 +146,10 @@ func _touch_interaction(held: bool) -> void:
 
 
 func _physics_process(_delta: float) -> void:
+	if desktop_drag_pending:
+		desktop_drag_pending = false
+		if is_instance_valid(local_player) and local_player.input_enabled:
+			arena.set_local_drag(true)
 	if not touch_interaction_pending:
 		return
 	touch_interaction_pending = false
@@ -158,7 +163,9 @@ func _physics_process(_delta: float) -> void:
 		return
 	var item: Dictionary = inventory.aimed_pickup()
 	var body: Dictionary = arena.aimed_drag_target(local_player)
-	if not body.is_empty() and float(body.distance) < float(item.get("distance", INF)):
+	var body_wins := not body.is_empty() and (item.is_empty() \
+		or (not bool(body.assisted) and float(body.distance) < float(item.get("distance", INF))))
+	if body_wins:
 		if touch_interaction_held:
 			touch_drag_started = true
 			arena.set_local_drag(true, int(body.id))
@@ -223,6 +230,11 @@ func _process(delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	# A release must reach the match even if an overlay consumes subsequent input.
+	if event.is_action_released("drag_body"):
+		desktop_drag_pending = false
+		if is_instance_valid(local_player):
+			arena.set_local_drag(false)
 	if event.is_action_pressed("ui_cancel") and ui.close_host_setup():
 		get_viewport().set_input_as_handled()
 		return
@@ -242,8 +254,6 @@ func _input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_released("drag_body") and is_instance_valid(local_player):
-		arena.set_local_drag(false)
 	if not is_instance_valid(local_player) or chat_open or ui.settings_layer.visible:
 		return
 	if event.is_action_pressed("game_pause"):
@@ -257,7 +267,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			_set_third_person(not third_person)
 		elif event.is_action_pressed("drag_body") and not event.is_echo():
-			arena.set_local_drag(true)
+			desktop_drag_pending = true
 			get_viewport().set_input_as_handled()
 		elif event.is_action_pressed("body_status"):
 			get_viewport().set_input_as_handled()
@@ -636,6 +646,7 @@ func _update_player_input() -> void:
 	local_player.input_enabled = playable
 	if not playable:
 		touch_interaction_pending = false
+		desktop_drag_pending = false
 	if ui.touch:
 		ui.touch.set_state(playable, chat_open and not paused)
 	if not playable:
