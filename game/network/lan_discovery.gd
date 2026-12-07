@@ -3,6 +3,7 @@ extends Node
 signal rooms_changed(rooms: Array)
 
 const Interfaces := preload("res://game/network/lan_interfaces.gd")
+const AndroidWifi := preload("res://game/network/android_wifi.gd")
 const PORT := 7001
 const PROBE := "roomlink/2?"
 const RESPONSE := "roomlink/2"
@@ -22,6 +23,7 @@ var local_addresses := PackedStringArray()
 var mask_thread := Thread.new()
 var mask_addresses := PackedStringArray()
 var subnet_masks: Dictionary = {}
+var suspended := false
 
 
 static func game_version() -> String:
@@ -31,6 +33,7 @@ static func game_version() -> String:
 func start_browser() -> Error:
 	stop()
 	browsing = true
+	AndroidWifi.hold_multicast(true)
 	_refresh_interfaces()
 	return ERR_CANT_CREATE if probes.is_empty() else OK
 
@@ -40,6 +43,7 @@ func start_host() -> Error:
 	var result := listener.bind(PORT, "0.0.0.0")
 	if result != OK:
 		return result
+	AndroidWifi.hold_multicast(true)
 	host_id = Crypto.new().generate_random_bytes(8).hex_encode()
 	room_name = _room_name(host_id)
 	return OK
@@ -55,9 +59,28 @@ func stop() -> void:
 	occupied = false
 	browsing = false
 	probe_remaining = 0.0
+	AndroidWifi.hold_multicast(false)
 	if not rooms.is_empty():
 		rooms.clear()
 		rooms_changed.emit([])
+
+
+# While the app is in the background the lock is released; on return the
+# lock comes back and sockets are rebuilt for the current network.
+func suspend(value: bool) -> void:
+	if suspended == value:
+		return
+	suspended = value
+	var active := browsing or not host_id.is_empty()
+	if not active:
+		return
+	AndroidWifi.hold_multicast(not value)
+	if not value and browsing:
+		for socket: PacketPeerUDP in probes.values():
+			socket.close()
+		probes.clear()
+		local_addresses.clear()
+		probe_remaining = 0.0
 
 
 func _exit_tree() -> void:
@@ -123,7 +146,7 @@ func _send_probes() -> void:
 			_send(socket, address, PORT, message)
 			continue
 		_send(socket, FALLBACK_BROADCAST, PORT, message)
-		var broadcast := Interfaces.subnet_broadcast(address, subnet_masks.get(address, ""))
+		var broadcast := Interfaces.subnet_broadcast(address, subnet_masks.get(address, Interfaces.assumed_mask(address)))
 		if not broadcast.is_empty() and broadcast != FALLBACK_BROADCAST:
 			_send(socket, broadcast, PORT, message)
 

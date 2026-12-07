@@ -34,6 +34,14 @@ static func windows_masks() -> Dictionary:
 	return masks
 
 
+# Android gives no subnet masks. Home Wi-Fi and phone hotspots use /24 in
+# 192.168.x.x, so probe that subnet too; elsewhere rely on 255.255.255.255.
+static func assumed_mask(address: String) -> String:
+	if OS.has_feature("android") and address.begins_with("192.168."):
+		return "255.255.255.0"
+	return ""
+
+
 static func subnet_broadcast(address: String, mask: String) -> String:
 	if mask.is_empty():
 		return ""
