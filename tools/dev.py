@@ -110,7 +110,8 @@ def smoke(base, network, hit_diagnostics, round_rules=False):
         if round_rules:
             for fixture, marker in [("cover_checks.gd", "ROOMLINK_COVER_CHECKS_OK"),
                                     ("injury_checks.gd", "ROOMLINK_INJURY_CHECK_OK"),
-                                    ("traversal_checks.gd", "COSMATO_TRAVERSAL_OK")]:
+                                    ("traversal_checks.gd", "COSMATO_TRAVERSAL_OK"),
+                                    ("shard_feedback_checks.gd", "COSMATO_SHARD_FEEDBACK_CHECKS_OK")]:
                 if marker not in run(base + ["--headless", "--script", str(TOOLS / fixture)],
                                      env=desktop, capture=True, timeout=40):
                     raise SystemExit(f"{fixture} did not reach completion")

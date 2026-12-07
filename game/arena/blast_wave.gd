@@ -21,6 +21,7 @@ const COVER_REFLECTION_GAIN := 0.48
 const FRAGMENT_REACH := 8.5
 const FRAGMENT_TRIES := 7
 const FRAGMENT_HITS := 2
+const FRAGMENT_WALL_CUES := 6
 
 const Limbs := preload("res://game/player/pilot_limbs.gd")
 const Rig := preload("res://game/player/pilot_ragdoll.gd")
@@ -31,7 +32,8 @@ const Projectile := preload("res://game/arena/arena_projectile.gd")
 # stops at the actual first cover surface or first touched segment. These are
 # balance values for RoomLink, not a reconstruction of physical fragments.
 static func fragment_contacts(space: PhysicsDirectSpaceState3D, source: Vector3,
-		peer_id: int, frame: Array[Transform3D], mask: int, random: RandomNumberGenerator) -> Array[Dictionary]:
+		peer_id: int, frame: Array[Transform3D], mask: int, random: RandomNumberGenerator,
+		wall_cues: Array[Vector3] = []) -> Array[Dictionary]:
 	var found: Array[Dictionary] = []
 	if frame.size() != Limbs.PART_COUNT:
 		return found
@@ -66,6 +68,8 @@ static func fragment_contacts(space: PhysicsDirectSpaceState3D, source: Vector3,
 			continue
 		var hit := Projectile._nearest(targets, source, direction, reach)
 		if hit.is_empty():
+			if not wall.is_empty() and reach < distance:
+				_record_wall_cue(wall_cues, wall.position)
 			continue
 		var duplicate := false
 		for previous in found:
@@ -78,6 +82,17 @@ static func fragment_contacts(space: PhysicsDirectSpaceState3D, source: Vector3,
 		hit.amount = lerpf(0.69, 0.26, clampf(float(hit.enter) / FRAGMENT_REACH, 0.0, 1.0))
 		found.append(hit)
 	return found
+
+# Cosmetic only: close contacts share a single spark and each burst has a hard
+# visual budget. No extra physics casts or uncapped effects are created.
+static func _record_wall_cue(cues: Array[Vector3], position: Vector3) -> void:
+	if cues.size() >= FRAGMENT_WALL_CUES:
+		return
+	for existing in cues:
+		if existing.distance_squared_to(position) < 0.18 * 0.18:
+			return
+	cues.append(position)
+
 
 static func strength_at(distance: float) -> float:
 	return 1.0 - smoothstep(PLATEAU, RADIUS, distance)

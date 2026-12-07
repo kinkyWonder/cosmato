@@ -73,6 +73,7 @@ func run() -> void:
 	await frames(52)
 	expect(pilot.traversal == Move.Mode.DOWN and pilot.is_on_floor(), "dive settles prone and stays there")
 	var down := pilot.position
+	expect(down.z < roll_start - 3.35, "stronger dive travels forward in addition to the roll")
 	expect(pilot.camera.position.y > 4.24 and pilot.camera.position.y < 4.53, "prone eye follows upper deck")
 	expect(pilot.pose.elbows[0].global_position.y > 4.04, "elbows settle on upper deck")
 	expect(not pilot.can_use_items() and pilot.held_view.hands[0].visible, "prone shows hands only in first person")
@@ -91,20 +92,58 @@ func run() -> void:
 	expect(pilot.model.visible and not pilot.held_view.visible, "third person shows animated suit instead of view model")
 	await tap("jump")
 	expect(pilot.traversal == Move.Mode.RISE, "jump starts push off from the floor")
-	await frames(50)
+	await frames(60)
 	expect(pilot.traversal == Move.Mode.NONE and pilot.can_use_items(), "rise restores movement and equipment")
 	expect(pilot.net_traversal == Vector2.ZERO, "replication state clears")
 
-	# Match all finite poses at the authored sample keyframes at non-zero
-	# height/heading and verify the roll doesn't animate as a simple crouch.
+	# Tight standing radius near a wall: the prone capsule fits there,
+	# so take a safe short step back before releasing the animation.
+	var wall := platform(Vector3(0, 4.9, pilot.position.z - 1.42), Vector3(3.0, 1.8, 0.18))
+	await tap("jump")
+	await frames(9)
+	await tap("jump")
+	await frames(52)
+	expect(pilot.traversal == Move.Mode.DOWN, "wall stops the dive")
+	expect(not pilot._has_standing_clearance(), "near wall, original stand check is genuinely obstructed")
+	var distance_before := absf(wall.position.z - pilot.position.z)
+	await tap("jump")
+	await frames(60)
+	expect(pilot.traversal == Move.Mode.NONE, "jump rises from wall after a short clearance move")
+	expect(absf(wall.position.z - pilot.position.z) > distance_before + 0.04, "stand recovers away from wall")
+	wall.queue_free()
+
+	# Densely sample the actual joint chain, not just finite transforms.
 	var base := Transform3D(Basis(Vector3.UP, 0.7), Vector3(2, 4, 0))
-	var rest := Move.rest_frame(base, pilot.pose.rest, false)
-	var tuck := Move.rest_frame(base, pilot.pose.rest, true)
-	var across := Move.frame(Move.Mode.ROLL, Move.ROLL_TIME * 0.48, base, pilot.pose.rest, 0, rest, tuck)
-	expect(across[Limbs.Part.TORSO].basis.y.dot(Vector3.UP) < -0.5, "roll pose passes through inverted rotation")
+	var across := Move.frame(Move.Mode.ROLL, Move.ROLL_TIME * 0.48, base, pilot.pose.rest)
+	expect(across[Limbs.Part.TORSO].basis.y.dot(Vector3.UP) < -0.5, "roll actually turns through inversion")
+	var down_pose := Move.frame(Move.Mode.DOWN, 0, base, pilot.pose.rest)
+	var rise_start := Move.frame(Move.Mode.RISE, 0, base, pilot.pose.rest)
+	var rise_end := Move.frame(Move.Mode.RISE, Move.RISE_TIME, base, pilot.pose.rest)
+	var standing := Move.frame(Move.Mode.NONE, 0, base, pilot.pose.rest)
+	for part in range(Limbs.PART_COUNT):
+		expect(down_pose[part].is_equal_approx(rise_start[part]), "rise begins from exact prone pose")
+		expect(rise_end[part].is_equal_approx(standing[part]), "rise finishes in exact standing pose")
+	var left_hand := Limbs.Part.LEFT_HAND
+	expect(Move.frame(Move.Mode.RISE, Move.RISE_TIME * 0.24, base, pilot.pose.rest)[left_hand].origin.distance_to(down_pose[left_hand].origin) < 0.018,
+		"leading palm stays planted during early weight transfer")
 	for mode in range(Move.Mode.ROLL, Move.Mode.RISE + 1):
-		for step in range(25):
-			for part in Move.frame(mode, float(step) / 30.0, base, pilot.pose.rest, 0, rest, tuck):
-				expect(part.is_finite(), "finite animation sample")
+		var duration := Move.ROLL_TIME if mode == Move.Mode.ROLL else Move.RISE_TIME if mode == Move.Mode.RISE else 0.28
+		var previous := Move.frame(mode, 0.0, base, pilot.pose.rest)
+		for step in range(1, 101):
+			var body := Move.frame(mode, float(step) / 100.0 * duration, base, pilot.pose.rest)
+			for index in range(Limbs.PART_COUNT):
+				expect(body[index].is_finite(), "finite animation sample")
+				expect(Quaternion(body[index].basis).angle_to(Quaternion(previous[index].basis)) < 0.39,
+					"no sudden world joint flip %d:%d@%d" % [mode, index, step])
+			for limb in Limbs.FIRST:
+				for segment: int in [limb, limb + 1]:
+					expect(absf(body[segment].origin.distance_to(body[segment + 1].origin) - pilot.pose.rest[segment + 1].origin.length()) < 0.002,
+						"bone length invariance %d:%d@%d" % [mode, segment, step])
+			previous = body
+
+	pilot.set_camera_shake(0.0)
+	expect(pilot.camera_shake == 0.0 and pilot.shock_fov == 0.0, "0 disables camera shake and concussion zoom")
+	pilot.set_camera_shake(10.0)
+	expect(pilot.camera_shake == 1.0, "out-of-range shake clamps")
 	print("COSMATO_TRAVERSAL_OK" if failures == 0 else "COSMATO_TRAVERSAL_FAILED")
 	quit(0 if failures == 0 else 1)

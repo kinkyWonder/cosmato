@@ -9,6 +9,7 @@ const Room := preload("res://game/arena/room.gd")
 const Maps := preload("res://game/maps/map_catalog.gd")
 const Controls := preload("res://game/ui/room_controls.gd")
 const SETTINGS_PATH := "user://settings.cfg"
+const SETTINGS_SAVE_DELAY := 0.30
 const PORT := 7000
 const JOIN_TIMEOUT := 9.0
 const MobileSettings := preload("res://game/mobile/mobile_settings.gd")
@@ -36,6 +37,9 @@ var settings := ConfigFile.new()
 var controls := Controls.new()
 var sensitivity := Player.DEFAULT_SENSITIVITY
 var field_of_view := Player.DEFAULT_FOV
+var camera_shake := Player.DEFAULT_CAMERA_SHAKE
+var camera_shake_dirty := false
+var settings_save_timer := Timer.new()
 var graphics_quality := Graphics.Preset.HIGH
 # Phone settings; stored on PC too so a shared config keeps them.
 var mobile := MobileSettings.new()
@@ -62,6 +66,11 @@ var admissions: Dictionary[int, Dictionary] = {}
 
 
 func _ready() -> void:
+	settings_save_timer.one_shot = true
+	settings_save_timer.ignore_time_scale = true
+	settings_save_timer.process_mode = Node.PROCESS_MODE_ALWAYS
+	settings_save_timer.timeout.connect(_save_settings)
+	add_child(settings_save_timer)
 	sound.name = "Sound"
 	add_child(sound)
 	spawner.spawn_function = _make_player
@@ -81,6 +90,7 @@ func _ready() -> void:
 	ui.exit_requested.connect(_leave_room)
 	ui.sensitivity_changed.connect(_set_sensitivity)
 	ui.fov_changed.connect(_set_fov)
+	ui.camera_shake_changed.connect(_set_camera_shake)
 	ui.graphics_changed.connect(_set_graphics_quality)
 	ui.binding_changed.connect(_save_binding)
 	ui.bindings_reset.connect(_reset_bindings)
@@ -158,6 +168,8 @@ func _physics_process(_delta: float) -> void:
 func _notification(what: int) -> void:
 	match what:
 		NOTIFICATION_APPLICATION_PAUSED:
+			if camera_shake_dirty:
+				_save_settings()
 			# The phone left the game: stop moving and open the pause menu. The
 			# connection survives a short absence; ENet drops it after its timeout.
 			if is_instance_valid(local_player) and not paused:
@@ -516,6 +528,7 @@ func _enter_game(player: Node) -> void:
 	local_player = player
 	local_player.mouse_sensitivity = sensitivity
 	local_player.set_base_fov(field_of_view)
+	local_player.set_camera_shake(camera_shake)
 	local_player.set_third_person(third_person)
 	inventory.enter(player)
 	ui.enter_game()
@@ -581,6 +594,9 @@ func _leave_room(message := "") -> void:
 
 
 func _exit_tree() -> void:
+	# Android may suspend the scene, and a normal close can arrive before debounce.
+	if camera_shake_dirty:
+		settings.save(SETTINGS_PATH)
 	if is_instance_valid(default_room) and default_room.get_parent() == null:
 		default_room.free()
 
@@ -638,6 +654,9 @@ func _send_chat(text: String) -> void:
 
 
 func _load_settings() -> void:
+	if camera_shake_dirty:
+		_save_settings()
+	camera_shake = Player.DEFAULT_CAMERA_SHAKE
 	graphics_quality = Graphics.default_for_phone(ui.touch != null)
 	if settings.load(SETTINGS_PATH) == OK:
 		graphics_quality = int(_stored_float("video", "graphics_quality", graphics_quality, Graphics.Preset.LOW, Graphics.Preset.HIGH))
@@ -648,6 +667,7 @@ func _load_settings() -> void:
 		var fov: Variant = settings.get_value("video", "field_of_view", Player.DEFAULT_FOV)
 		if (fov is float or fov is int) and is_finite(float(fov)):
 			field_of_view = clampf(roundf(float(fov)), Player.MIN_FOV, Player.MAX_FOV)
+		camera_shake = snappedf(_stored_float("video", "camera_shake", Player.DEFAULT_CAMERA_SHAKE, 0.0, 1.0), 0.01)
 		mobile.load_from(settings)
 		# Configs before v0.15.0-alpha.5 have no audio or view keys; use defaults.
 		master_volume = _stored_float("audio", "master_volume", 1.0, 0.0, 1.0)
@@ -671,6 +691,9 @@ func _load_settings() -> void:
 	ui.refresh_bindings()
 	ui.set_sensitivity(sensitivity)
 	ui.set_fov(field_of_view)
+	ui.set_camera_shake(camera_shake)
+	if is_instance_valid(local_player):
+		local_player.set_camera_shake(camera_shake)
 	_apply_graphics_quality()
 	ui.set_touch_settings(mobile.look, mobile.button_scale, mobile.opacity)
 	if ui.mobile:
@@ -779,6 +802,17 @@ func _set_fov(value: float) -> void:
 	_save_settings()
 
 
+func _set_camera_shake(value: float) -> void:
+	if not is_finite(value):
+		return
+	camera_shake = snappedf(clampf(value, 0.0, 1.0), 0.01)
+	if is_instance_valid(local_player):
+		local_player.set_camera_shake(camera_shake)
+	settings.set_value("video", "camera_shake", camera_shake)
+	camera_shake_dirty = true
+	settings_save_timer.start(SETTINGS_SAVE_DELAY)
+
+
 func _save_binding(action: String, code: int) -> void:
 	settings.set_value("bindings", action, code)
 	_save_settings()
@@ -791,5 +825,8 @@ func _reset_bindings() -> void:
 
 
 func _save_settings() -> void:
-	if settings.save(SETTINGS_PATH) != OK:
+	settings_save_timer.stop()
+	if settings.save(SETTINGS_PATH) == OK:
+		camera_shake_dirty = false
+	else:
 		ui.show_settings_error("Не удалось сохранить настройки")

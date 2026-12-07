@@ -10,6 +10,7 @@ signal room_refresh_requested
 signal exit_requested
 signal sensitivity_changed(value: float)
 signal fov_changed(value: float)
+signal camera_shake_changed(value: float)
 signal graphics_changed(preset: int)
 signal binding_changed(action: String, code: int)
 signal bindings_reset
@@ -105,6 +106,8 @@ var quality_options: OptionButton
 var quality_caption: Label
 var fov_slider: HSlider
 var fov_value: Label
+var camera_shake_slider: HSlider
+var camera_shake_value: Label
 var binding_status: Label
 var binding_cancel: Button
 var binding_buttons: Dictionary[String, Button] = {}
@@ -172,6 +175,7 @@ func enable_touch() -> void:
 	mobile.set_theme(mobile_theme)
 	mobile_theme = mobile.theme_id
 	deck.is_touch = true
+	deck.settings_nav[0].text = "Видео"
 	deck.add_settings_choice("Сенсорное", _show_docked_page.bind(mobile.page))
 	_restyle_settings()
 	refresh_bindings()
@@ -840,6 +844,13 @@ func _build_settings() -> void:
 		fov_changed.emit(value))
 	video.add_child(fov_slider)
 	_label(video, "При прицеливании обзор сужается на 9°.", 14, MUTED)
+	var shake := _slider_row(video, "Тряска камеры", 0.0, 1.0, 0.01)
+	camera_shake_slider = shake[0]
+	camera_shake_value = shake[1]
+	camera_shake_slider.scrollable = false
+	camera_shake_slider.value_changed.connect(func(value: float):
+		camera_shake_value.text = "%d%%" % roundi(value * 100.0)
+		camera_shake_changed.emit(value))
 	third_person_toggle = CheckButton.new()
 	third_person_toggle.text = "Вид от третьего лица"
 	third_person_toggle.add_theme_font_size_override("font_size", 16)
@@ -1261,6 +1272,11 @@ func set_graphics_quality(level: int) -> void:
 func set_fov(value: float) -> void:
 	fov_slider.set_value_no_signal(value)
 	fov_value.text = "%d°" % int(value)
+
+
+func set_camera_shake(value: float) -> void:
+	camera_shake_slider.set_value_no_signal(value)
+	camera_shake_value.text = "%d%%" % roundi(camera_shake_slider.value * 100.0)
 
 
 # Kept on PC as well so the values survive in a config shared with a phone.

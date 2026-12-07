@@ -30,6 +30,9 @@ const LOOK_SPEED := 0.0024
 const DEFAULT_SENSITIVITY := 3.0
 # Base vertical field of view and its range in Settings → Video.
 const DEFAULT_FOV := 77.0
+const DEFAULT_CAMERA_SHAKE := 0.35
+const DIVE_PUSH := 6.10
+const DIVE_COAST := 3.50
 const MIN_FOV := 37.0
 const MAX_FOV := 117.0
 const AIM_NARROWING := 9.0
@@ -96,6 +99,7 @@ var crouched := false
 var standing_clearance := CapsuleShape3D.new()
 var mouse_sensitivity := DEFAULT_SENSITIVITY
 var base_fov := DEFAULT_FOV
+var camera_shake := DEFAULT_CAMERA_SHAKE
 var camera: Camera3D
 var pose: PilotPose
 var posture := Posture.UPRIGHT
@@ -120,6 +124,7 @@ var traversal_age := 0.0
 var traversal_facing := 0.0
 var traversal_stride := Vector3.ZERO
 var controlled_jump := false
+var stand_buffer := 0.0
 var sight_weight := 0.0
 var lower_weight := 0.0
 var pistol_age := 10.0
@@ -343,6 +348,7 @@ func _set_traversal(mode: int) -> void:
 	if is_multiplayer_authority():
 		net_traversal = Vector2(mode, 0.0)
 		if mode == Traversal.Mode.NONE:
+			stand_buffer = 0.0
 			camera_return = 0.91
 		elif mode == Traversal.Mode.ROLL:
 			roll_started.emit()
@@ -364,6 +370,10 @@ func _sync_traversal(delta: float) -> void:
 
 
 func _step_traversal(delta: float, jump_press: bool) -> void:
+	if jump_press and traversal in [Traversal.Mode.DIVE, Traversal.Mode.SETTLE, Traversal.Mode.DOWN]:
+		stand_buffer = 0.37
+	else:
+		stand_buffer = maxf(stand_buffer - delta, 0.0)
 	traversal_age = minf(traversal_age + delta, 60.0)
 	var speed := 0.0
 	match traversal:
@@ -371,14 +381,17 @@ func _step_traversal(delta: float, jump_press: bool) -> void:
 			var progress := Traversal.clock(traversal, traversal_age)
 			speed = lerpf(5.2, 0.45, smoothstep(0.25, 0.98, progress))
 		Traversal.Mode.DIVE:
-			speed = lerpf(4.0, 2.45, Traversal.clock(traversal, traversal_age))
+			speed = lerpf(DIVE_PUSH, DIVE_COAST, smoothstep(0.10, 0.95, Traversal.clock(traversal, traversal_age)))
 		Traversal.Mode.SETTLE:
-			speed = 2.45 * (1.0 - smoothstep(0.0, Traversal.SETTLE_TIME, traversal_age))
+			speed = DIVE_COAST * (1.0 - smoothstep(0.0, Traversal.SETTLE_TIME, traversal_age))
 		Traversal.Mode.DOWN:
-			if jump_press and is_on_floor() and _has_standing_clearance():
-				_set_traversal(Traversal.Mode.RISE)
+			if stand_buffer > 0.0 and is_on_floor():
+				stand_buffer = 0.0
+				if _place_for_rise():
+					_set_traversal(Traversal.Mode.RISE)
 		Traversal.Mode.RISE:
-			pass
+			if not _has_standing_clearance():
+				_set_traversal(Traversal.Mode.DOWN)
 	_set_stance()
 	blast_drift = blast_drift.move_toward(Vector2.ZERO, 12.0 * delta)
 	applied_drift = blast_drift
@@ -419,11 +432,43 @@ func _step_traversal(delta: float, jump_press: bool) -> void:
 	net_bank = 0.0
 
 
+# After a short low stance can approach nearer than the standing capsule,
+# search only adjacent supported positions. Never grow the capsule in
+# place into a wall, or sweep the prone body through solid geometry.
+func _place_for_rise() -> bool:
+	if _has_standing_clearance():
+		return true
+	var space := get_world_3d().direct_space_state
+	var basis_yaw := Basis(Vector3.UP, traversal_facing)
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = collider.shape
+	query.collision_mask = collision_mask
+	query.exclude = [get_rid()]
+	query.transform.origin = global_position + Vector3.UP * (collider.position.y + 0.021)
+	var heading := [Vector3.BACK, Vector3.RIGHT, Vector3.LEFT, Vector3.FORWARD,
+		Vector3(1, 0, 1), Vector3(-1, 0, 1), Vector3(1, 0, -1), Vector3(-1, 0, -1)]
+	for distance: float in [0.11, 0.19, 0.27]:
+		for direction: Vector3 in heading:
+			var offset := basis_yaw * direction.normalized() * distance
+			var at := global_position + offset
+			var support := space.intersect_ray(PhysicsRayQueryParameters3D.create(at + Vector3.UP * 0.08,
+				at + Vector3.DOWN * 0.14, collision_mask, [get_rid()]))
+			if support.is_empty() or support.normal.y < 0.66:
+				continue
+			offset.y = support.position.y + safe_margin * 1.5 - global_position.y
+			if not _standing_clear_at(global_position + offset):
+				continue
+			query.motion = offset
+			if space.cast_motion(query)[0] < 0.995:
+				continue
+			global_position += offset
+			return true
+	return false
+
+
 func _show_traversal() -> void:
 	var base := Transform3D(Basis(Vector3.UP, traversal_facing), global_position)
-	var rest := pose.frame() if traversal == Traversal.Mode.ROLL else Traversal.rest_frame(base, pose.rest, false)
-	var tuck := Traversal.rest_frame(base, pose.rest, true)
-	var frame := Traversal.frame(traversal, traversal_age, base, pose.rest, limb_mask, rest, tuck)
+	var frame := Traversal.frame(traversal, traversal_age, base, pose.rest)
 	var turn := Vector2(clampf(angle_difference(traversal_facing, net_yaw), -0.75, 0.75),
 		clampf(net_pitch, -0.35, 0.48))
 	if traversal == Traversal.Mode.ROLL:
@@ -535,6 +580,7 @@ func _update_camera(delta: float) -> void:
 	landing_impulse *= exp(-11.0 * delta)
 	camera_bank = lerpf(camera_bank, net_bank if input_enabled else 0.0, 1.0 - exp(-24.0 * delta))
 
+	var shake := camera_shake * (1.0 - 0.80 * sight_weight)
 	var camera_origin := previous_position.lerp(global_position, Engine.get_physics_interpolation_fraction())
 	var sideways := Vector3.RIGHT.rotated(Vector3.UP, view_yaw) * (sway * gait_amount * (0.53 + 0.37 * strafe_weight) - camera_bank * 0.023)
 	eye_height = lerpf(eye_height, inventory_eye_height(), 1.0 - exp(-16.0 * delta))
@@ -544,12 +590,14 @@ func _update_camera(delta: float) -> void:
 	_update_shock_fov(delta)
 	camera.fov = aimed_fov()
 	throw_recoil = move_toward(throw_recoil, 0.0, delta * 5.2)
-	var height := eye_height + rise - landing_dip - absf(camera_bank) * 0.022
+	var height := eye_height + shake * (rise - landing_dip - absf(camera_bank) * 0.022)
 	var roll := -sway * gait_amount * (0.65 + 0.37 * strafe_weight) * (1.0 - absf(camera_bank)) + deg_to_rad(3.0) * camera_bank
 	var shock_offset := Basis(Vector3.UP, view_yaw) * blast_feedback.displacement
-	var target_position := camera_origin + Vector3.UP * height + sideways + shock_offset
-	var target_rotation := Vector3(view_pitch - landing_dip * 0.43 + throw_recoil * 0.025 + stagger.x * 0.45,
-		view_yaw + shot_turn.x, roll + stagger.y * 0.44) + Vector3(shot_turn.y, 0, pistol_twist * kick * 0.013) + blast_feedback.rotation_kick + _point_camera_kick()
+	var target_position := camera_origin + Vector3.UP * height + (sideways + shock_offset) * shake
+	var look_angles := Vector3(view_pitch + shot_turn.y, view_yaw + shot_turn.x, 0.0)
+	var camera_motion := Vector3(-landing_dip * 0.43 + throw_recoil * 0.025 + stagger.x * 0.45,
+		0.0, roll + stagger.y * 0.44 + pistol_twist * kick * 0.013)
+	var target_rotation := look_angles + shake * (camera_motion + blast_feedback.rotation_kick + _point_camera_kick())
 	if traversal != Traversal.Mode.NONE:
 		var stunt := Traversal.camera_values(traversal, traversal_age)
 		if traversal == Traversal.Mode.RISE and crouched:
@@ -561,8 +609,8 @@ func _update_camera(delta: float) -> void:
 		var wall := get_world_3d().direct_space_state.intersect_ray(
 			PhysicsRayQueryParameters3D.create(camera_origin + Vector3.UP * 0.17, camera_origin + eye_offset, 1))
 		target_position = camera_origin + eye_offset if wall.is_empty() else wall.position + wall.normal * 0.048
-		target_rotation.x = clampf(view_pitch + stunt.y, -0.95, 0.8)
-		target_rotation.z = stunt.z
+		target_rotation.x = clampf(view_pitch + stunt.y * camera_shake, -1.32, 1.32)
+		target_rotation.z = stunt.z * camera_shake
 	camera_return *= exp(-12.0 * delta)
 	var blend := (1.0 - exp(-27.0 * delta)) if traversal != Traversal.Mode.NONE else 1.0 - camera_return
 	view_xform.origin = view_xform.origin.lerp(target_position, blend)
@@ -576,9 +624,15 @@ func aimed_fov() -> float:
 
 
 func _update_shock_fov(delta: float) -> void:
-	var target := 11.0 * smoothstep(0.12, 1.0, blast_feedback.impairment) if not critical else 0.0
+	var target := 11.0 * camera_shake * smoothstep(0.12, 1.0, blast_feedback.impairment) if not critical else 0.0
 	shock_fov = lerpf(shock_fov, target, 1.0 - exp(-delta * (10.0 if target > shock_fov else 5.0)))
 	if shock_fov < 0.01:
+		shock_fov = 0.0
+
+
+func set_camera_shake(value: float) -> void:
+	camera_shake = clampf(value, 0.0, 1.0) if is_finite(value) else DEFAULT_CAMERA_SHAKE
+	if camera_shake == 0.0:
 		shock_fov = 0.0
 
 
@@ -845,8 +899,10 @@ func _display_physical_pose(delta: float) -> void:
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
 	if not hit.is_empty():
 		eye = hit.position + hit.normal * 0.045
-	view_xform.origin = view_xform.origin.lerp(eye + desired * blast_feedback.displacement, blend)
-	var camera_basis := desired * Basis.from_euler(blast_feedback.rotation_kick + _point_camera_kick())
+	view_xform.origin = view_xform.origin.lerp(eye + desired * blast_feedback.displacement * camera_shake, blend)
+	var horizon := Basis.from_euler(Vector3(pitch * 0.50, yaw, 0.0))
+	var camera_basis := horizon.slerp(desired, lerpf(0.20, 1.0, camera_shake)).orthonormalized()
+	camera_basis *= Basis.from_euler((blast_feedback.rotation_kick + _point_camera_kick()) * camera_shake)
 	view_xform.basis = view_xform.basis.orthonormalized().slerp(camera_basis.orthonormalized(), blend).orthonormalized()
 	_place_camera(delta)
 
@@ -886,8 +942,8 @@ func _display_prone(delta: float) -> void:
 	if not hit.is_empty():
 		eye = hit.position + hit.normal * 0.045
 	var view := Basis.from_euler(Vector3(pitch + shot_turn.y, yaw + shot_turn.x, pistol_twist * kick * 0.013))
-	view_xform.origin = view_xform.origin.lerp(eye + view * blast_feedback.displacement, blend)
-	view_xform.basis = view_xform.basis.slerp(view * Basis.from_euler(blast_feedback.rotation_kick + _point_camera_kick()), blend).orthonormalized()
+	view_xform.origin = view_xform.origin.lerp(eye + view * blast_feedback.displacement * camera_shake, blend)
+	view_xform.basis = view_xform.basis.slerp(view * Basis.from_euler((blast_feedback.rotation_kick + _point_camera_kick()) * camera_shake), blend).orthonormalized()
 	_place_camera(delta)
 
 
@@ -925,13 +981,17 @@ func _set_crouched(value: bool) -> void:
 
 
 func _has_standing_clearance() -> bool:
+	return _standing_clear_at(global_position)
+
+
+func _standing_clear_at(at: Vector3) -> bool:
 	standing_clearance.height = STANDING_HEIGHT - Limbs.height_drop(limb_mask)
 	var query := PhysicsShapeQueryParameters3D.new()
 	query.shape = standing_clearance
 	query.collision_mask = collision_mask
 	query.exclude = [get_rid()]
 	# Lift the test capsule slightly to avoid treating floor contact as an obstruction.
-	query.transform.origin = global_position + Vector3.UP * (standing_clearance.height * 0.5 + safe_margin * 2.0)
+	query.transform.origin = at + Vector3.UP * (standing_clearance.height * 0.5 + safe_margin * 2.0)
 	return get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
 
 
@@ -1113,10 +1173,18 @@ func _boom_room(origin: Vector3, motion: Vector3) -> float:
 # still traces the shot from the eyes and it lands under the crosshair.
 func aim_look() -> Vector2:
 	var look := Vector2(view_yaw + shot_turn.x, view_pitch + shot_turn.y)
-	if not camera or boom_length < 0.3:
+	if not camera or boom_weight < 0.1:
 		return look
-	var point := crosshair_point()
+	# Resolve the third-person aim using a steady boom. Cosmetic shake
+	# must not change the direction used for a shot.
 	var eye := shot_eye()
+	var steady := Basis.from_euler(Vector3(look.y, look.x, 0.0))
+	var boom := steady * BOOM_OFFSET.lerp(BOOM_AIM_OFFSET, sight_weight)
+	var boom_motion := boom * boom_weight
+	var reach := minf(boom_motion.length(), _boom_room(eye, boom_motion))
+	if reach < 0.3:
+		return look
+	var point := _crosshair_from(eye + boom.normalized() * reach, -steady.z)
 	if eye.distance_to(point) < 0.9:
 		return look
 	var direction := eye.direction_to(point)
@@ -1124,8 +1192,10 @@ func aim_look() -> Vector2:
 
 
 func crosshair_point() -> Vector3:
-	var from := camera.global_position
-	var forward := -camera.global_basis.z
+	return _crosshair_from(camera.global_position, -camera.global_basis.z)
+
+
+func _crosshair_from(from: Vector3, forward: Vector3) -> Vector3:
 	# Walls and other pilots' capsules, never the own one.
 	var ray := PhysicsRayQueryParameters3D.create(from, from + forward * AIM_REACH, 3, [get_rid()])
 	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
@@ -1194,7 +1264,7 @@ func _sound_cues(delta: float) -> void:
 	var phase := pose.stride_phase
 	var speed := net_speed
 	var stepped := false
-	if grounded and speed > 0.35 and pose.stride_amount > 0.08:
+	if traversal == Traversal.Mode.NONE and grounded and speed > 0.35 and pose.stride_amount > 0.08:
 		var half_before := floori(stride_before / PI)
 		var half_now := floori(phase / PI)
 		stepped = half_before != half_now
@@ -1255,4 +1325,4 @@ func _sway_hands(view: Transform3D, delta: float) -> Transform3D:
 	var aimed_step := gait_amount * sight_weight
 	offset += Vector3(sin(gait_phase) * (0.32 + 0.35 * strafe_weight),
 		-cos(gait_phase * 2.0) * 0.60, absf(sin(gait_phase)) * 0.25) * aimed_step
-	return Transform3D(Basis.from_euler(tilt), offset) * view
+	return Transform3D(Basis.from_euler(tilt * camera_shake), offset * camera_shake) * view

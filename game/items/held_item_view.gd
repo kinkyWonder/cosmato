@@ -63,6 +63,7 @@ func present(next_kind: int, pose: Transform3D, hand: int, two_hands: bool, visi
 		_fit(sleeves[side], shoulder, elbow, 0.26)
 		_fit(forearms[side], elbow, wrist, 0.25)
 		hands[side].position = wrist
+		hands[side].rotation = Vector3.ZERO
 
 
 func _build_charge_grip(side: int) -> Node3D:
@@ -97,27 +98,44 @@ func present_traversal(mode: int, age: float, mask: int) -> void:
 	var t := Traversal.clock(mode, age)
 	for side in range(2):
 		var sign := side * 2.0 - 1.0
-		var spread := 0.22
-		var wrist := Vector3(sign * spread, -0.27, -0.40)
+		var palm := Vector3(sign * 0.235, -0.29, -0.415)
+		var wrist := palm
+		var palm_tilt := -0.48
 		match mode:
 			Traversal.Mode.ROLL:
-				wrist = Vector3(sign * (0.25 - sin(t * PI) * 0.08), -0.47 + sin(t * PI) * 0.23, -0.26 - sin(t * PI) * 0.12)
+				var fold := smoothstep(0.06, 0.28, t) * (1.0 - smoothstep(0.63, 1.0, t))
+				var brace := sin(t * PI) * (1.0 if side == 0 else 0.82)
+				wrist = Vector3(sign * (0.25 - fold * 0.075), -0.53 + brace * 0.29, -0.28 - 0.11 * fold)
+				palm_tilt = lerpf(0.0, -0.78, fold)
 			Traversal.Mode.DIVE:
-				wrist = Vector3(sign * 0.24, lerpf(-0.49, -0.22, smoothstep(0.0, 0.8, t)), lerpf(-0.26, -0.52, smoothstep(0.0, 0.8, t)))
+				var reach := sin(t * PI)
+				wrist = Vector3(sign * 0.245, -0.50, -0.22).lerp(
+					palm + Vector3(0, 0.045, -0.085), smoothstep(0.04, 0.92, t))
+				wrist += Vector3(sign * 0.022, 0.026, -0.11) * reach
+				palm_tilt = -0.58 * t
 			Traversal.Mode.SETTLE:
-				wrist = Vector3(sign * 0.24, -0.22 - 0.055 * sin(t * PI), lerpf(-0.52, -0.40, smoothstep(0.0, 1.0, t)))
+				var impact := sin(t * PI) * (1.0 - t)
+				wrist = palm + Vector3(sign * 0.015, 0.045, -0.085) * (1.0 - smoothstep(0.05, 0.92, t))
+				wrist.y -= impact * 0.085
 			Traversal.Mode.DOWN:
 				wrist.y += sin(age * 2.4) * 0.006
 			Traversal.Mode.RISE:
-				var push := smoothstep(0.0, 0.43, t)
-				wrist = Vector3(sign * (spread + 0.04 * push), lerpf(-0.27, -0.52, push), lerpf(-0.40, -0.26, push))
+				var press := smoothstep(0.03, 0.34, t)
+				var lift := smoothstep(0.29, 0.66, t) if side == 0 else smoothstep(0.23, 0.56, t)
+				var balance := sin(lift * PI)
+				wrist += Vector3(sign * 0.026, -0.10, 0.014) * press
+				wrist = wrist.lerp(Vector3(sign * 0.30, -0.59, -0.23), lift)
+				wrist += Vector3(sign * 0.055, 0.12, -0.025) * balance
+				palm_tilt = lerpf(-0.54, 0.20, lift)
 		var loss := Limbs.loss(mask, side)
 		charge_grips[side].visible = false
 		sleeves[side].visible = loss != Limbs.Loss.WHOLE
 		forearms[side].visible = loss <= Limbs.Loss.TIP
 		hands[side].visible = loss == Limbs.Loss.INTACT
 		var shoulder := Vector3(sign * 0.25, -0.41, 0.02)
-		var elbow := Motion.elbow_at(shoulder, wrist, Vector3(sign * 0.65, -1.0, 0.1), 0.265, 0.26)
+		wrist = shoulder + (wrist - shoulder).limit_length(0.524)
+		var elbow := Motion.elbow_at(shoulder, wrist, Vector3(sign * 0.82, -0.7, 0.2), 0.265, 0.26)
 		_fit(sleeves[side], shoulder, elbow, 0.26)
 		_fit(forearms[side], elbow, wrist, 0.25)
 		hands[side].position = wrist
+		hands[side].rotation = Vector3(palm_tilt, 0.0, sign * 0.09)

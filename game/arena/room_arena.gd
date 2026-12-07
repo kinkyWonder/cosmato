@@ -411,7 +411,8 @@ func _detonate(body: RigidBody3D) -> void:
 	var rectangular := not room.has_meta("frigate_map")
 	var cover_changes: Array[Vector2i] = room.cover_blast_changes(space, origin)
 	var fragment_random := RandomNumberGenerator.new()
-	fragment_random.seed = rng.randi()
+	var burst_seed := rng.randi()
+	var wall_cues: Array[Vector3] = []
 	for child in players.get_children():
 		var pilot := child as Player
 		if not pilot or pilot.is_queued_for_deletion():
@@ -426,7 +427,8 @@ func _detonate(body: RigidBody3D) -> void:
 		var distance := radial.length()
 		if distance >= WAVE_RADIUS:
 			continue
-		var parts := Damage.blast_parts(space, origin, frame, pilot.limb_mask)
+		var initial_mask := pilot.limb_mask
+		var parts := Damage.blast_parts(space, origin, frame, initial_mask)
 		var book := _book(peer_id, pilot)
 		var body_open := _body_exposure(parts, false)
 		var head_open := _body_exposure(parts, true)
@@ -460,9 +462,15 @@ func _detonate(body: RigidBody3D) -> void:
 		if newly_critical:
 			_make_critical(peer_id, pilot, book, charge.owner_id)
 		apply_hit(pilot, point, impulse, contacts, shock, critical or Wave.damage_at(distance) * body_open >= 2.4, echo)
-		var fragments := Wave.fragment_contacts(space, origin, peer_id, frame, pilot.limb_mask, fragment_random)
+		# Independent seeded streams prevent a third pilot or disconnect from
+		# changing this pilot's response to the same in-game event.
+		fragment_random.seed = hash(Vector2i(burst_seed, peer_id))
+		var fragments := Wave.fragment_contacts(space, origin, peer_id, frame, initial_mask, fragment_random, wall_cues)
 		var marks: Array[Dictionary] = []
 		for hit in fragments:
+			# Blast may already have removed the struck limb since the snapshot.
+			if not Limbs.has_part(pilot.limb_mask, int(hit.part)):
+				continue
 			book.add(int(hit.part), float(hit.amount))
 			marks.append({"id": next_puncture, "profile": "arcade_fragment", "part": hit.part,
 				"entry": hit.entry, "inner": hit.inner, "exit": hit.exit, "outer": hit.outer,
@@ -475,6 +483,8 @@ func _detonate(body: RigidBody3D) -> void:
 			_split_fatal_suit(peer_id, book, charge, body_open)
 		if not parts.is_empty() or not marks.is_empty():
 			_send_vitals(peer_id, book)
+	if not wall_cues.is_empty():
+		receive_fragment_walls.rpc(origin, PackedVector3Array(wall_cues))
 	# Clients apply the same state changes after observing this blast's results.
 	if not cover_changes.is_empty():
 		receive_cover_changes.rpc(cover_changes)
@@ -501,30 +511,62 @@ func receive_fragments(peer_id: int, life: int, origin: Vector3, marks: Array) -
 		_fragment_trail(origin, Vector3(mark.world))
 
 
-func _fragment_trail(origin: Vector3, end: Vector3) -> void:
+@rpc("authority", "call_local", "reliable")
+func receive_fragment_walls(origin: Vector3, contacts: PackedVector3Array) -> void:
+	for index in range(mini(contacts.size(), Wave.FRAGMENT_WALL_CUES)):
+		_fragment_trail(origin, contacts[index], true)
+
+
+func _fragment_trail(origin: Vector3, end: Vector3, at_wall := false) -> void:
 	var delta := end - origin
-	if delta.length_squared() < 0.02:
+	var distance := delta.length()
+	if distance < 0.10:
 		return
 	var trail := MeshInstance3D.new()
 	var shape := BoxMesh.new()
-	shape.size = Vector3(0.018, 0.018, minf(delta.length() * 0.36, 0.52))
+	shape.size = Vector3(0.021, 0.021, minf(distance * 0.34, 0.55))
 	var material := StandardMaterial3D.new()
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.albedo_color = Color("#eed8a0a6")
+	material.albedo_color = Color("#ffc879d9") if at_wall else Color("#ffedc5e0")
 	trail.mesh = shape
 	trail.material_override = material
 	trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	effects.add_child(trail)
-	var direction := delta.normalized()
+	var direction := delta / distance
 	var up := Vector3.RIGHT if absf(direction.dot(Vector3.UP)) > 0.90 else Vector3.UP
-	var start := origin + delta * 0.18
-	var finish := end - direction * shape.size.z * 0.5
+	var start := origin + direction * shape.size.z * 0.5
+	var finish := end - direction * (shape.size.z * 0.5 + 0.008)
 	trail.global_transform = Transform3D(Basis.looking_at(direction, up), start)
 	var animation := trail.create_tween().set_parallel(true)
-	animation.tween_property(trail, "global_position", finish, 0.08)
-	animation.tween_property(material, "albedo_color:a", 0.0, 0.10)
+	animation.tween_property(trail, "global_position", finish, 0.11)
+	animation.tween_property(material, "albedo_color:a", 0.0, 0.12).set_delay(0.055)
 	animation.chain().tween_callback(trail.queue_free)
+	if at_wall:
+		# Keep the tiny marker on the near side of the impact surface.
+		_wall_shard_flash(end - direction * 0.045)
+
+
+func _wall_shard_flash(at: Vector3) -> void:
+	var light_mark := MeshInstance3D.new()
+	var shape := SphereMesh.new()
+	shape.radius = 0.045
+	shape.height = 0.09
+	shape.radial_segments = 5
+	shape.rings = 2
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.albedo_color = Color("#ffd079d9")
+	light_mark.mesh = shape
+	light_mark.material_override = material
+	light_mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	effects.add_child(light_mark)
+	light_mark.global_position = at
+	var animation := light_mark.create_tween().set_parallel(true)
+	animation.tween_property(light_mark, "scale", Vector3.ONE * 0.15, 0.095).set_delay(0.10)
+	animation.tween_property(material, "albedo_color:a", 0.0, 0.095).set_delay(0.10)
+	animation.chain().tween_callback(light_mark.queue_free)
 
 
 func _blast_head_critical(book: Damage, parts: Array[Dictionary]) -> bool:

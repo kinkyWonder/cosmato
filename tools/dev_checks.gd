@@ -65,6 +65,32 @@ func run() -> void:
 		== Quality.Preset.HIGH, "graphics choice persists")
 	game._load_settings()
 	expect(ui.quality_options.selected == Quality.Preset.HIGH, "saved preset is restored on profile reload")
+	var had_shake_key := video_config.has_section_key("video", "camera_shake")
+	var initial_shake: float = game.camera_shake
+	expect(had_shake_key or is_equal_approx(initial_shake, 0.35), "older profiles get 35 percent camera shake")
+	expect(ui.camera_shake_slider.is_visible_in_tree()
+		and is_equal_approx(ui.camera_shake_slider.value, initial_shake)
+		and (not ui.mobile or ui.camera_shake_slider.custom_minimum_size.y >= 56.0),
+		"camera shake is shown in graphics/video with a touch-friendly target")
+	ui.camera_shake_slider.value = 0.62
+	ui.camera_shake_slider.value = 0.0
+	expect(is_zero_approx(game.camera_shake) and ui.camera_shake_value.text == "0%"
+		and game.camera_shake_dirty, "zero applies before the settings write")
+	var shake_before_deadline := ConfigFile.new()
+	expect(shake_before_deadline.load("user://settings.cfg") == OK
+		and shake_before_deadline.has_section_key("video", "camera_shake") == had_shake_key
+		and is_equal_approx(float(shake_before_deadline.get_value("video", "camera_shake", initial_shake)), initial_shake),
+		"rapid slider changes are not written synchronously")
+	await create_timer(0.42).timeout
+	var shake_saved := ConfigFile.new()
+	expect(shake_saved.load("user://settings.cfg") == OK and shake_saved.has_section_key("video", "camera_shake")
+		and is_zero_approx(float(shake_saved.get_value("video", "camera_shake", -1.0))) and not game.camera_shake_dirty,
+		"debounce flushes the latest camera shake value, including zero")
+	game._load_settings()
+	expect(is_zero_approx(game.camera_shake) and is_zero_approx(ui.camera_shake_slider.value),
+		"zero survives profile reload")
+	ui.camera_shake_slider.value = initial_shake
+	game._save_settings()
 	expect(ui.settings_docked and ui.deck.settings_host.is_ancestor_of(ui.settings_scroll)
 		and ui.settings_scroll.size.y > 130.0, "settings are docked with the pilot still visible")
 	ui.deck.settings_nav[1].pressed.emit()
@@ -167,6 +193,13 @@ func run() -> void:
 					break
 				await create_timer(0.1).timeout
 			expect(paired, "desktop and touch preview joined the same room")
+			if paired:
+				expect(is_equal_approx(game.local_player.camera_shake, game.camera_shake), "new players inherit the saved local preference")
+				var match_shake: float = game.camera_shake
+				ui.camera_shake_slider.value = 0.0
+				expect(is_zero_approx(game.local_player.camera_shake), "camera shake changes on the active player")
+				ui.camera_shake_slider.value = match_shake
+				game._save_settings()
 			if paired and args.has("--hit-diagnostics"):
 				await hit_cases(game, host)
 			if paired and args.has("--round-rules"):
@@ -323,6 +356,7 @@ func check_fatal_view(game: Node) -> void:
 		expect(pilot.arena_life == life, "gear and life stay unchanged through the fade")
 	expect(await wait_until(func() -> bool: return pilot.arena_life == life + 1), "automatic respawn advances life once")
 	expect(Time.get_ticks_msec() - started >= 7100, "fatal sequence lasts about two seconds longer")
+	expect(is_equal_approx(pilot.camera_shake, game.camera_shake), "respawn keeps the local camera shake setting")
 	expect(not pilot.critical and pilot.critical_ground_age < 0.0 and not pilot.vision.overlay.visible
 		and is_equal_approx(pilot.camera.fov, pilot.base_fov), "respawn restores view and clears the effect")
 

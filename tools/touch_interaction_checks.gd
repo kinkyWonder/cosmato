@@ -151,7 +151,7 @@ func run() -> void:
 	await frames(55)
 	expect(host.traversal == Move.Mode.DOWN, "double-tapping the phone jump button dives")
 	await touch_tap(touch, "jump", 22)
-	await frames(52)
+	await frames(60)
 	expect(host.traversal == Move.Mode.NONE, "jump touch gets up again")
 
 	await create_timer(0.65).timeout
