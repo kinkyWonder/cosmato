@@ -159,6 +159,13 @@ func _build_lights() -> void:
 	key.light_color = Color("#ffe6d4")
 	key.light_energy = 1.06
 	key.shadow_enabled = true
+	# Tight shadow coverage: the miniature scene does not need the default
+	# outdoor range, which wastes precision and makes the silhouette jagged.
+	key.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	key.directional_shadow_max_distance = 15.0
+	key.shadow_normal_bias = 0.62
+	key.shadow_opacity = 0.78
+	key.add_to_group("cosmato_quality_shadow")
 	add_child(key)
 	_point(Vector3(1.8, 2.1, -0.9), Color("#d5def9"), 1.02, 5.0)
 	_point(Vector3(-2.2, 1.2, 0.9), Color("#fd9b57"), 0.76, 4.3)

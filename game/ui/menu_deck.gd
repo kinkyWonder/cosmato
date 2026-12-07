@@ -14,6 +14,7 @@ const HEADGEAR := ["Базовый", "Ушки", "Кепка", "Гарнитур
 
 var stage: Node3D
 var viewport_box: SubViewportContainer
+var stage_viewport: SubViewport
 var header: PanelContainer
 var content_box: PanelContainer
 var content: VBoxContainer
@@ -58,6 +59,7 @@ func _build() -> void:
 	add_child(viewport_box)
 	viewport_box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var viewport := SubViewport.new()
+	stage_viewport = viewport
 	viewport.own_world_3d = true
 	viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	viewport_box.add_child(viewport)
@@ -69,7 +71,7 @@ func _build() -> void:
 	var nav := HBoxContainer.new()
 	nav.add_theme_constant_override("separation", 9)
 	header.add_child(nav)
-	brand = Chrome.label("◓  ROOMLINK", 21)
+	brand = Chrome.label("◓  Cosmato", 21)
 	brand.custom_minimum_size.x = 175
 	nav.add_child(brand)
 	for title in ["Играть", "Снаряжение", "Настройки"]:

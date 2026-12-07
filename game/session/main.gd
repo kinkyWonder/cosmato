@@ -1,6 +1,7 @@
 extends Node
 
 const Models := preload("res://game/player/models.gd")
+const Graphics := preload("res://game/ui/render_quality.gd")
 const LanDiscovery := preload("res://game/network/lan_discovery.gd")
 const Player := preload("res://game/player/player.gd")
 const PlayerScene := preload("res://game/player/player.tscn")
@@ -33,6 +34,7 @@ var settings := ConfigFile.new()
 var controls := Controls.new()
 var sensitivity := Player.DEFAULT_SENSITIVITY
 var field_of_view := Player.DEFAULT_FOV
+var graphics_quality := Graphics.Preset.HIGH
 # Phone settings; stored on PC too so a shared config keeps them.
 var mobile := MobileSettings.new()
 var join_remaining := 0.0
@@ -69,6 +71,7 @@ func _ready() -> void:
 	ui.exit_requested.connect(_leave_room)
 	ui.sensitivity_changed.connect(_set_sensitivity)
 	ui.fov_changed.connect(_set_fov)
+	ui.graphics_changed.connect(_set_graphics_quality)
 	ui.binding_changed.connect(_save_binding)
 	ui.bindings_reset.connect(_reset_bindings)
 	ui.audio_changed.connect(_set_audio)
@@ -294,7 +297,7 @@ func receive_cover(layout: PackedVector3Array, cover_states: PackedByteArray) ->
 @rpc("authority", "call_remote", "reliable")
 func join_rejected(host_version: String) -> void:
 	if session == Session.JOINING:
-		_leave_room("Несовместимый сетевой протокол. У хоста %s, у тебя %s. Запусти совместимые сборки RoomLink."
+		_leave_room("Несовместимый сетевой протокол. У хоста %s, у тебя %s. Запусти совместимые сборки Cosmato."
 			% [host_version, LanDiscovery.wire_version()])
 
 
@@ -459,7 +462,9 @@ func _send_chat(text: String) -> void:
 
 
 func _load_settings() -> void:
+	graphics_quality = Graphics.default_for_phone(ui.touch != null)
 	if settings.load(SETTINGS_PATH) == OK:
+		graphics_quality = int(_stored_float("video", "graphics_quality", graphics_quality, Graphics.Preset.LOW, Graphics.Preset.HIGH))
 		var stored: Variant = settings.get_value("controls", "mouse_sensitivity", Player.DEFAULT_SENSITIVITY)
 		if (stored is float or stored is int) and is_finite(float(stored)):
 			sensitivity = clampf(float(stored), 0.5, 6.0)
@@ -490,6 +495,7 @@ func _load_settings() -> void:
 	ui.refresh_bindings()
 	ui.set_sensitivity(sensitivity)
 	ui.set_fov(field_of_view)
+	_apply_graphics_quality()
 	ui.set_touch_settings(mobile.look, mobile.button_scale, mobile.opacity)
 
 
@@ -567,6 +573,18 @@ func _set_sensitivity(value: float) -> void:
 		local_player.mouse_sensitivity = value
 	settings.set_value("controls", "mouse_sensitivity", value)
 	_save_settings()
+
+
+func _set_graphics_quality(value: int) -> void:
+	graphics_quality = Graphics.normalize(value)
+	_apply_graphics_quality()
+	settings.set_value("video", "graphics_quality", graphics_quality)
+	_save_settings()
+
+
+func _apply_graphics_quality() -> void:
+	ui.set_graphics_quality(graphics_quality)
+	Graphics.apply(graphics_quality, get_viewport(), ui.deck.stage_viewport, get_tree())
 
 
 func _set_fov(value: float) -> void:

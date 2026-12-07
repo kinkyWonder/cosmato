@@ -1,6 +1,6 @@
 # Звуки и лицензии
 
-Звуки RoomLink используют открытые записи и процедурные эффекты. Собственные эффекты генерируются скриптом [`tools/synth_sounds.py`](tools/synth_sounds.py). Записи подготавливаются скриптом [`tools/prepare_combat_audio.py`](tools/prepare_combat_audio.py) в моно PCM 44,1 кГц.
+Звуки Cosmato используют открытые записи и процедурные эффекты. Собственные эффекты генерируются скриптом [`tools/synth_sounds.py`](tools/synth_sounds.py). Записи подготавливаются скриптом [`tools/prepare_combat_audio.py`](tools/prepare_combat_audio.py) в моно PCM 44,1 кГц.
 
 Лицензия звуков и скрипта генерации: **CC0 1.0** (общественное достояние, <https://creativecommons.org/publicdomain/zero/1.0/>).
 

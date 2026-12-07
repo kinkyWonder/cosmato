@@ -198,6 +198,7 @@ func _add_ceiling_light(x: float) -> void:
 	light.light_size = 0.19
 	light.omni_range = 16.0
 	light.shadow_enabled = true
+	light.add_to_group("cosmato_quality_shadow")
 	add_child(light)
 
 

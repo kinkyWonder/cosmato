@@ -1,10 +1,20 @@
-# RoomLink
+# Cosmato
 
 Игра для двух игроков по локальной сети или VPN. Игроки выбирают цвет пилота и встречаются на одной арене со случайными укрытиями.
 
 ## Главное меню
 
 На вкладке **Играть** показываются только реальные LAN-комнаты с кнопкой входа; создание и прямой IP вынесены в отдельную полосу. Во вкладке **Снаряжение** цвет и головной убор сохраняются сразу, видны на сидящем пилоте и на персонаже в матче. Во вкладке **Настройки** используются те же рабочие настройки, что в меню паузы; телефонный режим делает ползунки и кнопки крупнее, а узкий экран переносит панель под пилота.
+
+## Качество графики
+
+В **Настройки → Графика** есть три уровня, применяются сразу и сохраняются:
+
+- **Низкое** — динамические тени и MSAA выключены.
+- **Среднее** — MSAA 2× и динамические тени, по умолчанию на Android.
+- **Высокое** — MSAA 4× и более детальные тени, по умолчанию на ПК.
+
+Настройка действует и на ангар в меню, и на матч. На старых GPU высокий режим может снизить частоту кадров. Переименование не меняет Android ID приложения, сетевой протокол и расположение существующих сохранений.
 
 ## Запуск
 
@@ -52,10 +62,10 @@
 
 ## Экспорт для Windows
 
-Установи шаблоны экспорта той же версии, что и редактор Godot. Открой **Проект → Экспорт**, выбери пресет **Windows Desktop** и экспортируй в `build/RoomLink.exe`. При доступном в PATH Godot тот же пресет можно запустить из корня репозитория.
+Установи шаблоны экспорта той же версии, что и редактор Godot. Открой **Проект → Экспорт**, выбери пресет **Windows Desktop** и экспортируй в `build/Cosmato.exe`. При доступном в PATH Godot тот же пресет можно запустить из корня репозитория.
 
 ```powershell
-godot --headless --path . --export-release "Windows Desktop" build/RoomLink.exe
+godot --headless --path . --export-release "Windows Desktop" build/Cosmato.exe
 ```
 
 ## Android
@@ -69,8 +79,8 @@ godot --headless --path . --export-release "Windows Desktop" build/RoomLink.exe
 3. Выбери пресет **Android** (пакет `com.kinkywonder.roomlink`, arm64-v8a для телефона и x86_64 для эмулятора, горизонтальная ориентация, разрешения INTERNET, ACCESS_NETWORK_STATE, ACCESS_WIFI_STATE и CHANGE_WIFI_MULTICAST_STATE) и экспортируй APK. Из командной строки:
 
 ```bash
-godot --headless --path . --export-debug "Android" build/RoomLink-android-debug.apk
-adb install -r build/RoomLink-android-debug.apk
+godot --headless --path . --export-debug "Android" build/Cosmato-android-debug.apk
+adb install -r build/Cosmato-android-debug.apk
 ```
 
 Для публикации нужен собственный release-ключ в настройках пресета или в переменных `GODOT_ANDROID_KEYSTORE_RELEASE_PATH`, `GODOT_ANDROID_KEYSTORE_RELEASE_USER` и `GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD`.

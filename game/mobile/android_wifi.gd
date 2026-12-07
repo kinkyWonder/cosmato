@@ -17,7 +17,7 @@ static func hold_multicast(enabled: bool) -> bool:
 		lock = _create_lock()
 		if lock == null:
 			failed = true
-			push_warning("RoomLink: Wi-Fi multicast lock unavailable; LAN discovery may not see rooms.")
+			push_warning("Cosmato: Wi-Fi multicast lock unavailable; LAN discovery may not see rooms.")
 			return false
 	if lock == null:
 		return false

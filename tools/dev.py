@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Shared RoomLink developer entry point (Windows, Linux and macOS)."""
+"""Shared Cosmato developer entry point (Windows, Linux and macOS)."""
 import argparse
 import json
 import os
@@ -13,8 +13,8 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT / "tools"
 OUTPUTS = {
-    "windows": ("--export-release", "Windows Desktop", "RoomLink.exe"),
-    "android": ("--export-debug", "Android", "RoomLink-android-debug.apk"),
+    "windows": ("--export-release", "Windows Desktop", "Cosmato.exe"),
+    "android": ("--export-debug", "Android", "Cosmato-android-debug.apk"),
 }
 
 

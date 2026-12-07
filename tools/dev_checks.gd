@@ -42,6 +42,29 @@ func run() -> void:
 	ui.deck.show_tab(2)
 	await process_frame
 	await process_frame
+	const Quality := preload("res://game/ui/render_quality.gd")
+	expect(str(ProjectSettings.get_setting("application/config/name")) == "Cosmato"
+		and "Cosmato" in ui.deck.brand.text, "Cosmato window and lobby branding")
+	var default_quality := Quality.default_for_phone(ui.mobile != null)
+	var initial_quality := int(appearance.get_value("video", "graphics_quality", default_quality))
+	expect(game.graphics_quality == initial_quality and ui.quality_options.selected == initial_quality,
+		"startup respects saved graphics or chooses the platform default")
+	ui.quality_options.item_selected.emit(Quality.Preset.LOW)
+	expect(root.msaa_3d == Viewport.MSAA_DISABLED and ui.deck.stage_viewport.msaa_3d == Viewport.MSAA_DISABLED,
+		"low disables MSAA in the match and independent menu viewport")
+	for light in get_nodes_in_group(Quality.SHADOW_GROUP):
+		expect(not light.shadow_enabled, "low disables the dynamic shadow casters")
+	ui.quality_options.item_selected.emit(Quality.Preset.HIGH)
+	expect(root.msaa_3d == Viewport.MSAA_4X and ui.deck.stage_viewport.msaa_3d == Viewport.MSAA_4X
+		and root.positional_shadow_atlas_size == 4096,
+		"high enables 4x MSAA and the larger arena shadow atlas")
+	for light in get_nodes_in_group(Quality.SHADOW_GROUP):
+		expect(light.shadow_enabled, "high restores the dynamic shadow casters")
+	var video_config := ConfigFile.new()
+	expect(video_config.load("user://settings.cfg") == OK and video_config.get_value("video", "graphics_quality", -1)
+		== Quality.Preset.HIGH, "graphics choice persists")
+	game._load_settings()
+	expect(ui.quality_options.selected == Quality.Preset.HIGH, "saved preset is restored on profile reload")
 	expect(ui.settings_docked and ui.deck.settings_host.is_ancestor_of(ui.settings_scroll)
 		and ui.settings_scroll.size.y > 130.0, "settings are docked with the pilot still visible")
 	ui.deck.settings_nav[1].pressed.emit()

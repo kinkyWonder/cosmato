@@ -10,6 +10,7 @@ signal room_refresh_requested
 signal exit_requested
 signal sensitivity_changed(value: float)
 signal fov_changed(value: float)
+signal graphics_changed(preset: int)
 signal binding_changed(action: String, code: int)
 signal bindings_reset
 signal touch_settings_changed(look_sensitivity: float, button_scale: float, opacity: float)
@@ -25,6 +26,7 @@ const Inventory := preload("res://game/items/room_inventory.gd")
 const Controls := preload("res://game/ui/room_controls.gd")
 const Deck := preload("res://game/ui/menu_deck.gd")
 const MenuSkin := preload("res://game/ui/menu_chrome.gd")
+const Graphics := preload("res://game/ui/render_quality.gd")
 const SLOT_SIZE := 46.0
 const SLOT_GAP := 8
 const RoomChatView := preload("res://game/ui/room_chat_view.gd")
@@ -90,6 +92,8 @@ var settings_layer: Control
 var settings_categories: Control
 var controls_page: Control
 var video_page: Control
+var quality_options: OptionButton
+var quality_caption: Label
 var fov_slider: HSlider
 var fov_value: Label
 var binding_status: Label
@@ -672,7 +676,21 @@ func _build_settings() -> void:
 
 	var video := _card(center, 440)
 	video_page = video.get_parent()
-	_label(video, "Видео", 32)
+	_label(video, "Графика", 32)
+	_label(video, "Качество графики", 16, MUTED)
+	quality_options = OptionButton.new()
+	quality_options.custom_minimum_size.y = 43.0
+	quality_options.add_theme_font_size_override("font_size", 17)
+	for index in range(Graphics.LABELS.size()):
+		quality_options.add_item(Graphics.LABELS[index], index)
+	var options_popup := quality_options.get_popup()
+	options_popup.add_theme_constant_override("v_separation", 13)
+	quality_options.item_selected.connect(func(index: int):
+		graphics_changed.emit(quality_options.get_item_id(index)))
+	video.add_child(quality_options)
+	quality_caption = _label(video, "", 15, MUTED)
+	quality_caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	set_graphics_quality(Graphics.Preset.HIGH)
 	var fov_row := HBoxContainer.new()
 	video.add_child(fov_row)
 	var fov_caption := _label(fov_row, "Поле зрения (по вертикали)", 16, MUTED)
@@ -954,6 +972,11 @@ func _restyle_settings() -> void:
 				node.add_theme_font_size_override("font_size", 22)
 		elif node is Label and mobile:
 			node.add_theme_font_size_override("font_size", maxi(22, node.get_theme_font_size("font_size")))
+	if mobile:
+		quality_options.custom_minimum_size.y = deck.touch_height()
+		var popup := quality_options.get_popup()
+		popup.add_theme_font_size_override("font_size", 23)
+		popup.add_theme_constant_override("v_separation", maxi(22, int(deck.touch_height()) - 25))
 	for nav in deck.settings_nav:
 		nav.custom_minimum_size.y = deck.touch_height() if mobile else 43.0
 		nav.add_theme_font_size_override("font_size", 20 if mobile else 17)
@@ -1089,6 +1112,12 @@ func show_loading(fraction: float, text: String) -> void:
 
 func hide_loading() -> void:
 	loading_layer.hide()
+
+
+func set_graphics_quality(level: int) -> void:
+	var preset := Graphics.normalize(level)
+	quality_options.select(preset)
+	quality_caption.text = Graphics.DETAILS[preset]
 
 
 func set_fov(value: float) -> void:
