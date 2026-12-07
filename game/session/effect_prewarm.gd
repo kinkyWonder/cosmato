@@ -81,7 +81,9 @@ func _front(distance: float, side := 0.0) -> Vector3:
 
 
 func _explode() -> void:
-	Effects.explosion(self, _front(3.2), Wave.RADIUS)
+	var origin := _front(3.2)
+	Effects.explosion(self, origin, Wave.charge_radius(false))
+	Effects.fragment_flecks(self, origin, PackedVector3Array([_front(2.4, 0.9), _front(3.8, -1.2)]))
 
 
 func _shots() -> void:

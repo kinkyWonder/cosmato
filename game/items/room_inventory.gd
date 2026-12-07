@@ -22,8 +22,11 @@ const MIN_DROP_REACH := 0.34
 const WORLD_AND_ITEMS := 5
 const EJECTED_SECONDS := 4.0
 const MEDKIT_SLOT := 2
+const SECONDARY_SLOT := 1
+const TREAT_REACH := 2.0
+const TREAT_TARGET_RADIUS := 0.39
 
-enum Action { PICKUP, DROP, USE, SELECT, AIM, RELOAD, CANCEL, QUICK_THROW }
+enum Action { PICKUP, DROP, USE, SELECT, AIM, RELOAD, CANCEL, QUICK_THROW, TREAT_ALLY }
 
 @onready var arena = $"../Arena"
 @onready var players: Node3D = $"../Players"
@@ -46,6 +49,9 @@ var world_items: Dictionary[int, Drop] = {}
 var next_item_id := 1
 var disconnected_guests: Dictionary = {}
 var infinite_magazines := false
+var infinite_grenades := false
+var mobile_fire := false
+var regrow_limbs := false
 
 var clearance := SphereShape3D.new()
 var local_actions: Array[Dictionary] = []
@@ -181,6 +187,9 @@ func stop() -> void:
 	next_shot_id = 1
 	disconnected_guests.clear()
 	infinite_magazines = false
+	infinite_grenades = false
+	mobile_fire = false
+	regrow_limbs = false
 	inventories.clear()
 	equipment.clear()
 	items.clear()
@@ -202,7 +211,10 @@ func handle_input(event: InputEvent) -> bool:
 	if event.is_action_pressed("inventory_next"):
 		_select(posmod(selected_slot + 1, SLOT_COUNT))
 		return true
-	if not local_player.can_use_items():
+	if event.is_action_pressed("weapon_aim") and not event.is_echo() and queue_teammate_heal():
+		return true
+	if not local_player.can_use_items() and not (event.is_action_pressed("inventory_throw")
+			and local_kinds[selected_slot] == Catalog.Kind.MEDKIT and _healing_while_carried(local_player)):
 		return false
 	if event.is_action_pressed("weapon_reload"):
 		local_actions.append({"type": Action.RELOAD, "slot": selected_slot})
@@ -231,6 +243,14 @@ static func _old_drop_key() -> InputEventKey:
 	return event
 
 
+func queue_teammate_heal() -> bool:
+	if not is_instance_valid(local_player) or not local_player.input_enabled or local_kinds[selected_slot] != Catalog.Kind.MEDKIT:
+		return false
+	local_actions.append({"type": Action.TREAT_ALLY, "slot": selected_slot,
+		"look": local_player.aim_look(), "item": local_slots[selected_slot]})
+	return true
+
+
 func _queue_item_use() -> void:
 	var action := {"type": Action.USE, "slot": selected_slot}
 	if Catalog.is_firearm(local_kinds[selected_slot]):
@@ -251,6 +271,8 @@ func _queue_item_use() -> void:
 
 
 func _select(slot: int) -> void:
+	if is_instance_valid(local_player) and _carrying_on_shoulder(local_player) and slot != SECONDARY_SLOT:
+		return
 	if slot != selected_slot:
 		selected_slot = slot
 		_emit_slots()
@@ -290,6 +312,8 @@ func _physics_process(delta: float) -> void:
 
 func _flush_input() -> void:
 	if is_instance_valid(local_player):
+		if _carrying_on_shoulder(local_player) and selected_slot != SECONDARY_SLOT:
+			_select(SECONDARY_SLOT)
 		var aim := local_player.wants_item_sight()
 		if aim != aim_sent:
 			aim_sent = aim
@@ -431,6 +455,8 @@ func _apply_action(peer_id: int, life: int, action: int, slot: int, item_id: int
 		state.last_shot = shot_id
 	var slots := inventories[peer_id]
 	if action == Action.SELECT:
+		if _carrying_on_shoulder(pilot) and slot != SECONDARY_SLOT:
+			return
 		state.wish = slot
 		_send_slots(peer_id)
 		return
@@ -442,15 +468,20 @@ func _apply_action(peer_id: int, life: int, action: int, slot: int, item_id: int
 	if action == Action.AIM:
 		_set_aim(peer_id, pilot, state, item_id == 1)
 		return
-	if not pilot.can_use_items():
+	if not pilot.can_use_items() and not (action == Action.USE and slot == MEDKIT_SLOT and _healing_while_carried(pilot)):
 		return
 	if action == Action.QUICK_THROW:
-		_quick_throw(peer_id, pilot, state)
+		if not _carrying_on_shoulder(pilot):
+			_quick_throw(peer_id, pilot, state)
 		return
 	if action == Action.PICKUP:
-		_pickup(peer_id, pilot, slots, slot, item_id)
+		if not _carrying_on_shoulder(pilot):
+			_pickup(peer_id, pilot, slots, slot, item_id)
 		return
 	if state.slot != slot or state.wish != slot or state.id != item_id or item_id <= 0:
+		return
+	var kind := int(items[item_id].kind)
+	if not _can_equip(pilot, kind, slot):
 		return
 	if action == Action.DROP and state.phase in [Catalog.Phase.READY, Catalog.Phase.RELOAD] and Catalog.is_firearm(int(items[item_id].kind)):
 		if _drop_position(pilot) is Vector3:
@@ -458,11 +489,11 @@ func _apply_action(peer_id: int, life: int, action: int, slot: int, item_id: int
 		return
 	if state.phase != Catalog.Phase.READY:
 		return
-	var kind := int(items[item_id].kind)
-	if not pilot.can_hold(kind):
-		return
-	if kind == Catalog.Kind.MEDKIT and action == Action.USE and int(items[item_id].ammo) > 0:
-		if _can_heal(pilot):
+	if kind == Catalog.Kind.MEDKIT and action in [Action.USE, Action.TREAT_ALLY] and int(items[item_id].ammo) > 0:
+		var target := pilot if action == Action.USE else _aimed_ally(peer_id, pilot, look)
+		if target and _can_heal(pilot, target):
+			state.heal_target = int(target.name)
+			state.heal_life = target.arena_life
 			state.heal_mask = pilot.limb_mask
 			state.heal_wound_id = pilot.punctures.latest_id
 			_begin(peer_id, state, Catalog.Phase.HEAL, item_id, Catalog.MEDKIT_TIME)
@@ -480,25 +511,37 @@ func _apply_action(peer_id: int, life: int, action: int, slot: int, item_id: int
 func _can_reload(pilot: Player, state: Dictionary, entry: Dictionary) -> bool:
 	var spares: PackedInt32Array = state.spares.get(int(entry.kind), PackedInt32Array())
 	var loaded: bool = entry.get("loaded", true)
-	return pilot.has_two_hands() and pilot.net_grounded and not pilot.net_sprinting and (infinite_magazines or not spares.is_empty()) \
+	return _reload_motion_allowed(pilot, int(entry.kind), int(state.slot)) and (infinite_magazines or not spares.is_empty()) \
 		and (not loaded or int(entry.ammo) < Catalog.magazine_size(int(entry.kind)))
+
+
+func _reload_motion_allowed(pilot: Player, kind: int, slot: int) -> bool:
+	return _can_equip(pilot, kind, slot) and pilot.has_two_hands() and pilot.net_grounded and not pilot.net_sprinting
+
+
+func _fire_motion_allowed(pilot: Player) -> bool:
+	return mobile_fire or ((pilot.posture == Player.Posture.PRONE or pilot.net_grounded)
+		and not pilot.net_sprinting and pilot.net_speed <= 3.78)
 
 
 func _set_aim(peer_id: int, pilot: Player, state: Dictionary, enabled: bool) -> void:
 	var kind := int(items.get(state.id, {}).get("kind", Catalog.Kind.NONE))
-	var aim: bool = enabled and Catalog.is_firearm(kind) and state.phase == Catalog.Phase.READY 		and pilot.can_use_items() and pilot.net_grounded
+	var aim: bool = enabled and Catalog.is_firearm(kind) and state.phase == Catalog.Phase.READY \
+		and _can_equip(pilot, kind, state.slot) and pilot.net_grounded and not pilot.net_sprinting
 	if state.aim != aim:
 		state.aim = aim
 		equip_update.rpc(peer_id, pilot.arena_life, _presentation(state, _phase_age(state)))
 
 
 func _fire(peer_id: int, pilot: Player, state: Dictionary, look: Vector2, shot_id: int, pose_tick: float) -> void:
-	if state.cooldown > 0.00001 or not look.is_finite() or not pilot.net_grounded 			or pilot.net_sprinting or pilot.net_speed > 3.78:
+	if state.cooldown > 0.00001 or not look.is_finite() or not _fire_motion_allowed(pilot):
 		if arena.log_hits:
 			arena.log_hit_event("host_fire_rejected", {"shooter": peer_id, "life": pilot.arena_life, "shot_id": shot_id,
 				"cooldown": state.cooldown, "finite_look": look.is_finite(), "grounded": pilot.net_grounded,
 				"sprinting": pilot.net_sprinting, "speed": pilot.net_speed})
 		return
+	if state.aim and (pilot.net_sprinting or not pilot.net_grounded):
+		_set_aim(peer_id, pilot, state, false)
 	var basis := _fire_basis(look)
 	var eye := pilot.shot_eye()
 	var muzzle := muzzle_at(pilot, basis, state.aim)
@@ -599,7 +642,7 @@ func _predict_shot(shot_id: int, look: Vector2) -> void:
 	if not Catalog.is_firearm(kind) or pilot.held_kind != kind or pilot.held_phase != Catalog.Phase.READY \
 			or not pilot.can_hold(kind) or predicted_cooldown > 0.00001:
 		return
-	if not (pilot.posture == Player.Posture.PRONE or pilot.net_grounded) or pilot.net_sprinting or pilot.net_speed > 3.78:
+	if not _fire_motion_allowed(pilot):
 		return
 	_expire_predictions()
 	var item_id := local_slots[selected_slot]
@@ -678,21 +721,27 @@ func _advance(peer_id: int, delta: float) -> void:
 		return
 	var state := equipment[peer_id]
 	state.cooldown = maxf(0.0, float(state.cooldown) - delta)
-	if not pilot.can_use_items():
+	if not pilot.can_use_items() and not _healing_while_carried(pilot):
 		if state.phase != Catalog.Phase.EMPTY:
 			_begin(peer_id, state, Catalog.Phase.EMPTY, 0, 0.0)
 		return
 	var slots := inventories[peer_id]
+	if _carrying_on_shoulder(pilot) and state.wish != SECONDARY_SLOT:
+		state.wish = SECONDARY_SLOT
+		_send_slots(peer_id)
 	var desired := int(slots[state.wish])
+	if state.id > 0 and not _can_equip(pilot, int(items[state.id].kind), state.slot):
+		_begin(peer_id, state, Catalog.Phase.EMPTY, 0, 0.0)
+		return
 	match int(state.phase):
 		Catalog.Phase.EMPTY:
-			if desired > 0 and pilot.can_hold(int(items[desired].kind)):
+			if desired > 0 and _can_equip(pilot, int(items[desired].kind), state.wish):
 				state.slot = state.wish
 				_begin(peer_id, state, Catalog.Phase.DRAW, desired, Catalog.DRAW_TIME)
 		Catalog.Phase.READY:
 			if desired != state.id or not pilot.can_hold(int(items[state.id].kind)):
 				_begin(peer_id, state, Catalog.Phase.HOLSTER, state.id, Catalog.HOLSTER_TIME)
-			elif state.aim and not pilot.net_grounded:
+			elif state.aim and (not pilot.net_grounded or pilot.net_sprinting):
 				_set_aim(peer_id, pilot, state, false)
 		Catalog.Phase.RELOAD:
 			_advance_reload(peer_id, pilot, state, desired, delta)
@@ -713,30 +762,95 @@ func _advance(peer_id: int, delta: float) -> void:
 
 func _quick_throw(peer_id: int, pilot: Player, state: Dictionary) -> void:
 	if state.phase == Catalog.Phase.HEAL or not pilot.can_hold(Catalog.Kind.DYNAMITE) \
-			or arena.has_active_charge(peer_id) or state.charges_used >= Catalog.CHARGES_PER_LIFE:
+			or arena.has_active_charge(peer_id) or (not infinite_grenades and state.charges_used >= Catalog.CHARGES_PER_LIFE):
 		return
 	var release: Dictionary = arena.charge_release_pose(pilot)
 	if not release.is_empty() and release.clear and arena.release_charge(peer_id, release, 0.0, true, bool(state.life_impulse_only)):
-		state.charges_used += 1
+		if not infinite_grenades:
+			state.charges_used += 1
 
 
-func _can_heal(pilot: Player) -> bool:
-	return pilot.can_hold(Catalog.Kind.MEDKIT) and pilot.net_grounded \
-		and not pilot.net_sprinting and pilot.active_bleed_rate() > 0.0
+func _carrying_on_shoulder(pilot: Player) -> bool:
+	return bool(pilot.get("shoulder_carrying"))
+
+
+func _healing_while_carried(pilot: Player) -> bool:
+	return pilot.has_method("can_heal_while_carried") and pilot.call("can_heal_while_carried")
+
+
+func _can_equip(pilot: Player, kind: int, slot: int) -> bool:
+	if _carrying_on_shoulder(pilot):
+		return slot == SECONDARY_SLOT and kind in [Catalog.Kind.PISTOL, Catalog.Kind.COMPACT] and pilot.can_hold(kind)
+	return pilot.can_hold(kind) or (slot == MEDKIT_SLOT and kind == Catalog.Kind.MEDKIT and _healing_while_carried(pilot))
+
+
+func _needs_treatment(target: Player) -> bool:
+	return not target.critical and (target.active_bleed_rate() > 0.0 or (regrow_limbs and target.limb_mask != 0))
+
+
+func _can_heal(pilot: Player, target: Player) -> bool:
+	if not _can_equip(pilot, Catalog.Kind.MEDKIT, MEDKIT_SLOT) or not _needs_treatment(target):
+		return false
+	if pilot == target and _healing_while_carried(pilot):
+		return true
+	return pilot.net_grounded and not pilot.net_sprinting
+
+
+func _treatment_point(pilot: Player) -> Vector3:
+	return pilot.arena_position() + Vector3.UP * pilot.inventory_eye_height() * 0.64
+
+
+func _ally_in_reach(peer_id: int, pilot: Player, target: Player) -> bool:
+	var team := int(arena.team_for(peer_id))
+	if target == pilot or team == 0 or int(arena.team_for(int(target.name))) != team:
+		return false
+	var eye := pilot.shot_eye()
+	var to := _treatment_point(target)
+	if eye.distance_squared_to(to) > TREAT_REACH * TREAT_REACH:
+		return false
+	var ray := PhysicsRayQueryParameters3D.create(eye, to, 1)
+	return get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
+
+
+func _aimed_ally(peer_id: int, pilot: Player, look: Vector2) -> Player:
+	if not look.is_finite() or (peer_id != 1 and (absf(angle_difference(look.x, pilot.net_yaw)) > 0.58
+			or absf(look.y - pilot.net_pitch) > 0.58)):
+		return null
+	var eye := pilot.shot_eye()
+	var direction := -_fire_basis(look).z
+	var nearest: Player
+	var distance := TREAT_REACH + 0.001
+	for node in players.get_children():
+		var target := node as Player
+		if target == null or target == pilot:
+			continue
+		var delta := _treatment_point(target) - eye
+		var along := direction.dot(delta)
+		if along <= 0.0 or along >= distance or (delta - direction * along).length_squared() > TREAT_TARGET_RADIUS * TREAT_TARGET_RADIUS:
+			continue
+		distance = along
+		nearest = target
+	# Don't lock through a nearer enemy or switch to a different wounded ally.
+	return nearest if nearest and _ally_in_reach(peer_id, pilot, nearest) else null
 
 
 func _advance_heal(peer_id: int, pilot: Player, state: Dictionary, desired: int, delta: float) -> void:
 	if desired != state.id:
 		_begin(peer_id, state, Catalog.Phase.HOLSTER, state.id, Catalog.HOLSTER_TIME)
 		return
-	if not _can_heal(pilot) or pilot.limb_mask != state.heal_mask or pilot.punctures.latest_id != state.heal_wound_id:
+	var target_id := int(state.get("heal_target", peer_id))
+	var target := _pilot(target_id)
+	if not target or target.arena_life != int(state.get("heal_life", -1)) or not _can_heal(pilot, target) \
+			or (target != pilot and not _ally_in_reach(peer_id, pilot, target)) \
+			or pilot.limb_mask != state.heal_mask or pilot.punctures.latest_id != state.heal_wound_id:
 		_begin(peer_id, state, Catalog.Phase.READY, state.id, 0.0)
 		return
 	state.left = maxf(0.0, float(state.left) - delta)
 	if state.left > 0.0001:
 		return
 	var item := int(state.id)
-	if arena.complete_medkit(peer_id):
+	var healed: bool = arena.complete_medkit(peer_id, regrow_limbs) if target == pilot else arena.apply_medkit(target_id, regrow_limbs)
+	if healed:
 		items[item].ammo -= 1
 		_send_slots(peer_id)
 	_begin(peer_id, state, Catalog.Phase.READY, item, 0.0)
@@ -746,12 +860,12 @@ func _advance_reload(peer_id: int, pilot: Player, state: Dictionary, desired: in
 	if desired != state.id:
 		_begin(peer_id, state, Catalog.Phase.HOLSTER, state.id, Catalog.HOLSTER_TIME)
 		return
-	if not pilot.has_two_hands() or not pilot.net_grounded:
+	var entry := items[int(state.id)]
+	var kind := int(entry.kind)
+	if not _reload_motion_allowed(pilot, kind, state.slot):
 		_begin(peer_id, state, Catalog.Phase.READY, state.id, 0.0)
 		return
 	state.left = maxf(0.0, float(state.left) - delta)
-	var entry := items[int(state.id)]
-	var kind := int(entry.kind)
 	var age := Catalog.reload_duration(kind) - float(state.left)
 	if not state.ejected and age >= Catalog.reload_eject(kind):
 		state.ejected = true

@@ -8,6 +8,7 @@ const Player := preload("res://game/player/player.gd")
 const PlayerScene := preload("res://game/player/player.tscn")
 const Room := preload("res://game/arena/room.gd")
 const Maps := preload("res://game/maps/map_catalog.gd")
+const RoomRules := preload("res://game/session/room_rules.gd")
 const Controls := preload("res://game/ui/room_controls.gd")
 const SETTINGS_PATH := "user://settings.cfg"
 const SettingsStorage := preload("res://game/session/settings_storage.gd")
@@ -61,12 +62,18 @@ var prewarm: Prewarm
 var map_id := "arena"
 var max_players := 2
 var room_prepared := false
+var room_rules := RoomRules.normalize({})
 var touch_interaction_pending := false
 var touch_drag_held := false
 var touch_drag_pending := false
 var touch_drag_started := false
 var touch_drag_scan := 0.0
 var desktop_drag_pending := false
+const SHOULDER_TAP_MS := 350
+var desktop_drag_tap_ms := -1000
+var touch_drag_tap_ms := -1000
+var desktop_shoulder_target := -1
+var touch_shoulder_pending := false
 
 var admissions: Dictionary[int, Dictionary] = {}
 
@@ -86,7 +93,7 @@ func _ready() -> void:
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
 	get_window().focus_exited.connect(_on_focus_exited)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
-	ui.host_requested.connect(_host_room)
+	ui.host_requested.connect(_host_from_dialog)
 	ui.join_requested.connect(_join_room)
 	ui.direct_requested.connect(_join_direct)
 	ui.cancel_requested.connect(_leave_room)
@@ -132,6 +139,7 @@ func _connect_touch() -> void:
 		ui.touch.look_dragged.connect(_touch_look)
 		ui.touch.chat_close_requested.connect(_set_chat_open.bind(false))
 		ui.touch.interaction_changed.connect(_touch_interaction)
+		ui.touch.teammate_heal_requested.connect(func(): inventory.queue_teammate_heal())
 		ui.touch.drag_changed.connect(_touch_drag)
 	ui.set_touch_settings(mobile.look, mobile.button_scale, mobile.opacity)
 	if ui.mobile:
@@ -151,8 +159,12 @@ func _touch_interaction(held: bool) -> void:
 
 func _touch_drag(held: bool) -> void:
 	touch_drag_held = held
-	touch_drag_pending = held
-	if not held:
+	if held:
+		var now := Time.get_ticks_msec()
+		touch_shoulder_pending = now - touch_drag_tap_ms <= SHOULDER_TAP_MS
+		touch_drag_tap_ms = now
+		touch_drag_pending = true
+	else:
 		touch_drag_scan = 0.0
 		if touch_drag_started or (is_instance_valid(local_player) and local_player.carrying_pilot):
 			touch_drag_started = false
@@ -160,6 +172,11 @@ func _touch_drag(held: bool) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if desktop_shoulder_target >= 0:
+		var target := desktop_shoulder_target
+		desktop_shoulder_target = -1
+		if is_instance_valid(local_player) and local_player.input_enabled:
+			arena.set_local_shoulder(target)
 	if desktop_drag_pending:
 		desktop_drag_pending = false
 		if is_instance_valid(local_player) and local_player.input_enabled:
@@ -189,12 +206,17 @@ func _update_touch_drag(delta: float) -> void:
 		return
 	if touch_drag_pending:
 		touch_drag_pending = false
-		if touch_drag_held and local_player.can_use_items():
+		var carry_target := _shoulder_target(touch_shoulder_pending)
+		touch_shoulder_pending = false
+		if carry_target >= 0:
+			touch_drag_tap_ms = -1000
+			arena.set_local_shoulder(carry_target)
+		elif touch_drag_held and local_player.can_use_items():
 			var selected: Dictionary = arena.aimed_drag_target(local_player)
 			if not selected.is_empty():
 				touch_drag_started = true
 				arena.set_local_drag(true, int(selected.id))
-	if touch_drag_held or local_player.carrying_pilot:
+	if touch_drag_held or local_player.carrying_pilot or local_player.shoulder_carrying or local_player.shoulder_carried:
 		ui.touch.set_drag_available(true)
 		return
 	touch_drag_scan -= delta
@@ -203,6 +225,18 @@ func _update_touch_drag(delta: float) -> void:
 		touch_drag_scan = 0.06
 		ui.touch.set_drag_available(local_player.can_use_items() \
 			and not arena.aimed_drag_target(local_player).is_empty())
+
+
+
+func _shoulder_target(double_tap: bool) -> int:
+	if local_player.shoulder_carrying or local_player.shoulder_carried:
+		return 0
+	if not double_tap or not local_player.can_use_items():
+		return -1
+	if arena.team_for(multiplayer.get_unique_id()) == 0:
+		return -1
+	var ally: Dictionary = arena.aimed_drag_target(local_player, true)
+	return int(ally.get("id", -1))
 
 
 func _notification(what: int) -> void:
@@ -251,7 +285,17 @@ func _process(delta: float) -> void:
 		for player in players.get_children():
 			var seat := _seat(player)
 			names[seat] = player.display_name()
-		ui.set_score(names, arena.score, _seat(local_player))
+		if room_rules.team_mode:
+			var totals := PackedInt32Array([0, 0])
+			for seat in range(arena.score.size()):
+				totals[seat % 2] += arena.score[seat]
+			var ally := RoomRules.team_for_seat(_seat(local_player), true)
+			var teams := PackedStringArray(["Синие", "Оранжевые"])
+			teams[ally - 1] += " (ты)"
+			ui.set_score(teams, totals, ally - 1)
+			_update_ally_markers(ally)
+		else:
+			ui.set_score(names, arena.score, _seat(local_player))
 		sound.set_concussion(local_player.blast_feedback.impairment if local_player.blast_feedback else 0.0)
 	else:
 		sound.set_concussion(0.0)
@@ -261,6 +305,26 @@ func _process(delta: float) -> void:
 		join_remaining -= delta
 		if join_remaining <= 0.0:
 			_leave_room("Хост не ответил. Проверь общую сеть Wi-Fi или Radmin VPN.")
+
+
+func _update_ally_markers(local_team: int) -> void:
+	for pilot: Player in players.get_children():
+		var ally: bool = pilot != local_player and arena.team_for(str(pilot.name).to_int()) == local_team
+		var marker := pilot.get_node_or_null("LocalAllyMarker") as Label3D
+		if ally and marker == null:
+			marker = Label3D.new()
+			marker.name = "LocalAllyMarker"
+			marker.text = "◆"
+			marker.font_size = 34
+			marker.pixel_size = 0.0030
+			marker.outline_size = 7
+			marker.modulate = Color("#82dcdb")
+			marker.outline_modulate = Color("#10242f")
+			marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			pilot.add_child(marker)
+		if marker:
+			marker.visible = ally and not pilot.critical
+			marker.position.y = pilot.inventory_eye_height() + 0.30
 
 
 func _input(event: InputEvent) -> void:
@@ -301,7 +365,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			_set_third_person(not third_person)
 		elif event.is_action_pressed("drag_body") and not event.is_echo():
-			desktop_drag_pending = true
+			var now := Time.get_ticks_msec()
+			var target := _shoulder_target(now - desktop_drag_tap_ms <= SHOULDER_TAP_MS)
+			desktop_drag_tap_ms = now if target < 0 else -1000
+			if target >= 0:
+				desktop_drag_pending = false
+				desktop_shoulder_target = target
+			else:
+				desktop_drag_pending = true
 			get_viewport().set_input_as_handled()
 		elif event.is_action_pressed("body_status"):
 			get_viewport().set_input_as_handled()
@@ -312,9 +383,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 
 
-func _host_room(color_id: int, selected_map := Maps.DEFAULT, capacity := 2, unlimited := false) -> void:
+func _host_from_dialog(color_id: int, selected_map: String, capacity: int, unlimited: bool) -> void:
+	_host_room(color_id, selected_map, capacity, unlimited, ui.selected_host_rules())
+
+
+func _host_room(color_id: int, selected_map := Maps.DEFAULT, capacity := 2, unlimited := false, rules := {}) -> void:
 	if session != Session.MENU:
 		return
+	var clean := RoomRules.normalize(rules)
+	capacity = RoomRules.capacity_for(capacity, int(Maps.CAPACITIES.get(selected_map, 0)), clean.team_mode)
 	if not _valid_room(selected_map, capacity):
 		ui.show_menu("Эта карта или число игроков недоступны.")
 		return
@@ -322,14 +399,14 @@ func _host_room(color_id: int, selected_map := Maps.DEFAULT, capacity := 2, unli
 	if peer.create_server(PORT, capacity - 1) != OK:
 		ui.show_menu("Не удалось открыть UDP-порт %d. Возможно, комната уже запущена." % PORT)
 		return
-	if not _configure_room(selected_map, capacity, unlimited):
+	if not _configure_room(selected_map, capacity, unlimited, clean):
 		peer.close()
 		ui.show_menu("Не удалось загрузить карту.")
 		return
-	_store_host_defaults(selected_map, capacity, unlimited)
+	_store_host_defaults(selected_map, capacity, unlimited, clean)
 	room.generate_cover()
 	# Direct IP remains available if another process owns the discovery port.
-	if discovery.start_host(capacity, selected_map) != OK:
+	if discovery.start_host(capacity, selected_map, clean.team_mode) != OK:
 		push_warning("LAN discovery port unavailable; direct IP still works.")
 	session = Session.HOST
 	multiplayer.multiplayer_peer = peer
@@ -343,15 +420,16 @@ static func _valid_room(selected_map: String, capacity: int) -> bool:
 	return Maps.has_map(selected_map) and capacity >= 2 and capacity <= int(Maps.CAPACITIES.get(selected_map, 0))
 
 
-func _configure_room(selected_map: String, capacity: int, unlimited: bool) -> bool:
-	if not _valid_room(selected_map, capacity):
+func _configure_room(selected_map: String, capacity: int, unlimited: bool, rules := {}) -> bool:
+	var clean := RoomRules.normalize(rules)
+	if not _valid_room(selected_map, capacity) or (clean.team_mode and capacity != RoomRules.TEAM_LIMIT):
 		return false
 	if selected_map != map_id:
 		var next_room := _instantiate_match_room(selected_map)
 		if next_room == null:
 			return false
 		_install_room_scene(next_room)
-	_apply_room_parameters(selected_map, capacity, unlimited)
+	_apply_room_parameters(selected_map, capacity, unlimited, clean)
 	return true
 
 
@@ -370,13 +448,19 @@ func _install_room_scene(next_room: Node3D) -> void:
 	add_child(room)
 
 
-func _apply_room_parameters(selected_map: String, capacity: int, unlimited: bool) -> void:
+func _apply_room_parameters(selected_map: String, capacity: int, unlimited: bool, rules := {}) -> void:
+	room_rules = RoomRules.normalize(rules)
 	map_id = selected_map
 	max_players = capacity
 	spawner.spawn_limit = capacity
 	arena.configure_capacity(capacity)
 	arena.room = room
 	inventory.infinite_magazines = unlimited
+	inventory.infinite_grenades = room_rules.infinite_grenades
+	inventory.mobile_fire = room_rules.mobile_fire
+	inventory.regrow_limbs = room_rules.regrow_limbs
+	if ui.touch:
+		ui.touch.teammate_heal_allowed = room_rules.team_mode
 	_apply_graphics_quality()
 
 
@@ -401,12 +485,16 @@ func _free_guest_seat() -> int:
 func _spawn_data(peer_id: int, slot: int, color_id: int, headgear: int, guest_name: String, avatar := 0) -> Dictionary:
 	var placement := _spawn_transform(slot)
 	return {"peer_id": peer_id, "slot": slot, "color_id": color_id, "headgear": headgear,
-		"nickname": guest_name, "avatar": Models.normalize_avatar(avatar), "position": placement.origin, "yaw": placement.basis.get_euler().y}
+		"nickname": guest_name, "avatar": Models.normalize_avatar(avatar), "position": placement.origin,
+		"yaw": placement.basis.get_euler().y, "team": RoomRules.team_for_seat(slot, room_rules.team_mode)}
 
 
 func _spawn_transform(slot: int) -> Transform3D:
 	if room.has_method("spawn_transform"):
-		return room.spawn_transform(slot)
+		var marker := slot
+		if room_rules.team_mode and map_id == "cafeteria_har":
+			marker = [0, 1, 4, 5][clampi(slot, 0, 3)]
+		return room.spawn_transform(marker)
 	return Transform3D(Basis(Vector3.UP, Room.SPAWN_YAWS[slot]), Room.SPAWNS[slot])
 
 
@@ -471,14 +559,14 @@ func register_guest(color_id: int, client_version: String, headgear := 0, guest_
 	admissions[peer_id] = {"slot": slot, "color": clampi(color_id, 0, Models.COLOR_NAMES.size() - 1),
 		"headgear": clampi(headgear, 0, Models.HEADGEAR_COUNT - 1), "nickname": Profile.sanitize(guest_name),
 		"avatar": Models.normalize_avatar(avatar), "loadout": Catalog.normalize_loadout(loadout)}
-	prepare_room.rpc_id(peer_id, map_id, max_players, inventory.infinite_magazines)
+	prepare_room.rpc_id(peer_id, map_id, max_players, inventory.infinite_magazines, room_rules)
 
 
 @rpc("authority", "call_remote", "reliable")
-func prepare_room(selected_map: String, capacity: int, unlimited: bool) -> void:
+func prepare_room(selected_map: String, capacity: int, unlimited: bool, rules: Dictionary) -> void:
 	if session != Session.JOINING or room_prepared:
 		return
-	if not _configure_room(selected_map, capacity, unlimited):
+	if not _configure_room(selected_map, capacity, unlimited, rules):
 		_leave_room("Не удалось загрузить карту сервера.")
 		return
 	room_prepared = true
@@ -537,6 +625,14 @@ func _make_player(data: Dictionary) -> Node:
 	player.avatar_id = Models.normalize_avatar(int(data.get("avatar", 0)))
 	player.net_nickname = Profile.sanitize(str(data.get("nickname", "")))
 	player.set_meta("seat", slot)
+	# Existing player spawns may arrive before the first room metadata RPC.
+	var team := clampi(int(data.get("team", 0)), 0, 2)
+	if team != 0:
+		var peer_id := int(data.peer_id)
+		arena.teams[peer_id] = team
+		player.tree_exiting.connect(func():
+			if is_instance_valid(arena):
+				arena.teams.erase(peer_id))
 	if data.has("position"):
 		player.position = data.position
 		player.rotation.y = float(data.yaw)
@@ -636,11 +732,16 @@ func _leave_room(message := "") -> void:
 	touch_drag_started = false
 	touch_drag_scan = 0.0
 	desktop_drag_pending = false
+	desktop_drag_tap_ms = -1000
+	touch_drag_tap_ms = -1000
+	desktop_shoulder_target = -1
+	touch_shoulder_pending = false
 	if is_instance_valid(prewarm):
 		prewarm.queue_free()
 		_finish_prewarm()
 	inventory.stop()
 	arena.clear()
+	arena.teams.clear()
 	admissions.clear()
 	room_prepared = false
 	chat_open = false
@@ -779,15 +880,21 @@ func _apply_host_defaults() -> void:
 		return
 	var capacity := int(_stored_float("host", "capacity", 2, 2, int(Maps.CAPACITIES.get(selected_map, 2))))
 	var unlimited: Variant = settings.get_value("host", "infinite_magazines", false)
-	ui.set_host_defaults(selected_map, capacity, unlimited is bool and unlimited)
+	var stored := {}
+	for key: String in RoomRules.FLAGS:
+		stored[key] = settings.get_value("host", key, false)
+	ui.set_host_defaults(selected_map, capacity, unlimited is bool and unlimited, RoomRules.normalize(stored))
 
 
-func _store_host_defaults(selected_map: String, capacity: int, unlimited: bool) -> void:
+func _store_host_defaults(selected_map: String, capacity: int, unlimited: bool, rules := {}) -> void:
 	if not _valid_room(selected_map, capacity):
 		return
 	settings.set_value("host", "map_id", selected_map)
 	settings.set_value("host", "capacity", capacity)
 	settings.set_value("host", "infinite_magazines", unlimited)
+	var clean := RoomRules.normalize(rules)
+	for key: String in RoomRules.FLAGS:
+		settings.set_value("host", key, clean[key])
 	_save_settings()
 
 

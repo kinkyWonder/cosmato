@@ -2,7 +2,7 @@ extends RefCounted
 
 const DEFAULT := "cafeteria_har"
 const CAPACITIES := {"cafeteria_har": 8, "fregat_fab": 8}
-const LABELS := {"cafeteria_har": "cafeteria_har", "fregat_fab": "fregat_fab"}
+const LABELS := {"cafeteria_har": "Cafeteria", "fregat_fab": "Fregat"}
 const PATHS := {
 	"cafeteria_har": "res://game/maps/cafeteria/cafeteria.tscn",
 	"fregat_fab": "res://game/maps/fregat_f/fregat_f.tscn",

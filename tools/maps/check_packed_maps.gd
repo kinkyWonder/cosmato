@@ -26,7 +26,26 @@ func _check_dependencies(path: String, visited: Dictionary) -> void:
 		_check_dependencies(entry.get_slice("::", entry.get_slice_count("::") - 1), visited)
 
 
+func _check_equipment() -> void:
+	var catalog: GDScript = load("res://game/items/item_catalog.gd")
+	if catalog == null:
+		failures += 1
+		printerr("PACKED_EQUIPMENT_MISSING catalog")
+		return
+	var before := failures
+	for kind in [catalog.Kind.PISTOL, catalog.Kind.AUTOMATIC, catalog.Kind.RIFLE]:
+		var item: Node3D = catalog.build(kind)
+		var clip := item.get_node_or_null("AnimationPlayer") as AnimationPlayer
+		if not clip or not clip.has_animation("Reload") or (kind == catalog.Kind.RIFLE and not clip.has_animation("BoltCycle")):
+			failures += 1
+			printerr("PACKED_EQUIPMENT_MISSING animation for ", kind)
+		item.free()
+	if failures == before:
+		print("PACKED_EQUIPMENT_OK")
+
+
 func run() -> void:
+	_check_equipment()
 	var scene := load("res://game/session/main.tscn") as PackedScene
 	if scene == null:
 		printerr("PACKED_MAP_FAILED main scene")

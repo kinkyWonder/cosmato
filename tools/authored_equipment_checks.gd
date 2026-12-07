@@ -21,6 +21,9 @@ func _run() -> void:
 		root.add_child(item)
 		var player := item.get_node_or_null("AnimationPlayer") as AnimationPlayer
 		_expect(player != null and player.has_animation("Reload"), "embedded Reload exists")
+		if not player or not player.has_animation("Reload"):
+			item.queue_free()
+			continue
 		var magazine := item.get_node("Magazine") as Node3D
 		var loose := item.get_node("LooseMagazine") as Node3D
 		var bolt := item.get_node("Bolt" if kind == Catalog.Kind.RIFLE else "Slide") as Node3D
@@ -52,6 +55,9 @@ func _run() -> void:
 				_expect(magazine.scale.length_squared() > 0.1, "fresh magazine is not scaled away")
 		if kind == Catalog.Kind.RIFLE:
 			_expect(player.has_animation("BoltCycle"), "embedded BoltCycle exists")
+			if not player.has_animation("BoltCycle"):
+				item.queue_free()
+				continue
 			_expect(is_equal_approx(Catalog.RIFLE_INTERVAL, 1.40) and Catalog.RIFLE_INTERVAL > player.get_animation("BoltCycle").length,
 				"rifle bolt cycle is slower than the authored clip")
 			item.transform = base

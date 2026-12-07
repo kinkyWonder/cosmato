@@ -168,6 +168,8 @@ var gait_phase := 0.0
 var gait_amount := 0.0
 var strafe_weight := 0.0
 var carrying_pilot := false
+var shoulder_carrying := false
+var shoulder_carried := false
 var shock_fov := 0.0
 var landing_impulse := 0.0
 var landing_dip := 0.0
@@ -265,14 +267,15 @@ func _physics_process(delta: float) -> void:
 	var legs := Limbs.full_legs(limb_mask)
 	var control := input_enabled and not critical
 	var jump_press := control and Input.is_action_just_pressed("jump")
+	var transporting := carrying_pilot or shoulder_carrying
 	if traversal != Traversal.Mode.NONE:
-		if critical or legs != 2 or carrying_pilot:
+		if critical or legs != 2 or transporting:
 			_set_traversal(Traversal.Mode.NONE)
 		else:
 			_step_traversal(delta, jump_press)
 			return
 	var moving := Controls.movement()
-	if control and legs == 2 and not carrying_pilot:
+	if control and legs == 2 and not transporting:
 		if grounded and Controls.held("sprint") and Input.is_action_just_pressed("crouch") and not moving.is_zero_approx():
 			var dir := (basis * Vector3(moving.x, 0, moving.y)).normalized()
 			traversal_stride = dir
@@ -297,20 +300,20 @@ func _physics_process(delta: float) -> void:
 	var direction := Vector2.ZERO
 	if control and Limbs.supports(limb_mask) > 0:
 		direction = Controls.movement()
-	var sprinting := control and not carrying_pilot and legs == 2 and not crouched and not direction.is_zero_approx() \
+	var sprinting := control and not transporting and legs == 2 and not crouched and not direction.is_zero_approx() \
 		and held_phase != Catalog.Phase.RELOAD and not wants_item_sight() and Controls.held("sprint")
 	net_sprinting = sprinting
 	var target_speed := SPRINT_SPEED if sprinting else Limbs.walking_speed(limb_mask)
 	if crouched:
 		target_speed = minf(CROUCH_SPEED, target_speed)
 	target_speed *= Damage.blood_mobility(blood_loss)
-	if carrying_pilot:
+	if transporting:
 		target_speed *= 0.58
 	var move_direction := basis * Vector3(direction.x, 0.0, direction.y)
 	var horizontal := Vector2(velocity.x, velocity.z) - applied_drift
 	var target := Vector2(move_direction.x, move_direction.z) * target_speed
 
-	var jumping := grounded and control and not carrying_pilot and legs == 2 and not crouched and jump_press
+	var jumping := grounded and control and not transporting and legs == 2 and not crouched and jump_press
 	horizontal = _steer(horizontal, target, sprinting, grounded and not jumping, delta)
 	blast_drift = blast_drift.move_toward(Vector2.ZERO, (13.0 if grounded else 4.2) * delta)
 	applied_drift = blast_drift
@@ -697,7 +700,7 @@ func has_two_hands() -> bool:
 
 
 func wants_item_sight() -> bool:
-	return input_enabled and (posture == Posture.PRONE or is_on_floor()) and can_use_items() and Catalog.is_firearm(held_kind) \
+	return input_enabled and not net_sprinting and (posture == Posture.PRONE or is_on_floor()) and can_use_items() and Catalog.is_firearm(held_kind) \
 		and held_phase == Catalog.Phase.READY and Controls.held("weapon_aim")
 
 
@@ -739,7 +742,8 @@ func _update_held(delta: float) -> void:
 	pistol_age += delta
 	var kick := ItemMotion.kick_at(pistol_age)
 	var hand := firing_hand()
-	var show_item := can_use_items() and held_phase != Catalog.Phase.EMPTY
+	var can_present := can_use_items() or (held_kind == Catalog.Kind.MEDKIT and can_heal_while_carried())
+	var show_item := can_present and held_phase != Catalog.Phase.EMPTY
 	var aiming := wants_item_sight() if camera else held_aim and net_grounded
 	sight_weight = move_toward(sight_weight, 1.0 if show_item and aiming else 0.0, delta / Catalog.aim_seconds(held_kind))
 	lower_weight = lerpf(lower_weight, 1.0 if net_sprinting or not net_grounded else 0.0, 1.0 - exp(-17.0 * delta))
@@ -782,7 +786,7 @@ func set_critical(headshot: bool, age: float) -> void:
 
 
 func can_use_items() -> bool:
-	if critical or carrying_pilot or traversal != Traversal.Mode.NONE:
+	if critical or carrying_pilot or shoulder_carried or traversal != Traversal.Mode.NONE:
 		return false
 	if posture == Posture.PRONE:
 		return Prone.gun_hand(limb_mask) >= 0
@@ -790,6 +794,10 @@ func can_use_items() -> bool:
 
 
 # On the elbows only the pistol can be used; standing pilots can use any item.
+func can_heal_while_carried() -> bool:
+	return shoulder_carried and not critical and Limbs.throwing_hand(limb_mask) >= 0
+
+
 func can_hold(kind: int) -> bool:
 	return can_use_items() and (posture != Posture.PRONE or kind == Catalog.Kind.PISTOL)
 
@@ -1132,6 +1140,8 @@ func apply_arena_state(mask: int, life: int, held: bool) -> void:
 		gait_amount = 0.0
 		strafe_weight = 0.0
 		carrying_pilot = false
+		shoulder_carrying = false
+		shoulder_carried = false
 		shock_fov = 0.0
 		camera_bank = 0.0
 		display_bank = 0.0

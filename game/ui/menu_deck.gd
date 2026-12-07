@@ -409,6 +409,8 @@ func show_rooms(rooms: Array, selected: String, message: String) -> void:
 		panel.add_child(row)
 		var map_label := str(Maps.LABELS.get(str(room.get("map_id", Maps.DEFAULT)), Maps.LABELS[Maps.DEFAULT]))
 		var server := "%s · %s" % [room.name, map_label]
+		if bool(room.get("team_mode", false)):
+			server += " · 2×2"
 		var title := Chrome.label(server, 18)
 		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS

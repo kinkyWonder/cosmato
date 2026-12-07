@@ -18,7 +18,11 @@ const PLATEAU := 3.0
 const SHADOWED := 0.38
 const REFLECTION_GAIN := 0.62
 const COVER_REFLECTION_GAIN := 0.48
-const FRAGMENT_REACH := 8.5
+# Arena units and render timing; the fragmentation preset has its own reach.
+const FRAGMENT_SHOCK_RADIUS := 24.0
+const FRAGMENT_REACH := 14.0
+const FRAGMENT_TRAVEL_SPEED := 146.0
+const FRAGMENT_FLECKS := 8
 const FRAGMENT_TRIES := 7
 const FRAGMENT_HITS := 2
 const FRAGMENT_WALL_CUES := 6
@@ -102,8 +106,39 @@ static func _record_wall_cue(cues: Array[Vector3], position: Vector3) -> void:
 	cues.append(position)
 
 
-static func strength_at(distance: float) -> float:
-	return 1.0 - smoothstep(PLATEAU, RADIUS, distance)
+# Sparse decorative flecks stop at the first piece of arena geometry;
+# they never affect collision or damage and do not add replicated nodes.
+static func fragment_flecks(space: PhysicsDirectSpaceState3D, source: Vector3,
+		seed: int) -> PackedVector3Array:
+	var ends := PackedVector3Array()
+	var random := RandomNumberGenerator.new()
+	random.seed = seed
+	var phase := random.randf_range(0.0, TAU)
+	for index in range(FRAGMENT_FLECKS):
+		var angle := phase + TAU * float(index) / float(FRAGMENT_FLECKS) + random.randf_range(-0.15, 0.15)
+		var direction := Vector3(cos(angle), random.randf_range(0.08, 0.25), sin(angle)).normalized()
+		var end := source + direction * random.randf_range(FRAGMENT_REACH * 0.72, FRAGMENT_REACH)
+		if space:
+			var ray := PhysicsRayQueryParameters3D.create(source, end, 1)
+			ray.hit_from_inside = true
+			var wall := space.intersect_ray(ray)
+			if not wall.is_empty():
+				end = Vector3(wall.position) - direction * 0.025
+		if (end - source).dot(direction) >= 0.13:
+			ends.append(end)
+	return ends
+
+
+static func fragment_flight_time(distance: float) -> float:
+	return maxf(0.044, distance / FRAGMENT_TRAVEL_SPEED)
+
+
+static func charge_radius(impulse_only: bool) -> float:
+	return RADIUS if impulse_only else FRAGMENT_SHOCK_RADIUS
+
+
+static func strength_at(distance: float, radius := RADIUS) -> float:
+	return 1.0 - smoothstep(PLATEAU, radius, distance)
 
 
 static func damage_at(distance: float) -> float:

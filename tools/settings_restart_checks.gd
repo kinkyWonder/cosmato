@@ -70,7 +70,7 @@ func run() -> void:
 		ui.touch_layout_changed.emit(LAYOUT.duplicate(true))
 		game._set_body_expanded(true)
 		var alternate_map := "fregat_fab" if Maps.has_map("fregat_fab") else Maps.DEFAULT
-		game._store_host_defaults(alternate_map, 4, true)
+		game._store_host_defaults(alternate_map, 4, true, {"infinite_grenades": true, "mobile_fire": true, "regrow_limbs": true})
 		ui.camera_shake_changed.emit(0.72)
 		expect(game.camera_shake_dirty and game.settings_dirty, "camera shake still in debounce")
 		game.notification(Node.NOTIFICATION_APPLICATION_PAUSED if touch else Node.NOTIFICATION_WM_CLOSE_REQUEST)
@@ -90,6 +90,9 @@ func run() -> void:
 		var alternate_map := "fregat_fab" if Maps.has_map("fregat_fab") else Maps.DEFAULT
 		expect(ui._selected_host_map() == alternate_map and ui.host_capacity.get_selected_id() == 4
 			and ui.host_unlimited.button_pressed, "saved room creation choices")
+		var rules: Dictionary = ui.selected_host_rules()
+		expect(rules.infinite_grenades and rules.mobile_fire and rules.regrow_limbs and not rules.team_mode,
+			"new host switches survive a restart and don't change the mode")
 	var saved := ConfigFile.new()
 	expect(saved.load(Path) == OK and saved.get_value("future", "unrecognized_key", "") == "preserve",
 		"unknown config keys remain after atomic writes")

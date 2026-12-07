@@ -137,6 +137,32 @@ func _apply_impulse(point: Vector3, motion: Vector3, broad: bool) -> void:
 
 
 
+func place_on_shoulder(poses: Array[Transform3D]) -> void:
+	still = 0.0
+	queued_impacts.clear()
+	for part in range(bodies.size()):
+		var body := bodies[part]
+		if not is_instance_valid(body):
+			continue
+		if not body.freeze:
+			body.linear_velocity = Vector3.ZERO
+			body.angular_velocity = Vector3.ZERO
+			body.collision_mask = 0
+			body.freeze = true
+		body.global_transform = poses[part].translated_local(PADDING[part])
+
+
+func release_shoulder(motion: Vector3) -> void:
+	still = 0.0
+	for body in bodies:
+		if not is_instance_valid(body):
+			continue
+		body.freeze = false
+		body.collision_mask = 1
+		body.sleeping = false
+		body.linear_velocity = motion
+
+
 func available_for_drag(space: PhysicsDirectSpaceState3D) -> bool:
 	var hips := bodies[Limbs.Part.PELVIS]
 	if not is_instance_valid(hips) or hips.linear_velocity.length_squared() >= 0.85:

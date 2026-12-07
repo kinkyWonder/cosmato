@@ -47,6 +47,63 @@ static func explosion(parent: Node3D, at: Vector3, radius: float, rectangular :=
 	_remove_later(effect, 2.45)
 
 
+# Draw several phone-readable flecks in one batch with no RigidBodies,
+# audio, or extra networked items for these purely cosmetic streaks.
+static func fragment_flecks(parent: Node3D, source: Vector3, ends: PackedVector3Array) -> void:
+	var count := mini(ends.size(), Wave.FRAGMENT_FLECKS)
+	if count == 0:
+		return
+	var visual := MultiMeshInstance3D.new()
+	visual.name = "FragmentFlecks"
+	visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.vertex_color_use_as_albedo = true
+	material.albedo_color = Color("#ffedc5")
+	visual.material_override = material
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3.ONE
+	var batch := MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	batch.use_colors = true
+	batch.mesh = mesh
+	batch.instance_count = count
+	var spread := Vector3.ONE * (Wave.FRAGMENT_REACH + 1.0)
+	batch.custom_aabb = AABB(-spread, spread * 2.0)
+	visual.multimesh = batch
+	parent.add_child(visual)
+	visual.global_position = source
+	_update_flecks(0.0, batch, source, ends, count)
+	var tween := visual.create_tween()
+	tween.tween_method(_update_flecks.bind(batch, source, ends, count), 0.0,
+		Wave.fragment_flight_time(Wave.FRAGMENT_REACH) + 0.085,
+		Wave.fragment_flight_time(Wave.FRAGMENT_REACH) + 0.085)
+	tween.tween_callback(visual.queue_free)
+
+
+static func _update_flecks(age: float, batch: MultiMesh, source: Vector3,
+		ends: PackedVector3Array, count: int) -> void:
+	for index in range(count):
+		var delta := ends[index] - source
+		var distance := delta.length()
+		if distance < 0.12:
+			batch.set_instance_transform(index, Transform3D(Basis.from_scale(Vector3.ZERO), Vector3.ZERO))
+			batch.set_instance_color(index, Color.TRANSPARENT)
+			continue
+		var direction := delta / distance
+		var up := Vector3.RIGHT if absf(direction.dot(Vector3.UP)) > 0.90 else Vector3.UP
+		var flight := Wave.fragment_flight_time(distance)
+		var progress := clampf(age / flight, 0.0, 1.0)
+		var retreat := 1.0 - clampf((age - flight) / 0.085, 0.0, 1.0)
+		var length := minf(0.72, distance * 0.42) * retreat
+		var width := lerpf(0.048, 0.078, clampf(distance / Wave.FRAGMENT_REACH, 0.0, 1.0)) * retreat
+		var center := direction * lerpf(length * 0.5, distance - length * 0.5, progress)
+		var basis := Basis.looking_at(direction, up).scaled_local(Vector3(width, width, length))
+		batch.set_instance_transform(index, Transform3D(basis, center))
+		batch.set_instance_color(index, Color(1.0, 0.83 + 0.02 * float(index % 5), 0.69, retreat * 0.93))
+
+
 static func fragment(world: Node3D, hit: Dictionary, color_id: int, impulse: Vector3) -> void:
 	var frames: Array[Transform3D] = []
 	frames.assign(hit.frames)

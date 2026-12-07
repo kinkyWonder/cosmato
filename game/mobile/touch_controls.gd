@@ -11,6 +11,12 @@ signal look_dragged(turn: Vector2)
 signal chat_close_requested
 signal interaction_changed(held: bool)
 signal drag_changed(held: bool)
+signal teammate_heal_requested
+
+var teammate_heal_allowed := false:
+	set(value):
+		teammate_heal_allowed = value
+		queue_redraw()
 
 const Layout := preload("res://game/mobile/touch_layout.gd")
 const Controls := preload("res://game/ui/room_controls.gd")
@@ -125,6 +131,9 @@ func set_drag_available(available: bool) -> void:
 
 
 func set_item(kind: int) -> void:
+	if kind == Catalog.Kind.MEDKIT and latched.has("aim"):
+		latched.erase("aim")
+		Controls.touch_action("weapon_aim", false)
 	fire_text = "Перевязка" if kind == Catalog.Kind.MEDKIT else "Огонь"
 	fire_icon = "medkit" if kind == Catalog.Kind.MEDKIT else "fire"
 	queue_redraw()
@@ -260,6 +269,8 @@ func _status_rect() -> Rect2:
 func icon_name(id: String) -> String:
 	if id == "fire":
 		return fire_icon
+	if id == "aim" and fire_icon == "medkit":
+		return ""
 	if id == "chat" and chat_mode:
 		return "close"
 	return str(_button(id).get("icon", ""))
@@ -268,6 +279,8 @@ func icon_name(id: String) -> String:
 func _button_enabled(id: String) -> bool:
 	if chat_mode:
 		return id == "chat"
+	if id == "aim" and fire_icon == "medkit":
+		return playing and teammate_heal_allowed
 	if id == "drag":
 		return playing and (drag_available or finger_buttons.values().has("drag"))
 	return playing
@@ -378,6 +391,11 @@ func consume_crouch_toggle() -> void:
 
 
 func _press_button(index: int, id: String) -> void:
+	if id == "aim" and fire_icon == "medkit":
+		finger_buttons[index] = id
+		teammate_heal_requested.emit()
+		queue_redraw()
+		return
 	var button := _button(id)
 	match int(button.mode):
 		Mode.HOLD:
@@ -453,6 +471,8 @@ func _draw() -> void:
 			draw_texture_rect(icon, Rect2(center - Vector2(side, side) * 0.5, Vector2(side, side)), false, color)
 			continue
 		var text: String = fire_text if id == "fire" else (("Закрыть" if chat_mode else "Чат") if id == "chat" else button.text)
+		if id == "aim" and fire_icon == "medkit":
+			text = "Союзник"
 		var font_size := int(clampf(radius * 0.36, 10.0, 18.0))
 		var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size).x
 		draw_string(font, center + Vector2(-width * 0.5, font_size * 0.35), text,

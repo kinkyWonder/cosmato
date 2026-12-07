@@ -24,6 +24,7 @@ signal loadout_changed(value: Dictionary)
 signal appearance_changed(color_id: int, headgear: int, avatar: int)
 
 const Maps := preload("res://game/maps/map_catalog.gd")
+const RoomRules := preload("res://game/session/room_rules.gd")
 const LanDiscovery := preload("res://game/network/lan_discovery.gd")
 const Catalog := preload("res://game/items/item_catalog.gd")
 const Inventory := preload("res://game/items/room_inventory.gd")
@@ -97,6 +98,11 @@ var host_card: PanelContainer
 var host_map: OptionButton
 var host_capacity: OptionButton
 var host_unlimited: CheckButton
+var host_mode: OptionButton
+var host_rule_buttons: Dictionary[String, CheckButton] = {}
+var host_regular_capacity := 2
+var host_team_hint: Label
+var host_grid: GridContainer
 var host_confirm: Button
 var host_cancel: Button
 var join_button: Button
@@ -455,12 +461,22 @@ func _build_host_setup() -> void:
 	column.add_theme_constant_override("separation", 9)
 	host_card.add_child(column)
 	column.add_child(MenuSkin.label("Создать сервер", 26))
-	column.add_child(MenuSkin.label("Карта", 15, MenuSkin.MUTED))
+	host_grid = GridContainer.new()
+	host_grid.add_theme_constant_override("h_separation", 20)
+	host_grid.add_theme_constant_override("v_separation", 12)
+	column.add_child(host_grid)
+	var setup := VBoxContainer.new()
+	var rules := VBoxContainer.new()
+	for stack: VBoxContainer in [setup, rules]:
+		stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		stack.add_theme_constant_override("separation", 7)
+		host_grid.add_child(stack)
+	setup.add_child(MenuSkin.label("Карта", 15, MenuSkin.MUTED))
 	host_map = OptionButton.new()
 	MenuSkin.set_button_style(host_map)
 	host_map.add_theme_font_size_override("font_size", 17)
 	host_map.fit_to_longest_item = false
-	column.add_child(host_map)
+	setup.add_child(host_map)
 	for id: String in Maps.LABELS:
 		var index := host_map.item_count
 		host_map.add_item(Maps.LABELS[id])
@@ -468,20 +484,36 @@ func _build_host_setup() -> void:
 	host_map.item_selected.connect(func(_index: int):
 		RoomSound.ui_click()
 		_update_host_capacity())
-	column.add_child(MenuSkin.label("Макс. игроков (с хостом)", 15, MenuSkin.MUTED))
+	setup.add_child(MenuSkin.label("Режим", 15, MenuSkin.MUTED))
+	host_mode = OptionButton.new()
+	MenuSkin.set_button_style(host_mode)
+	host_mode.add_theme_font_size_override("font_size", 17)
+	host_mode.add_item("Каждый за себя", 0)
+	host_mode.add_item("Команды 2×2", 1)
+	setup.add_child(host_mode)
+	host_mode.item_selected.connect(func(_index: int):
+		RoomSound.ui_click()
+		_update_host_capacity())
+	setup.add_child(MenuSkin.label("Макс. игроков (с хостом)", 15, MenuSkin.MUTED))
 	host_capacity = OptionButton.new()
 	MenuSkin.set_button_style(host_capacity)
 	host_capacity.add_theme_font_size_override("font_size", 17)
 	host_capacity.fit_to_longest_item = false
-	column.add_child(host_capacity)
+	setup.add_child(host_capacity)
 	host_unlimited = CheckButton.new()
 	host_unlimited.text = "Бесконечные магазины"
 	host_unlimited.add_theme_font_size_override("font_size", 17)
 	MenuSkin.set_button_style(host_unlimited)
-	column.add_child(host_unlimited)
+	rules.add_child(host_unlimited)
 	var hint := MenuSkin.label("Патроны в оружии кончаются. Перезарядка нужна.", 14, MenuSkin.MUTED)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	column.add_child(hint)
+	rules.add_child(hint)
+	_add_host_rule(rules, "infinite_grenades", "Бесконечные гранаты")
+	_add_host_rule(rules, "mobile_fire", "Стрельба в прыжке и на бегу")
+	_add_host_rule(rules, "regrow_limbs", "Аптечка может отращивать конечности")
+	host_team_hint = MenuSkin.label("Четыре места, две команды. Урон по своим включён.", 14, MenuSkin.MUTED)
+	host_team_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rules.add_child(host_team_hint)
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", 9)
 	column.add_child(actions)
@@ -510,25 +542,64 @@ func _selected_host_map() -> String:
 	return str(host_map.get_item_metadata(host_map.selected)) if host_map.selected >= 0 else Maps.DEFAULT
 
 
+func _add_host_rule(column: VBoxContainer, key: String, caption: String) -> void:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_END
+	column.add_child(row)
+	var title := MenuSkin.label(caption, 16)
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(title)
+	var button := CheckButton.new()
+	button.tooltip_text = caption
+	MenuSkin.set_button_style(button)
+	row.add_child(button)
+	host_rule_buttons[key] = button
+	title.mouse_filter = Control.MOUSE_FILTER_STOP
+	title.gui_input.connect(func(event: InputEvent):
+		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			button.button_pressed = not button.button_pressed)
+	button.toggled.connect(func(_value: bool): RoomSound.ui_click())
+
+
+func selected_host_rules() -> Dictionary:
+	var result := {"team_mode": host_mode.get_selected_id() == 1}
+	for key in host_rule_buttons:
+		result[key] = host_rule_buttons[key].button_pressed
+	return RoomRules.normalize(result)
+
+
 func _update_host_capacity() -> void:
-	var capacity := maxi(2, host_capacity.get_selected_id())
+	if not host_capacity.disabled and host_capacity.selected >= 0:
+		host_regular_capacity = maxi(2, host_capacity.get_selected_id())
+	var team_mode := host_mode.get_selected_id() == 1
 	var limit := int(Maps.CAPACITIES.get(_selected_host_map(), 2))
 	host_capacity.clear()
-	for count in range(2, limit + 1):
-		host_capacity.add_item(str(count), count)
-	host_capacity.select(mini(capacity, limit) - 2)
+	host_capacity.disabled = team_mode
+	host_team_hint.visible = team_mode
+	if team_mode:
+		host_capacity.add_item("4 (2×2)", RoomRules.TEAM_LIMIT)
+		host_capacity.select(0)
+	else:
+		for count in range(2, limit + 1):
+			host_capacity.add_item(str(count), count)
+		host_capacity.select(clampi(host_regular_capacity, 2, limit) - 2)
 
 
-func set_host_defaults(selected_map: String, capacity: int, unlimited: bool) -> void:
+func set_host_defaults(selected_map: String, capacity: int, unlimited: bool, rules := {}) -> void:
 	var chosen := selected_map if Maps.has_map(selected_map) else Maps.DEFAULT
 	for index in range(host_map.item_count):
 		if host_map.get_item_metadata(index) == chosen:
 			host_map.select(index)
 			break
+	var clean := RoomRules.normalize(rules)
+	host_capacity.clear()
+	host_regular_capacity = capacity
+	host_mode.select(int(clean.team_mode))
 	_update_host_capacity()
-	var limit := int(Maps.CAPACITIES[chosen])
-	host_capacity.select(clampi(capacity, 2, limit) - 2)
 	host_unlimited.set_pressed_no_signal(unlimited)
+	for key in host_rule_buttons:
+		host_rule_buttons[key].set_pressed_no_signal(clean[key])
 
 
 func _open_host_setup() -> void:
@@ -551,11 +622,13 @@ func close_host_setup() -> bool:
 
 
 func _fit_host_setup() -> void:
-	host_card.custom_minimum_size.x = clampf(host_setup.size.x - 26.0, 0.0, 480.0)
+	var wide := host_setup.size.x >= 720.0
+	host_grid.columns = 2 if wide else 1
+	host_card.custom_minimum_size.x = clampf(host_setup.size.x - 28.0, 0.0, 710.0 if wide else 480.0)
 	var height := deck.touch_height() if mobile else 43.0
-	for button: Button in [host_map, host_capacity, host_unlimited, host_confirm, host_cancel]:
+	for button: Button in [host_map, host_mode, host_capacity, host_unlimited, host_confirm, host_cancel] + host_rule_buttons.values():
 		button.custom_minimum_size.y = height
-	for option: OptionButton in [host_map, host_capacity]:
+	for option: OptionButton in [host_map, host_mode, host_capacity]:
 		var popup := option.get_popup()
 		popup.add_theme_constant_override("v_separation", roundi(height * 0.5))
 		popup.add_theme_font_size_override("font_size", 17)

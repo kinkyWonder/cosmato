@@ -12,7 +12,7 @@ const PORT := 7001
 const PROBE := "roomlink/2?"
 const RESPONSE := "roomlink/2"
 # Bump only when the RPC/spawn schema or other wire data becomes incompatible.
-const GAMEPLAY_PROTOCOL := "16"
+const GAMEPLAY_PROTOCOL := "17"
 const PROTOCOL_SEPARATOR := "+net."
 const EXPIRY_MS := 3600
 const SCAN_SECONDS := 1.0
@@ -21,6 +21,7 @@ const FALLBACK_BROADCAST := "255.255.255.255"
 var player_count := 1
 var max_players := 2
 var map_id := Maps.DEFAULT
+var team_mode := false
 var room_name := ""
 var rooms: Dictionary = {}
 
@@ -81,7 +82,7 @@ func _set_scan_state(value: int) -> void:
 	scan_state_changed.emit(value)
 
 
-func start_host(capacity := 2, selected_map := Maps.DEFAULT) -> Error:
+func start_host(capacity := 2, selected_map := Maps.DEFAULT, teams := false) -> Error:
 	stop()
 	var result := listener.bind(PORT, "0.0.0.0")
 	if result != OK:
@@ -91,6 +92,7 @@ func start_host(capacity := 2, selected_map := Maps.DEFAULT) -> Error:
 	room_name = _room_name(host_id)
 	max_players = capacity
 	map_id = selected_map
+	team_mode = teams
 	return OK
 
 
@@ -104,6 +106,7 @@ func stop() -> void:
 	player_count = 1
 	max_players = 2
 	map_id = Maps.DEFAULT
+	team_mode = false
 	browsing = false
 	probe_remaining = 0.0
 	scan_remaining = 0.0
@@ -212,7 +215,7 @@ func _send_probes() -> void:
 
 
 func _answer_probes() -> void:
-	var response := "%s|%s|%d|%s|%d|%s" % [RESPONSE, host_id, player_count, wire_version(), max_players, map_id]
+	var response := "%s|%s|%d|%s|%d|%s|%d" % [RESPONSE, host_id, player_count, wire_version(), max_players, map_id, int(team_mode)]
 	var data := response.to_ascii_buffer()
 	for packet in range(mini(listener.get_available_packet_count(), 64)):
 		var query := listener.get_packet()
@@ -223,8 +226,8 @@ func _answer_probes() -> void:
 func _receive_room(text: String, address: String, now: int) -> bool:
 	# Keep legacy discovery rows visible as incompatible. Join uses the host's
 	# authoritative room RPC, never the broadcast's map/capacity.
-	var fields := text.split("|", true, 6)
-	if fields.size() not in [4, 6] or fields[0] != RESPONSE:
+	var fields := text.split("|", true, 7)
+	if fields.size() not in [4, 6, 7] or fields[0] != RESPONSE:
 		return false
 	var id := fields[1]
 	if id.length() != 16 or not id.is_valid_hex_number() or not fields[2].is_valid_int():
@@ -236,13 +239,20 @@ func _receive_room(text: String, address: String, now: int) -> bool:
 	var seats := int(fields[2])
 	var capacity := 2
 	var selected_map := Maps.DEFAULT
-	if fields.size() == 6:
+	if fields.size() >= 6:
 		if not fields[4].is_valid_int() or not Maps.has_map(fields[5]):
 			return false
 		selected_map = fields[5]
 		capacity = int(fields[4])
 	if seats < 1 or capacity < 2 or seats > capacity or capacity > int(Maps.CAPACITIES.get(selected_map, 0)):
 		return false
+	var team_room := false
+	if fields.size() == 7:
+		if fields[6] not in ["0", "1"]:
+			return false
+		team_room = fields[6] == "1"
+		if team_room and capacity != 4:
+			return false
 
 	if rooms.has(id):
 		var room: Dictionary = rooms[id]
@@ -254,19 +264,20 @@ func _receive_room(text: String, address: String, now: int) -> bool:
 			room.address_seen = now
 		room.seen = now
 		if room.address == next_address and room.version == version and room.seats == seats \
-			and room.max_players == capacity and room.map_id == selected_map:
+			and room.max_players == capacity and room.map_id == selected_map and room.team_mode == team_room:
 			return false
 		room.address = next_address
 		room.version = version
 		room.seats = seats
 		room.max_players = capacity
 		room.map_id = selected_map
+		room.team_mode = team_room
 		return true
 
 	if rooms.size() >= 64:
 		return false
 	rooms[id] = {"id": id, "address": address, "name": _room_name(id), "version": version,
-		"seats": seats, "max_players": capacity, "map_id": selected_map, "seen": now, "address_seen": now}
+		"seats": seats, "max_players": capacity, "map_id": selected_map, "team_mode": team_room, "seen": now, "address_seen": now}
 	return true
 
 

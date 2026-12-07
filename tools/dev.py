@@ -119,6 +119,8 @@ def smoke(base, network, hit_diagnostics, round_rules=False):
                                     ("authored_equipment_checks.gd", "COSMATO_AUTHORED_EQUIPMENT_OK"),
                                     ("equipment_models_checks.gd", "COSMATO_EQUIPMENT_MODELS_OK"),
                                     ("drag_checks.gd", "COSMATO_DRAG_CHECKS_OK"),
+                                    ("shoulder_checks.gd", "COSMATO_SHOULDER_CHECKS_OK"),
+                                    ("inventory_room_rules_checks.gd", "ROOM_INVENTORY_RULES_OK"),
                                     ("distance_and_marks_checks.gd", "COSMATO_DISTANCE_AND_MARKS_OK"),
                                     ("footstep_checks.gd", "COSMATO_FOOTSTEPS_OK"),
                                     ("match_blast_checks.gd", "COSMATO_MATCH_BLAST_OK"),
