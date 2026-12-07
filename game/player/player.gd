@@ -114,6 +114,7 @@ var sight_weight := 0.0
 var lower_weight := 0.0
 var pistol_age := 10.0
 var pistol_twist := 1.0
+var shot_recoil := 0.0
 var shot_turn := Vector2.ZERO
 var punctures := Punctures.new()
 var impact_age := 2.0
@@ -375,7 +376,7 @@ func _process(delta: float) -> void:
 
 func _update_camera(delta: float) -> void:
 	var look_blend := 1.0 - exp(-27.0 * delta)
-	var kick := ItemMotion.kick_at(pistol_age)
+	var kick := ItemMotion.kick_at(pistol_age) * shot_recoil
 	shot_turn = Vector2(pistol_twist * kick * 0.016, kick * 0.067)
 	camera.fov = aimed_fov()
 	view_yaw = wrapf(lerp_angle(view_yaw, look_yaw, look_blend), -PI, PI)
@@ -495,9 +496,10 @@ func _point_camera_kick() -> Vector3:
 
 
 
-func pistol_kick() -> void:
+func pistol_kick(recoil := 0.0) -> void:
 	pistol_age = 0.0
 	pistol_twist = -pistol_twist
+	shot_recoil = recoil
 
 
 func _update_held(delta: float) -> void:
@@ -512,7 +514,7 @@ func _update_held(delta: float) -> void:
 	sight_weight = lerpf(sight_weight, 1.0 if show_item and aiming else 0.0, 1.0 - exp(-20.0 * delta))
 	lower_weight = lerpf(lower_weight, 1.0 if net_sprinting or not net_grounded else 0.0, 1.0 - exp(-17.0 * delta))
 	var view := ItemMotion.carry(held_kind, held_phase, held_age, hand, sin(gait_phase) * gait_amount,
-		sight_weight, kick * (1.0 if has_two_hands() else 1.25), lower_weight, pistol_twist)
+		sight_weight, kick * shot_recoil * (1.0 if has_two_hands() else 1.25), lower_weight, pistol_twist)
 	var weight := Catalog.carry_weight(held_phase, held_age)
 	pose.present_item(held_kind, view, hand, show_item, weight, held_phase, held_age, kick, held_magazine)
 	if held_view:
@@ -699,7 +701,7 @@ func _display_prone(delta: float) -> void:
 	view_yaw = yaw
 	view_pitch = pitch
 	camera.fov = aimed_fov()
-	var kick := ItemMotion.kick_at(pistol_age)
+	var kick := ItemMotion.kick_at(pistol_age) * shot_recoil
 	shot_turn = Vector2(pistol_twist * kick * 0.016, kick * 0.067)
 	var eye := shot_eye()
 	var origin := pose.parts[Limbs.Part.HEAD].global_position
@@ -802,6 +804,7 @@ func apply_arena_state(mask: int, life: int, held: bool) -> void:
 		sight_weight = 0.0
 		lower_weight = 0.0
 		pistol_age = 10.0
+		shot_recoil = 0.0
 		shot_turn = Vector2.ZERO
 		impact_age = 2.0
 		impact_turn = Vector3.ZERO
