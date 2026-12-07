@@ -104,18 +104,18 @@ func _build() -> void:
 # --- materials --------------------------------------------------------------
 
 func _materials() -> void:
-	# warm mauve-grey palette after the reference sheet
-	mats.hull = _mat(Color("#9a8b8f"), 0.85, "hull")
-	mats.hull_dark = _mat(Color("#6b5f63"), 0.88, "hull")
-	mats.floor = _mat(Color("#a09594"), 0.9, "floor")
-	mats.floor_dark = _mat(Color("#83787a"), 0.9, "floor")
-	mats.trim = _mat(Color("#4f4649"), 0.75, "metal")
-	mats.crate = _mat(Color("#6a5f62"), 0.85, "crate")
-	mats.crate_edge = _mat(Color("#7d7174"), 0.75, "metal")
-	mats.orange = _mat(Color("#d2642e"), 0.6, "metal", Color("#c8501c"), 0.12)
-	mats.orange_glow = _mat(Color("#e0662c"), 0.5, "", Color("#ff5a1a"), 0.38)
-	mats.lamp = _mat(Color("#fbf6ee"), 0.4, "", Color("#fff3e4"), 2.4)
-	mats.rock = _mat(Color("#6d6466"), 1.0, "metal")
+	# soft pastel palette: lavender hull, peach floor, coral accents
+	mats.hull = _mat(Color("#a796b0"), 0.9, "hull")
+	mats.hull_dark = _mat(Color("#7c6d8c"), 0.9, "hull")
+	mats.floor = _mat(Color("#b9a6a5"), 0.9, "floor")
+	mats.floor_dark = _mat(Color("#9c8a8e"), 0.9, "floor")
+	mats.trim = _mat(Color("#5f5272"), 0.8, "metal")
+	mats.crate = _mat(Color("#7a6a90"), 0.9, "crate")
+	mats.crate_edge = _mat(Color("#9a8aad"), 0.8, "metal")
+	mats.orange = _mat(Color("#f0844a"), 0.7, "metal", Color("#ff8a4a"), 0.15)
+	mats.orange_glow = _mat(Color("#ffb488"), 0.6, "", Color("#ff9a5c"), 0.55)
+	mats.lamp = _mat(Color("#fffaf2"), 0.4, "", Color("#fff4e8"), 2.6)
+	mats.rock = _mat(Color("#8a7f95"), 1.0, "metal")
 	var earth := ShaderMaterial.new()
 	earth.shader = load("res://game/maps/fregat/planet_earth.gdshader")
 	earth.set_shader_parameter("sun_dir", TO_SUN)
@@ -135,13 +135,18 @@ func _mat(color: Color, rough: float, tex: String, emit := Color.BLACK, energy :
 	var m := StandardMaterial3D.new()
 	m.albedo_color = color
 	m.roughness = rough
-	m.metallic_specular = 0.3
+	m.metallic_specular = 0.18
 	m.vertex_color_use_as_albedo = true
+	# soft, cartoon-friendly shading: wrapped diffuse and a gentle rim
+	m.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT_WRAP
+	m.rim_enabled = true
+	m.rim = 0.12
+	m.rim_tint = 0.6
 	if tex != "":
 		m.albedo_texture = load("res://game/maps/fregat/textures/%s_albedo.png" % tex)
 		m.normal_enabled = true
 		m.normal_texture = load("res://game/maps/fregat/textures/%s_normal.png" % tex)
-		m.normal_scale = 0.55
+		m.normal_scale = 0.3
 		m.uv1_triplanar = true
 		m.uv1_world_triplanar = true
 		m.uv1_scale = Vector3.ONE * TEX_SCALE
@@ -219,7 +224,7 @@ func _merge(size: Vector3, xf: Transform3D, mat_key: String) -> void:
 func _chamfer_box(size: Vector3, xf: Transform3D, out: Dictionary) -> void:
 	var h := size * 0.5
 	var smallest := minf(size.x, minf(size.y, size.z))
-	var c := 0.0 if smallest < 0.14 else minf(0.07, smallest * 0.12)
+	var c := 0.0 if smallest < 0.035 else minf(0.15, smallest * 0.32)
 	var axes := [Vector3.RIGHT, Vector3.UP, Vector3.BACK]
 	for a in range(3):
 		var b := (a + 1) % 3
@@ -246,17 +251,22 @@ func _chamfer_box(size: Vector3, xf: Transform3D, out: Dictionary) -> void:
 			for sb: float in [-1.0, 1.0]:
 				var p1 := ea * sa * h[a] + eb * sb * (h[b] - c) - ed * (h[d] - c)
 				var p2 := ea * sa * (h[a] - c) + eb * sb * h[b] - ed * (h[d] - c)
-				_quad(out, xf, p1, p2 - p1, ed * 2.0 * (h[d] - c), (ea * sa + eb * sb).normalized())
+				_quad(out, xf, p1, p2 - p1, ed * 2.0 * (h[d] - c), (ea * sa + eb * sb).normalized(),
+					ea * sa, eb * sb)
 	for sx: float in [-1.0, 1.0]:
 		for sy: float in [-1.0, 1.0]:
 			for sz: float in [-1.0, 1.0]:
 				var p1 := Vector3(sx * h.x, sy * (h.y - c), sz * (h.z - c))
 				var p2 := Vector3(sx * (h.x - c), sy * h.y, sz * (h.z - c))
 				var p3 := Vector3(sx * (h.x - c), sy * (h.y - c), sz * h.z)
-				_tri(out, xf, p1, p2, p3, Vector3(sx, sy, sz).normalized())
+				_tri(out, xf, p1, p2, p3, Vector3(sx, sy, sz).normalized(),
+					[Vector3(sx, 0, 0), Vector3(0, sy, 0), Vector3(0, 0, sz)])
 
 
-func _quad(out: Dictionary, xf: Transform3D, p00: Vector3, du: Vector3, dv: Vector3, n: Vector3) -> void:
+# n0/n1 (optional) give smooth normals that blend across u: used by the
+# rounded edge strips so bevels shade like soft curves.
+func _quad(out: Dictionary, xf: Transform3D, p00: Vector3, du: Vector3, dv: Vector3, n: Vector3,
+		n0 := Vector3.ZERO, n1 := Vector3.ZERO) -> void:
 	var nu := maxi(1, int(ceil(du.length() / 1.4)))
 	var nv := maxi(1, int(ceil(dv.length() / 1.4)))
 	for i in range(nu):
@@ -265,25 +275,41 @@ func _quad(out: Dictionary, xf: Transform3D, p00: Vector3, du: Vector3, dv: Vect
 			var b := p00 + du * (float(i + 1) / nu) + dv * (float(j) / nv)
 			var cc := p00 + du * (float(i + 1) / nu) + dv * (float(j + 1) / nv)
 			var d := p00 + du * (float(i) / nu) + dv * (float(j + 1) / nv)
-			_tri(out, xf, a, b, cc, n)
-			_tri(out, xf, a, cc, d, n)
+			if n0 == Vector3.ZERO:
+				_tri(out, xf, a, b, cc, n)
+				_tri(out, xf, a, cc, d, n)
+			else:
+				var na := n0.lerp(n1, float(i) / nu).normalized()
+				var nb := n0.lerp(n1, float(i + 1) / nu).normalized()
+				_tri(out, xf, a, b, cc, n, [na, nb, nb])
+				_tri(out, xf, a, cc, d, n, [na, nb, na])
 
 
-func _tri(out: Dictionary, xf: Transform3D, a: Vector3, b: Vector3, c: Vector3, n: Vector3) -> void:
+func _tri(out: Dictionary, xf: Transform3D, a: Vector3, b: Vector3, c: Vector3, n: Vector3,
+		vn: Array = []) -> void:
+	var na := n
+	var nb := n
+	var nc := n
+	if vn.size() == 3:
+		na = vn[0]
+		nb = vn[1]
+		nc = vn[2]
 	# Godot treats clockwise triangles (seen from the front) as front faces.
 	if (b - a).cross(c - a).dot(n) > 0.0:
 		var t := b
 		b = c
 		c = t
-	var wn := (xf.basis * n).normalized()
+		var tn := nb
+		nb = nc
+		nc = tn
 	var verts: PackedVector3Array = out.v
 	var norms: PackedVector3Array = out.n
 	verts.append(xf * a)
 	verts.append(xf * b)
 	verts.append(xf * c)
-	norms.append(wn)
-	norms.append(wn)
-	norms.append(wn)
+	norms.append((xf.basis * na).normalized())
+	norms.append((xf.basis * nb).normalized())
+	norms.append((xf.basis * nc).normalized())
 	out.v = verts
 	out.n = norms
 
@@ -424,7 +450,7 @@ func _ao(space: PhysicsDirectSpaceState3D, p: Vector3, n: Vector3, dirs: Array) 
 			var f := 1.0 - origin.distance_to(hit.position) / REACH
 			occ += f * 0.6 + 0.4
 	occ /= dirs.size()
-	return clampf(1.0 - occ * 0.6, 0.42, 1.0)
+	return clampf(1.0 - occ * 0.55, 0.5, 1.0)
 
 
 func collider(parent: Node3D, size: Vector3, at: Vector3, name := "Collider", rot := Vector3.ZERO) -> StaticBody3D:
@@ -475,25 +501,27 @@ func _environment() -> void:
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("#a6929c")
-	env.ambient_light_energy = 0.55
+	env.ambient_light_color = Color("#cdbfdc")
+	env.ambient_light_energy = 0.62
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 1.05
+	env.tonemap_exposure = 1.0
 	env.tonemap_white = 6.0
 	env.glow_enabled = true
 	env.glow_intensity = 0.6
-	env.glow_bloom = 0.04
+	env.glow_bloom = 0.09
 	env.glow_hdr_threshold = 1.0
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 0.92
-	env.adjustment_contrast = 0.96
+	env.adjustment_saturation = 1.08
+	env.adjustment_contrast = 1.02
 	world.environment = env
 	scene.add_child(world)
 
 	var sun := DirectionalLight3D.new()
 	sun.name = "StarLight"
 	sun.light_color = Color("#ffe8d0")
-	sun.light_energy = 0.75
+	sun.light_energy = 0.95
+	sun.shadow_blur = 2.5
+	sun.shadow_opacity = 0.75
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 60.0
 	sun.basis = Basis.looking_at(-TO_SUN.normalized(), Vector3.UP)
@@ -505,9 +533,9 @@ func _omni(parent: Node3D, at: Vector3, energy: float, reach: float, color := Co
 	var light := OmniLight3D.new()
 	light.position = at
 	light.light_color = color
-	light.light_energy = energy
-	light.omni_range = reach
-	light.omni_attenuation = 1.3
+	light.light_energy = energy * 1.25
+	light.omni_range = reach * 1.2
+	light.omni_attenuation = 1.0
 	light.shadow_enabled = shadow
 	parent.add_child(light)
 

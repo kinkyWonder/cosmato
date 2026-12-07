@@ -926,13 +926,17 @@ radial_segments = 96
 rings = 48
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_5i5dh"]
+diffuse_mode = 2
 vertex_color_use_as_albedo = true
-albedo_color = Color(0.42745098, 0.39215687, 0.4, 1)
+albedo_color = Color(0.5411765, 0.49803922, 0.58431375, 1)
 albedo_texture = ExtResource("4_ioyfw")
-metallic_specular = 0.3
+metallic_specular = 0.18
 normal_enabled = true
-normal_scale = 0.55
+normal_scale = 0.3
 normal_texture = ExtResource("5_6dkoc")
+rim_enabled = true
+rim = 0.12
+rim_tint = 0.6
 uv1_scale = Vector3(0.3, 0.3, 0.3)
 uv1_triplanar = true
 uv1_triplanar_sharpness = 4.0
@@ -1055,2230 +1059,2209 @@ sky_material = SubResource("ShaderMaterial_ijvd3")
 background_mode = 2
 sky = SubResource("Sky_kdxro")
 ambient_light_source = 2
-ambient_light_color = Color(0.6509804, 0.57254905, 0.6117647, 1)
-ambient_light_energy = 0.55
+ambient_light_color = Color(0.8039216, 0.7490196, 0.8627451, 1)
+ambient_light_energy = 0.62
 tonemap_mode = 2
-tonemap_exposure = 1.05
 tonemap_white = 6.0
 glow_enabled = true
 glow_intensity = 0.6
-glow_bloom = 0.04
+glow_bloom = 0.09
 adjustment_enabled = true
-adjustment_contrast = 0.96
-adjustment_saturation = 0.92
+adjustment_contrast = 1.02
+adjustment_saturation = 1.08
 
-[node name="Fregat" type="Node3D" unique_id=190638315]
+[node name="Fregat" type="Node3D" unique_id=1274915987]
 script = ExtResource("1_hpd37")
 
-[node name="Geometry" type="Node3D" parent="." unique_id=664628432]
+[node name="Geometry" type="Node3D" parent="." unique_id=1566469920]
 
-[node name="Hall" type="Node3D" parent="Geometry" unique_id=1855721734]
+[node name="Hall" type="Node3D" parent="Geometry" unique_id=1474704502]
 
-[node name="Floor" type="StaticBody3D" parent="Geometry/Hall" unique_id=1400554755]
+[node name="Floor" type="StaticBody3D" parent="Geometry/Hall" unique_id=873606124]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.15, 0)
 
-[node name="@CollisionShape3D@2" type="CollisionShape3D" parent="Geometry/Hall/Floor" unique_id=866184581]
+[node name="@CollisionShape3D@2" type="CollisionShape3D" parent="Geometry/Hall/Floor" unique_id=1551284779]
 shape = SubResource("BoxShape3D_mc8pq")
 
-[node name="BalconyS" type="StaticBody3D" parent="Geometry/Hall" unique_id=1795267384]
+[node name="BalconyS" type="StaticBody3D" parent="Geometry/Hall" unique_id=1942550812]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.0500002, 6.75)
 
-[node name="@CollisionShape3D@3" type="CollisionShape3D" parent="Geometry/Hall/BalconyS" unique_id=723633685]
+[node name="@CollisionShape3D@3" type="CollisionShape3D" parent="Geometry/Hall/BalconyS" unique_id=1164391925]
 shape = SubResource("BoxShape3D_cfpmc")
 
-[node name="BalconyN" type="StaticBody3D" parent="Geometry/Hall" unique_id=252808768]
+[node name="BalconyN" type="StaticBody3D" parent="Geometry/Hall" unique_id=589810836]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.0500002, -6.75)
 
-[node name="@CollisionShape3D@4" type="CollisionShape3D" parent="Geometry/Hall/BalconyN" unique_id=302151582]
+[node name="@CollisionShape3D@4" type="CollisionShape3D" parent="Geometry/Hall/BalconyN" unique_id=1826463762]
 shape = SubResource("BoxShape3D_hser2")
 
-[node name="BalconyE" type="StaticBody3D" parent="Geometry/Hall" unique_id=1541204516]
+[node name="BalconyE" type="StaticBody3D" parent="Geometry/Hall" unique_id=1393432671]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6.75, 3.0500002, 0)
 
-[node name="@CollisionShape3D@5" type="CollisionShape3D" parent="Geometry/Hall/BalconyE" unique_id=661993483]
+[node name="@CollisionShape3D@5" type="CollisionShape3D" parent="Geometry/Hall/BalconyE" unique_id=1072641317]
 shape = SubResource("BoxShape3D_k1b2m")
 
-[node name="BalconyW" type="StaticBody3D" parent="Geometry/Hall" unique_id=1524101524]
+[node name="BalconyW" type="StaticBody3D" parent="Geometry/Hall" unique_id=2031986513]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.75, 3.0500002, 0)
 
-[node name="@CollisionShape3D@6" type="CollisionShape3D" parent="Geometry/Hall/BalconyW" unique_id=1546566372]
+[node name="@CollisionShape3D@6" type="CollisionShape3D" parent="Geometry/Hall/BalconyW" unique_id=1528381449]
 shape = SubResource("BoxShape3D_2225i")
 
-[node name="Fascia0" type="Node3D" parent="Geometry/Hall" unique_id=2073412181]
+[node name="Fascia0" type="Node3D" parent="Geometry/Hall" unique_id=3470060]
 
-[node name="Fascia1" type="Node3D" parent="Geometry/Hall" unique_id=451878807]
+[node name="Fascia1" type="Node3D" parent="Geometry/Hall" unique_id=269708630]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 0, 0, 0)
 
-[node name="Fascia2" type="Node3D" parent="Geometry/Hall" unique_id=894508496]
+[node name="Fascia2" type="Node3D" parent="Geometry/Hall" unique_id=1369827722]
 transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 0, 0, 0)
 
-[node name="Fascia3" type="Node3D" parent="Geometry/Hall" unique_id=1205989822]
+[node name="Fascia3" type="Node3D" parent="Geometry/Hall" unique_id=912848239]
 transform = Transform3D(1.1924881e-08, 0, -1, 0, 1, 0, 1, 0, 1.1924881e-08, 0, 0, 0)
 
-[node name="Rail" type="Node3D" parent="Geometry/Hall" unique_id=408283815]
+[node name="Rail" type="Node3D" parent="Geometry/Hall" unique_id=484498003]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.2, 5.5)
 
-[node name="RailCollider" type="StaticBody3D" parent="Geometry/Hall/Rail" unique_id=1460613416]
+[node name="RailCollider" type="StaticBody3D" parent="Geometry/Hall/Rail" unique_id=1863007822]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.525, 0)
 
-[node name="@CollisionShape3D@7" type="CollisionShape3D" parent="Geometry/Hall/Rail/RailCollider" unique_id=1283840358]
+[node name="@CollisionShape3D@7" type="CollisionShape3D" parent="Geometry/Hall/Rail/RailCollider" unique_id=1353146765]
 shape = SubResource("BoxShape3D_jr8tg")
 
-[node name="@Node3D@8" type="Node3D" parent="Geometry/Hall" unique_id=557358667]
+[node name="@Node3D@8" type="Node3D" parent="Geometry/Hall" unique_id=1109543438]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.2, -5.5)
 
-[node name="RailCollider" type="StaticBody3D" parent="Geometry/Hall/@Node3D@8" unique_id=492761528]
+[node name="RailCollider" type="StaticBody3D" parent="Geometry/Hall/@Node3D@8" unique_id=1313307416]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.525, 0)
 
-[node name="@CollisionShape3D@9" type="CollisionShape3D" parent="Geometry/Hall/@Node3D@8/RailCollider" unique_id=1104389871]
+[node name="@CollisionShape3D@9" type="CollisionShape3D" parent="Geometry/Hall/@Node3D@8/RailCollider" unique_id=664982713]
 shape = SubResource("BoxShape3D_m6omu")
 
-[node name="@Node3D@10" type="Node3D" parent="Geometry/Hall" unique_id=1774660180]
+[node name="@Node3D@10" type="Node3D" parent="Geometry/Hall" unique_id=1678990012]
 transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 5.5, 3.2, 0)
 
-[node name="RailCollider" type="StaticBody3D" parent="Geometry/Hall/@Node3D@10" unique_id=195820532]
+[node name="RailCollider" type="StaticBody3D" parent="Geometry/Hall/@Node3D@10" unique_id=439825701]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.525, 0)
 
-[node name="@CollisionShape3D@11" type="CollisionShape3D" parent="Geometry/Hall/@Node3D@10/RailCollider" unique_id=123259702]
+[node name="@CollisionShape3D@11" type="CollisionShape3D" parent="Geometry/Hall/@Node3D@10/RailCollider" unique_id=668459326]
 shape = SubResource("BoxShape3D_bsd6f")
 
-[node name="@Node3D@12" type="Node3D" parent="Geometry/Hall" unique_id=818241276]
+[node name="@Node3D@12" type="Node3D" parent="Geometry/Hall" unique_id=939506953]
 transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, -5.5, 3.2, 0)
 
-[node name="RailCollider" type="StaticBody3D" parent="Geometry/Hall/@Node3D@12" unique_id=1104118690]
+[node name="RailCollider" type="StaticBody3D" parent="Geometry/Hall/@Node3D@12" unique_id=1837123188]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.525, 0)
 
-[node name="@CollisionShape3D@13" type="CollisionShape3D" parent="Geometry/Hall/@Node3D@12/RailCollider" unique_id=1287833190]
+[node name="@CollisionShape3D@13" type="CollisionShape3D" parent="Geometry/Hall/@Node3D@12/RailCollider" unique_id=104179981]
 shape = SubResource("BoxShape3D_x2rsr")
 
-[node name="Pillar" type="StaticBody3D" parent="Geometry/Hall" unique_id=1006129618]
+[node name="Pillar" type="StaticBody3D" parent="Geometry/Hall" unique_id=508068196]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.8, 1.45, 5.8)
 
-[node name="@CollisionShape3D@14" type="CollisionShape3D" parent="Geometry/Hall/Pillar" unique_id=1303929897]
+[node name="@CollisionShape3D@14" type="CollisionShape3D" parent="Geometry/Hall/Pillar" unique_id=2096562817]
 shape = SubResource("BoxShape3D_lcryh")
 
-[node name="Brace" type="Node3D" parent="Geometry/Hall" unique_id=2078912520]
+[node name="Brace" type="Node3D" parent="Geometry/Hall" unique_id=1430085520]
 transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 5.8, 2.45, 6.3500004)
 
-[node name="@StaticBody3D@16" type="StaticBody3D" parent="Geometry/Hall" unique_id=1224513183]
+[node name="@StaticBody3D@16" type="StaticBody3D" parent="Geometry/Hall" unique_id=498757384]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.8, 1.45, 2.4)
 
-[node name="@CollisionShape3D@15" type="CollisionShape3D" parent="Geometry/Hall/@StaticBody3D@16" unique_id=953152254]
+[node name="@CollisionShape3D@15" type="CollisionShape3D" parent="Geometry/Hall/@StaticBody3D@16" unique_id=1225744289]
 shape = SubResource("BoxShape3D_pwejk")
 
-[node name="@Node3D@17" type="Node3D" parent="Geometry/Hall" unique_id=1414939357]
+[node name="@Node3D@17" type="Node3D" parent="Geometry/Hall" unique_id=432807284]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6.3500004, 2.45, 2.4)
 
-[node name="@StaticBody3D@19" type="StaticBody3D" parent="Geometry/Hall" unique_id=2112544576]
+[node name="@StaticBody3D@19" type="StaticBody3D" parent="Geometry/Hall" unique_id=1571374636]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.4, 1.45, 5.8)
 
-[node name="@CollisionShape3D@18" type="CollisionShape3D" parent="Geometry/Hall/@StaticBody3D@19" unique_id=313093657]
+[node name="@CollisionShape3D@18" type="CollisionShape3D" parent="Geometry/Hall/@StaticBody3D@19" unique_id=916308714]
 shape = SubResource("BoxShape3D_ancyu")
 
-[node name="@Node3D@20" type="Node3D" parent="Geometry/Hall" unique_id=274806567]
+[node name="@Node3D@20" type="Node3D" parent="Geometry/Hall" unique_id=1736835649]
 transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 2.4, 2.45, 6.3500004)
 
-[node name="@StaticBody3D@22" type="StaticBody3D" parent="Geometry/Hall" unique_id=1135923822]
+[node name="@StaticBody3D@22" type="StaticBody3D" parent="Geometry/Hall" unique_id=1465143322]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.7999997, 1.45, -5.8000007)
 
-[node name="@CollisionShape3D@21" type="CollisionShape3D" parent="Geometry/Hall/@StaticBody3D@22" unique_id=4776770]
+[node name="@CollisionShape3D@21" type="CollisionShape3D" parent="Geometry/Hall/@StaticBody3D@22" unique_id=1871414962]
 shape = SubResource("BoxShape3D_css2f")
 
-[node name="@Node3D@23" type="Node3D" parent="Geometry/Hall" unique_id=906539589]
+[node name="@Node3D@23" type="Node3D" parent="Geometry/Hall" unique_id=1497329685]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 5.7999997, 2.45, -6.350001)
 
-[node name="@StaticBody3D@25" type="StaticBody3D" parent="Geometry/Hall" unique_id=1569653320]
+[node name="@StaticBody3D@25" type="StaticBody3D" parent="Geometry/Hall" unique_id=938585110]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.3999999, 1.45, -5.8)
 
-[node name="@CollisionShape3D@24" type="CollisionShape3D" parent="Geometry/Hall/@StaticBody3D@25" unique_id=311828836]
+[node name="@CollisionShape3D@24" type="CollisionShape3D" parent="Geometry/Hall/@StaticBody3D@25" unique_id=1257132155]
 shape = SubResource("BoxShape3D_7x03y")
 
-[node name="@Node3D@26" type="Node3D" parent="Geometry/Hall" unique_id=1137965414]
+[node name="@Node3D@26" type="Node3D" parent="Geometry/Hall" unique_id=233306940]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 2.3999999, 2.45, -6.3500004)
 
-[node name="@StaticBody3D@28" type="StaticBody3D" parent="Geometry/Hall" unique_id=2126495585]
+[node name="@StaticBody3D@28" type="StaticBody3D" parent="Geometry/Hall" unique_id=1712529496]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.8, 1.45, -2.4000003)
 
-[node name="@CollisionShape3D@27" type="CollisionShape3D" parent="Geometry/Hall/@StaticBody3D@28" unique_id=592737669]
+[node name="@CollisionShape3D@27" type="CollisionShape3D" parent="Geometry/Hall/@StaticBody3D@28" unique_id=96429488]
 shape = SubResource("BoxShape3D_4g4r5")
 
-[node name="@Node3D@29" type="Node3D" parent="Geometry/Hall" unique_id=1155703258]
+[node name="@Node3D@29" type="Node3D" parent="Geometry/Hall" unique_id=1976069295]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6.3500004, 2.45, -2.4000003)
 
-[node name="@StaticBody3D@31" type="StaticBody3D" parent="Geometry/Hall" unique_id=565686197]
+[node name="@StaticBody3D@31" type="StaticBody3D" parent="Geometry/Hall" unique_id=990356472]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.8000007, 1.45, -5.7999997)
 
-[node name="@CollisionShape3D@30" type="CollisionShape3D" parent="Geometry/Hall/@StaticBody3D@31" unique_id=1932564061]
+[node name="@CollisionShape3D@30" type="CollisionShape3D" parent="Geometry/Hall/@StaticBody3D@31" unique_id=275614746]
 shape = SubResource("BoxShape3D_cs1wv")
 
-[node name="@Node3D@32" type="Node3D" parent="Geometry/Hall" unique_id=482012558]
+[node name="@Node3D@32" type="Node3D" parent="Geometry/Hall" unique_id=1583612896]
 transform = Transform3D(-1, 0, 8.742278e-08, 0, 1, 0, -8.742278e-08, 0, -1, -6.350001, 2.45, -5.7999997)
 
-[node name="@StaticBody3D@34" type="StaticBody3D" parent="Geometry/Hall" unique_id=54835025]
+[node name="@StaticBody3D@34" type="StaticBody3D" parent="Geometry/Hall" unique_id=1800894216]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.8, 1.45, -2.3999996)
 
-[node name="@CollisionShape3D@33" type="CollisionShape3D" parent="Geometry/Hall/@StaticBody3D@34" unique_id=308255098]
+[node name="@CollisionShape3D@33" type="CollisionShape3D" parent="Geometry/Hall/@StaticBody3D@34" unique_id=774742462]
 shape = SubResource("BoxShape3D_y5wu2")
 
-[node name="@Node3D@35" type="Node3D" parent="Geometry/Hall" unique_id=374549704]
+[node name="@Node3D@35" type="Node3D" parent="Geometry/Hall" unique_id=1558250259]
 transform = Transform3D(-1, 0, 8.742278e-08, 0, 1, 0, -8.742278e-08, 0, -1, -6.3500004, 2.45, -2.3999996)
 
-[node name="@StaticBody3D@37" type="StaticBody3D" parent="Geometry/Hall" unique_id=1051041098]
+[node name="@StaticBody3D@37" type="StaticBody3D" parent="Geometry/Hall" unique_id=878017434]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.4000006, 1.45, -5.8)
 
-[node name="@CollisionShape3D@36" type="CollisionShape3D" parent="Geometry/Hall/@StaticBody3D@37" unique_id=799231535]
+[node name="@CollisionShape3D@36" type="CollisionShape3D" parent="Geometry/Hall/@StaticBody3D@37" unique_id=904330306]
 shape = SubResource("BoxShape3D_d4te8")
 
-[node name="@Node3D@38" type="Node3D" parent="Geometry/Hall" unique_id=1240407960]
+[node name="@Node3D@38" type="Node3D" parent="Geometry/Hall" unique_id=1916046317]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -2.4000006, 2.45, -6.3500004)
 
-[node name="@StaticBody3D@40" type="StaticBody3D" parent="Geometry/Hall" unique_id=16989000]
+[node name="@StaticBody3D@40" type="StaticBody3D" parent="Geometry/Hall" unique_id=838308412]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.8, 1.45, 5.8)
 
-[node name="@CollisionShape3D@39" type="CollisionShape3D" parent="Geometry/Hall/@StaticBody3D@40" unique_id=417590313]
+[node name="@CollisionShape3D@39" type="CollisionShape3D" parent="Geometry/Hall/@StaticBody3D@40" unique_id=1889743071]
 shape = SubResource("BoxShape3D_x02a8")
 
-[node name="@Node3D@41" type="Node3D" parent="Geometry/Hall" unique_id=1436029112]
+[node name="@Node3D@41" type="Node3D" parent="Geometry/Hall" unique_id=1293154371]
 transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, -5.8, 2.45, 6.3500004)
 
-[node name="@StaticBody3D@43" type="StaticBody3D" parent="Geometry/Hall" unique_id=1316264160]
+[node name="@StaticBody3D@43" type="StaticBody3D" parent="Geometry/Hall" unique_id=1069803485]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.4, 1.45, 5.8)
 
-[node name="@CollisionShape3D@42" type="CollisionShape3D" parent="Geometry/Hall/@StaticBody3D@43" unique_id=986575972]
+[node name="@CollisionShape3D@42" type="CollisionShape3D" parent="Geometry/Hall/@StaticBody3D@43" unique_id=2002042051]
 shape = SubResource("BoxShape3D_piusx")
 
-[node name="@Node3D@44" type="Node3D" parent="Geometry/Hall" unique_id=407084638]
+[node name="@Node3D@44" type="Node3D" parent="Geometry/Hall" unique_id=1720515689]
 transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, -2.4, 2.45, 6.3500004)
 
-[node name="@StaticBody3D@46" type="StaticBody3D" parent="Geometry/Hall" unique_id=1074277736]
+[node name="@StaticBody3D@46" type="StaticBody3D" parent="Geometry/Hall" unique_id=453159958]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.8, 1.45, 2.4)
 
-[node name="@CollisionShape3D@45" type="CollisionShape3D" parent="Geometry/Hall/@StaticBody3D@46" unique_id=789560001]
+[node name="@CollisionShape3D@45" type="CollisionShape3D" parent="Geometry/Hall/@StaticBody3D@46" unique_id=435940422]
 shape = SubResource("BoxShape3D_jhs58")
 
-[node name="@Node3D@47" type="Node3D" parent="Geometry/Hall" unique_id=1756743962]
+[node name="@Node3D@47" type="Node3D" parent="Geometry/Hall" unique_id=1714857077]
 transform = Transform3D(-1, 0, 8.742278e-08, 0, 1, 0, -8.742278e-08, 0, -1, -6.3500004, 2.45, 2.4)
 
-[node name="Walls0" type="Node3D" parent="Geometry/Hall" unique_id=490882857]
+[node name="Walls0" type="Node3D" parent="Geometry/Hall" unique_id=2103554395]
 
-[node name="Wall" type="StaticBody3D" parent="Geometry/Hall/Walls0" unique_id=1758158288]
+[node name="Wall" type="StaticBody3D" parent="Geometry/Hall/Walls0" unique_id=1326520635]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 2, -6.2)
 
-[node name="@CollisionShape3D@48" type="CollisionShape3D" parent="Geometry/Hall/Walls0/Wall" unique_id=1668426231]
+[node name="@CollisionShape3D@48" type="CollisionShape3D" parent="Geometry/Hall/Walls0/Wall" unique_id=1263300561]
 shape = SubResource("BoxShape3D_s2gyq")
 
-[node name="@StaticBody3D@50" type="StaticBody3D" parent="Geometry/Hall/Walls0" unique_id=900365924]
+[node name="@StaticBody3D@50" type="StaticBody3D" parent="Geometry/Hall/Walls0" unique_id=52769855]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 7.8, -6.2)
 
-[node name="@CollisionShape3D@49" type="CollisionShape3D" parent="Geometry/Hall/Walls0/@StaticBody3D@50" unique_id=2066847548]
+[node name="@CollisionShape3D@49" type="CollisionShape3D" parent="Geometry/Hall/Walls0/@StaticBody3D@50" unique_id=43935247]
 shape = SubResource("BoxShape3D_yw3dg")
 
-[node name="@StaticBody3D@52" type="StaticBody3D" parent="Geometry/Hall/Walls0" unique_id=70147807]
+[node name="@StaticBody3D@52" type="StaticBody3D" parent="Geometry/Hall/Walls0" unique_id=1002442226]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 5.8, -4.225)
 
-[node name="@CollisionShape3D@51" type="CollisionShape3D" parent="Geometry/Hall/Walls0/@StaticBody3D@52" unique_id=947182693]
+[node name="@CollisionShape3D@51" type="CollisionShape3D" parent="Geometry/Hall/Walls0/@StaticBody3D@52" unique_id=1314906936]
 shape = SubResource("BoxShape3D_y437f")
 
-[node name="@StaticBody3D@54" type="StaticBody3D" parent="Geometry/Hall/Walls0" unique_id=616994547]
+[node name="@StaticBody3D@54" type="StaticBody3D" parent="Geometry/Hall/Walls0" unique_id=594569286]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 5.8, -8.025)
 
-[node name="@CollisionShape3D@53" type="CollisionShape3D" parent="Geometry/Hall/Walls0/@StaticBody3D@54" unique_id=1831350103]
+[node name="@CollisionShape3D@53" type="CollisionShape3D" parent="Geometry/Hall/Walls0/@StaticBody3D@54" unique_id=1856155449]
 shape = SubResource("BoxShape3D_gxerg")
 
-[node name="Glass" type="StaticBody3D" parent="Geometry/Hall/Walls0" unique_id=905837402]
+[node name="Glass" type="StaticBody3D" parent="Geometry/Hall/Walls0" unique_id=1513169778]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 5.8, -6.05)
 
-[node name="@CollisionShape3D@55" type="CollisionShape3D" parent="Geometry/Hall/Walls0/Glass" unique_id=982649403]
+[node name="@CollisionShape3D@55" type="CollisionShape3D" parent="Geometry/Hall/Walls0/Glass" unique_id=47265207]
 shape = SubResource("BoxShape3D_0cd6h")
 
-[node name="@StaticBody3D@57" type="StaticBody3D" parent="Geometry/Hall/Walls0" unique_id=1208054933]
+[node name="@StaticBody3D@57" type="StaticBody3D" parent="Geometry/Hall/Walls0" unique_id=768344482]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 2, 6.2)
 
-[node name="@CollisionShape3D@56" type="CollisionShape3D" parent="Geometry/Hall/Walls0/@StaticBody3D@57" unique_id=1752837251]
+[node name="@CollisionShape3D@56" type="CollisionShape3D" parent="Geometry/Hall/Walls0/@StaticBody3D@57" unique_id=598222387]
 shape = SubResource("BoxShape3D_17dr7")
 
-[node name="@StaticBody3D@59" type="StaticBody3D" parent="Geometry/Hall/Walls0" unique_id=1288422399]
+[node name="@StaticBody3D@59" type="StaticBody3D" parent="Geometry/Hall/Walls0" unique_id=1127599681]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 7.8, 6.2)
 
-[node name="@CollisionShape3D@58" type="CollisionShape3D" parent="Geometry/Hall/Walls0/@StaticBody3D@59" unique_id=764137789]
+[node name="@CollisionShape3D@58" type="CollisionShape3D" parent="Geometry/Hall/Walls0/@StaticBody3D@59" unique_id=1051488479]
 shape = SubResource("BoxShape3D_0oe1p")
 
-[node name="@StaticBody3D@61" type="StaticBody3D" parent="Geometry/Hall/Walls0" unique_id=1070037627]
+[node name="@StaticBody3D@61" type="StaticBody3D" parent="Geometry/Hall/Walls0" unique_id=2021966169]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 5.8, 4.225)
 
-[node name="@CollisionShape3D@60" type="CollisionShape3D" parent="Geometry/Hall/Walls0/@StaticBody3D@61" unique_id=204841341]
+[node name="@CollisionShape3D@60" type="CollisionShape3D" parent="Geometry/Hall/Walls0/@StaticBody3D@61" unique_id=1182016434]
 shape = SubResource("BoxShape3D_10uwb")
 
-[node name="@StaticBody3D@63" type="StaticBody3D" parent="Geometry/Hall/Walls0" unique_id=1247720192]
+[node name="@StaticBody3D@63" type="StaticBody3D" parent="Geometry/Hall/Walls0" unique_id=1602704508]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 5.8, 8.025)
 
-[node name="@CollisionShape3D@62" type="CollisionShape3D" parent="Geometry/Hall/Walls0/@StaticBody3D@63" unique_id=2054237987]
+[node name="@CollisionShape3D@62" type="CollisionShape3D" parent="Geometry/Hall/Walls0/@StaticBody3D@63" unique_id=106057882]
 shape = SubResource("BoxShape3D_0ghko")
 
-[node name="@StaticBody3D@65" type="StaticBody3D" parent="Geometry/Hall/Walls0" unique_id=1065902662]
+[node name="@StaticBody3D@65" type="StaticBody3D" parent="Geometry/Hall/Walls0" unique_id=983565740]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 5.8, 6.05)
 
-[node name="@CollisionShape3D@64" type="CollisionShape3D" parent="Geometry/Hall/Walls0/@StaticBody3D@65" unique_id=643810508]
+[node name="@CollisionShape3D@64" type="CollisionShape3D" parent="Geometry/Hall/Walls0/@StaticBody3D@65" unique_id=1928099247]
 shape = SubResource("BoxShape3D_sayrs")
 
-[node name="Lintel" type="StaticBody3D" parent="Geometry/Hall/Walls0" unique_id=2010865433]
+[node name="Lintel" type="StaticBody3D" parent="Geometry/Hall/Walls0" unique_id=1467451940]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 7.2, 0)
 
-[node name="@CollisionShape3D@66" type="CollisionShape3D" parent="Geometry/Hall/Walls0/Lintel" unique_id=1662662939]
+[node name="@CollisionShape3D@66" type="CollisionShape3D" parent="Geometry/Hall/Walls0/Lintel" unique_id=1296769155]
 shape = SubResource("BoxShape3D_cnau7")
 
-[node name="CornerColumn" type="StaticBody3D" parent="Geometry/Hall/Walls0" unique_id=513930763]
+[node name="CornerColumn" type="StaticBody3D" parent="Geometry/Hall/Walls0" unique_id=642973526]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7.55, 5.6, 7.55)
 
-[node name="@CollisionShape3D@67" type="CollisionShape3D" parent="Geometry/Hall/Walls0/CornerColumn" unique_id=1135040183]
+[node name="@CollisionShape3D@67" type="CollisionShape3D" parent="Geometry/Hall/Walls0/CornerColumn" unique_id=481900572]
 shape = SubResource("BoxShape3D_0ce31")
 
-[node name="Walls1" type="Node3D" parent="Geometry/Hall" unique_id=1871557480]
+[node name="Walls1" type="Node3D" parent="Geometry/Hall" unique_id=2049257589]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 0, 0, 0)
 
-[node name="Wall" type="StaticBody3D" parent="Geometry/Hall/Walls1" unique_id=1257367278]
+[node name="Wall" type="StaticBody3D" parent="Geometry/Hall/Walls1" unique_id=530437898]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 2, -6.2)
 
-[node name="@CollisionShape3D@68" type="CollisionShape3D" parent="Geometry/Hall/Walls1/Wall" unique_id=1879744364]
+[node name="@CollisionShape3D@68" type="CollisionShape3D" parent="Geometry/Hall/Walls1/Wall" unique_id=594383652]
 shape = SubResource("BoxShape3D_o7guj")
 
-[node name="@StaticBody3D@70" type="StaticBody3D" parent="Geometry/Hall/Walls1" unique_id=788064727]
+[node name="@StaticBody3D@70" type="StaticBody3D" parent="Geometry/Hall/Walls1" unique_id=680111647]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 7.8, -6.2)
 
-[node name="@CollisionShape3D@69" type="CollisionShape3D" parent="Geometry/Hall/Walls1/@StaticBody3D@70" unique_id=1991210772]
+[node name="@CollisionShape3D@69" type="CollisionShape3D" parent="Geometry/Hall/Walls1/@StaticBody3D@70" unique_id=270307688]
 shape = SubResource("BoxShape3D_47v74")
 
-[node name="@StaticBody3D@72" type="StaticBody3D" parent="Geometry/Hall/Walls1" unique_id=2004282395]
+[node name="@StaticBody3D@72" type="StaticBody3D" parent="Geometry/Hall/Walls1" unique_id=308235710]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 5.8, -4.225)
 
-[node name="@CollisionShape3D@71" type="CollisionShape3D" parent="Geometry/Hall/Walls1/@StaticBody3D@72" unique_id=1987545691]
+[node name="@CollisionShape3D@71" type="CollisionShape3D" parent="Geometry/Hall/Walls1/@StaticBody3D@72" unique_id=1981810590]
 shape = SubResource("BoxShape3D_feu1t")
 
-[node name="@StaticBody3D@74" type="StaticBody3D" parent="Geometry/Hall/Walls1" unique_id=919115871]
+[node name="@StaticBody3D@74" type="StaticBody3D" parent="Geometry/Hall/Walls1" unique_id=1950591923]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 5.8, -8.025)
 
-[node name="@CollisionShape3D@73" type="CollisionShape3D" parent="Geometry/Hall/Walls1/@StaticBody3D@74" unique_id=339910049]
+[node name="@CollisionShape3D@73" type="CollisionShape3D" parent="Geometry/Hall/Walls1/@StaticBody3D@74" unique_id=714187929]
 shape = SubResource("BoxShape3D_jgn6y")
 
-[node name="Glass" type="StaticBody3D" parent="Geometry/Hall/Walls1" unique_id=1191357133]
+[node name="Glass" type="StaticBody3D" parent="Geometry/Hall/Walls1" unique_id=1190879721]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 5.8, -6.05)
 
-[node name="@CollisionShape3D@75" type="CollisionShape3D" parent="Geometry/Hall/Walls1/Glass" unique_id=458468169]
+[node name="@CollisionShape3D@75" type="CollisionShape3D" parent="Geometry/Hall/Walls1/Glass" unique_id=1043991147]
 shape = SubResource("BoxShape3D_swnfo")
 
-[node name="@StaticBody3D@77" type="StaticBody3D" parent="Geometry/Hall/Walls1" unique_id=1948580469]
+[node name="@StaticBody3D@77" type="StaticBody3D" parent="Geometry/Hall/Walls1" unique_id=486506967]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 2, 6.2)
 
-[node name="@CollisionShape3D@76" type="CollisionShape3D" parent="Geometry/Hall/Walls1/@StaticBody3D@77" unique_id=460224358]
+[node name="@CollisionShape3D@76" type="CollisionShape3D" parent="Geometry/Hall/Walls1/@StaticBody3D@77" unique_id=559099741]
 shape = SubResource("BoxShape3D_sdrlx")
 
-[node name="@StaticBody3D@79" type="StaticBody3D" parent="Geometry/Hall/Walls1" unique_id=1438387731]
+[node name="@StaticBody3D@79" type="StaticBody3D" parent="Geometry/Hall/Walls1" unique_id=2013466741]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 7.8, 6.2)
 
-[node name="@CollisionShape3D@78" type="CollisionShape3D" parent="Geometry/Hall/Walls1/@StaticBody3D@79" unique_id=1600334834]
+[node name="@CollisionShape3D@78" type="CollisionShape3D" parent="Geometry/Hall/Walls1/@StaticBody3D@79" unique_id=1883532673]
 shape = SubResource("BoxShape3D_rf3ir")
 
-[node name="@StaticBody3D@81" type="StaticBody3D" parent="Geometry/Hall/Walls1" unique_id=19417968]
+[node name="@StaticBody3D@81" type="StaticBody3D" parent="Geometry/Hall/Walls1" unique_id=727237168]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 5.8, 4.225)
 
-[node name="@CollisionShape3D@80" type="CollisionShape3D" parent="Geometry/Hall/Walls1/@StaticBody3D@81" unique_id=357685511]
+[node name="@CollisionShape3D@80" type="CollisionShape3D" parent="Geometry/Hall/Walls1/@StaticBody3D@81" unique_id=1431190411]
 shape = SubResource("BoxShape3D_650r6")
 
-[node name="@StaticBody3D@83" type="StaticBody3D" parent="Geometry/Hall/Walls1" unique_id=1824683822]
+[node name="@StaticBody3D@83" type="StaticBody3D" parent="Geometry/Hall/Walls1" unique_id=846599441]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 5.8, 8.025)
 
-[node name="@CollisionShape3D@82" type="CollisionShape3D" parent="Geometry/Hall/Walls1/@StaticBody3D@83" unique_id=918828666]
+[node name="@CollisionShape3D@82" type="CollisionShape3D" parent="Geometry/Hall/Walls1/@StaticBody3D@83" unique_id=540018621]
 shape = SubResource("BoxShape3D_y4rbx")
 
-[node name="@StaticBody3D@85" type="StaticBody3D" parent="Geometry/Hall/Walls1" unique_id=1048741214]
+[node name="@StaticBody3D@85" type="StaticBody3D" parent="Geometry/Hall/Walls1" unique_id=1993418996]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 5.8, 6.05)
 
-[node name="@CollisionShape3D@84" type="CollisionShape3D" parent="Geometry/Hall/Walls1/@StaticBody3D@85" unique_id=1706751168]
+[node name="@CollisionShape3D@84" type="CollisionShape3D" parent="Geometry/Hall/Walls1/@StaticBody3D@85" unique_id=957833878]
 shape = SubResource("BoxShape3D_4txrd")
 
-[node name="Lintel" type="StaticBody3D" parent="Geometry/Hall/Walls1" unique_id=1759577028]
+[node name="Lintel" type="StaticBody3D" parent="Geometry/Hall/Walls1" unique_id=441206602]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 7.2, 0)
 
-[node name="@CollisionShape3D@86" type="CollisionShape3D" parent="Geometry/Hall/Walls1/Lintel" unique_id=76034262]
+[node name="@CollisionShape3D@86" type="CollisionShape3D" parent="Geometry/Hall/Walls1/Lintel" unique_id=1710701724]
 shape = SubResource("BoxShape3D_bsc7g")
 
-[node name="CornerColumn" type="StaticBody3D" parent="Geometry/Hall/Walls1" unique_id=373495201]
+[node name="CornerColumn" type="StaticBody3D" parent="Geometry/Hall/Walls1" unique_id=1558137241]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7.55, 5.6, 7.55)
 
-[node name="@CollisionShape3D@87" type="CollisionShape3D" parent="Geometry/Hall/Walls1/CornerColumn" unique_id=1504345300]
+[node name="@CollisionShape3D@87" type="CollisionShape3D" parent="Geometry/Hall/Walls1/CornerColumn" unique_id=178032306]
 shape = SubResource("BoxShape3D_qwt5f")
 
-[node name="Walls2" type="Node3D" parent="Geometry/Hall" unique_id=1435608596]
+[node name="Walls2" type="Node3D" parent="Geometry/Hall" unique_id=194279935]
 transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 0, 0, 0)
 
-[node name="Wall" type="StaticBody3D" parent="Geometry/Hall/Walls2" unique_id=1278193097]
+[node name="Wall" type="StaticBody3D" parent="Geometry/Hall/Walls2" unique_id=223710550]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 2, -6.2)
 
-[node name="@CollisionShape3D@88" type="CollisionShape3D" parent="Geometry/Hall/Walls2/Wall" unique_id=1891104522]
+[node name="@CollisionShape3D@88" type="CollisionShape3D" parent="Geometry/Hall/Walls2/Wall" unique_id=510841326]
 shape = SubResource("BoxShape3D_h2ec6")
 
-[node name="@StaticBody3D@90" type="StaticBody3D" parent="Geometry/Hall/Walls2" unique_id=1896662391]
+[node name="@StaticBody3D@90" type="StaticBody3D" parent="Geometry/Hall/Walls2" unique_id=867348080]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 7.8, -6.2)
 
-[node name="@CollisionShape3D@89" type="CollisionShape3D" parent="Geometry/Hall/Walls2/@StaticBody3D@90" unique_id=1498966012]
+[node name="@CollisionShape3D@89" type="CollisionShape3D" parent="Geometry/Hall/Walls2/@StaticBody3D@90" unique_id=1711026254]
 shape = SubResource("BoxShape3D_fuy1n")
 
-[node name="@StaticBody3D@92" type="StaticBody3D" parent="Geometry/Hall/Walls2" unique_id=1657109591]
+[node name="@StaticBody3D@92" type="StaticBody3D" parent="Geometry/Hall/Walls2" unique_id=1198190626]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 5.8, -4.225)
 
-[node name="@CollisionShape3D@91" type="CollisionShape3D" parent="Geometry/Hall/Walls2/@StaticBody3D@92" unique_id=664890667]
+[node name="@CollisionShape3D@91" type="CollisionShape3D" parent="Geometry/Hall/Walls2/@StaticBody3D@92" unique_id=252796993]
 shape = SubResource("BoxShape3D_30jbs")
 
-[node name="@StaticBody3D@94" type="StaticBody3D" parent="Geometry/Hall/Walls2" unique_id=14294125]
+[node name="@StaticBody3D@94" type="StaticBody3D" parent="Geometry/Hall/Walls2" unique_id=1628579920]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 5.8, -8.025)
 
-[node name="@CollisionShape3D@93" type="CollisionShape3D" parent="Geometry/Hall/Walls2/@StaticBody3D@94" unique_id=1329561674]
+[node name="@CollisionShape3D@93" type="CollisionShape3D" parent="Geometry/Hall/Walls2/@StaticBody3D@94" unique_id=15359852]
 shape = SubResource("BoxShape3D_majr1")
 
-[node name="Glass" type="StaticBody3D" parent="Geometry/Hall/Walls2" unique_id=1012417982]
+[node name="Glass" type="StaticBody3D" parent="Geometry/Hall/Walls2" unique_id=1433553528]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 5.8, -6.05)
 
-[node name="@CollisionShape3D@95" type="CollisionShape3D" parent="Geometry/Hall/Walls2/Glass" unique_id=1979099173]
+[node name="@CollisionShape3D@95" type="CollisionShape3D" parent="Geometry/Hall/Walls2/Glass" unique_id=1046862267]
 shape = SubResource("BoxShape3D_bfmst")
 
-[node name="@StaticBody3D@97" type="StaticBody3D" parent="Geometry/Hall/Walls2" unique_id=1390225365]
+[node name="@StaticBody3D@97" type="StaticBody3D" parent="Geometry/Hall/Walls2" unique_id=1184352023]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 2, 6.2)
 
-[node name="@CollisionShape3D@96" type="CollisionShape3D" parent="Geometry/Hall/Walls2/@StaticBody3D@97" unique_id=960379719]
+[node name="@CollisionShape3D@96" type="CollisionShape3D" parent="Geometry/Hall/Walls2/@StaticBody3D@97" unique_id=596834739]
 shape = SubResource("BoxShape3D_shum7")
 
-[node name="@StaticBody3D@99" type="StaticBody3D" parent="Geometry/Hall/Walls2" unique_id=1164044860]
+[node name="@StaticBody3D@99" type="StaticBody3D" parent="Geometry/Hall/Walls2" unique_id=1879188479]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 7.8, 6.2)
 
-[node name="@CollisionShape3D@98" type="CollisionShape3D" parent="Geometry/Hall/Walls2/@StaticBody3D@99" unique_id=1463878680]
+[node name="@CollisionShape3D@98" type="CollisionShape3D" parent="Geometry/Hall/Walls2/@StaticBody3D@99" unique_id=507704623]
 shape = SubResource("BoxShape3D_f81ev")
 
-[node name="@StaticBody3D@101" type="StaticBody3D" parent="Geometry/Hall/Walls2" unique_id=54705380]
+[node name="@StaticBody3D@101" type="StaticBody3D" parent="Geometry/Hall/Walls2" unique_id=1943126982]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 5.8, 4.225)
 
-[node name="@CollisionShape3D@100" type="CollisionShape3D" parent="Geometry/Hall/Walls2/@StaticBody3D@101" unique_id=1011535929]
+[node name="@CollisionShape3D@100" type="CollisionShape3D" parent="Geometry/Hall/Walls2/@StaticBody3D@101" unique_id=1873499599]
 shape = SubResource("BoxShape3D_578bn")
 
-[node name="@StaticBody3D@103" type="StaticBody3D" parent="Geometry/Hall/Walls2" unique_id=1047667420]
+[node name="@StaticBody3D@103" type="StaticBody3D" parent="Geometry/Hall/Walls2" unique_id=722473075]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 5.8, 8.025)
 
-[node name="@CollisionShape3D@102" type="CollisionShape3D" parent="Geometry/Hall/Walls2/@StaticBody3D@103" unique_id=997153337]
+[node name="@CollisionShape3D@102" type="CollisionShape3D" parent="Geometry/Hall/Walls2/@StaticBody3D@103" unique_id=57563720]
 shape = SubResource("BoxShape3D_hcejp")
 
-[node name="@StaticBody3D@105" type="StaticBody3D" parent="Geometry/Hall/Walls2" unique_id=17569334]
+[node name="@StaticBody3D@105" type="StaticBody3D" parent="Geometry/Hall/Walls2" unique_id=194815243]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 5.8, 6.05)
 
-[node name="@CollisionShape3D@104" type="CollisionShape3D" parent="Geometry/Hall/Walls2/@StaticBody3D@105" unique_id=275926652]
+[node name="@CollisionShape3D@104" type="CollisionShape3D" parent="Geometry/Hall/Walls2/@StaticBody3D@105" unique_id=479355041]
 shape = SubResource("BoxShape3D_8e5h7")
 
-[node name="Lintel" type="StaticBody3D" parent="Geometry/Hall/Walls2" unique_id=1274667072]
+[node name="Lintel" type="StaticBody3D" parent="Geometry/Hall/Walls2" unique_id=838971112]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 7.2, 0)
 
-[node name="@CollisionShape3D@106" type="CollisionShape3D" parent="Geometry/Hall/Walls2/Lintel" unique_id=1218213174]
+[node name="@CollisionShape3D@106" type="CollisionShape3D" parent="Geometry/Hall/Walls2/Lintel" unique_id=613018788]
 shape = SubResource("BoxShape3D_kt5gs")
 
-[node name="CornerColumn" type="StaticBody3D" parent="Geometry/Hall/Walls2" unique_id=1722412407]
+[node name="CornerColumn" type="StaticBody3D" parent="Geometry/Hall/Walls2" unique_id=1202608956]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7.55, 5.6, 7.55)
 
-[node name="@CollisionShape3D@107" type="CollisionShape3D" parent="Geometry/Hall/Walls2/CornerColumn" unique_id=1858432831]
+[node name="@CollisionShape3D@107" type="CollisionShape3D" parent="Geometry/Hall/Walls2/CornerColumn" unique_id=2127758111]
 shape = SubResource("BoxShape3D_cfido")
 
-[node name="Walls3" type="Node3D" parent="Geometry/Hall" unique_id=1772859988]
+[node name="Walls3" type="Node3D" parent="Geometry/Hall" unique_id=1326907943]
 transform = Transform3D(1.1924881e-08, 0, -1, 0, 1, 0, 1, 0, 1.1924881e-08, 0, 0, 0)
 
-[node name="Wall" type="StaticBody3D" parent="Geometry/Hall/Walls3" unique_id=1443902380]
+[node name="Wall" type="StaticBody3D" parent="Geometry/Hall/Walls3" unique_id=1879432003]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 2, -6.2)
 
-[node name="@CollisionShape3D@108" type="CollisionShape3D" parent="Geometry/Hall/Walls3/Wall" unique_id=318089148]
+[node name="@CollisionShape3D@108" type="CollisionShape3D" parent="Geometry/Hall/Walls3/Wall" unique_id=1653606822]
 shape = SubResource("BoxShape3D_5wx2w")
 
-[node name="@StaticBody3D@110" type="StaticBody3D" parent="Geometry/Hall/Walls3" unique_id=228162669]
+[node name="@StaticBody3D@110" type="StaticBody3D" parent="Geometry/Hall/Walls3" unique_id=586827573]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 7.8, -6.2)
 
-[node name="@CollisionShape3D@109" type="CollisionShape3D" parent="Geometry/Hall/Walls3/@StaticBody3D@110" unique_id=502039303]
+[node name="@CollisionShape3D@109" type="CollisionShape3D" parent="Geometry/Hall/Walls3/@StaticBody3D@110" unique_id=448051273]
 shape = SubResource("BoxShape3D_b7cvw")
 
-[node name="@StaticBody3D@112" type="StaticBody3D" parent="Geometry/Hall/Walls3" unique_id=1381012029]
+[node name="@StaticBody3D@112" type="StaticBody3D" parent="Geometry/Hall/Walls3" unique_id=2029334859]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 5.8, -4.225)
 
-[node name="@CollisionShape3D@111" type="CollisionShape3D" parent="Geometry/Hall/Walls3/@StaticBody3D@112" unique_id=1164895600]
+[node name="@CollisionShape3D@111" type="CollisionShape3D" parent="Geometry/Hall/Walls3/@StaticBody3D@112" unique_id=343112420]
 shape = SubResource("BoxShape3D_2s7gg")
 
-[node name="@StaticBody3D@114" type="StaticBody3D" parent="Geometry/Hall/Walls3" unique_id=1629890284]
+[node name="@StaticBody3D@114" type="StaticBody3D" parent="Geometry/Hall/Walls3" unique_id=19631976]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 5.8, -8.025)
 
-[node name="@CollisionShape3D@113" type="CollisionShape3D" parent="Geometry/Hall/Walls3/@StaticBody3D@114" unique_id=1489837721]
+[node name="@CollisionShape3D@113" type="CollisionShape3D" parent="Geometry/Hall/Walls3/@StaticBody3D@114" unique_id=886115517]
 shape = SubResource("BoxShape3D_r0g3a")
 
-[node name="Glass" type="StaticBody3D" parent="Geometry/Hall/Walls3" unique_id=865048316]
+[node name="Glass" type="StaticBody3D" parent="Geometry/Hall/Walls3" unique_id=1892455166]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 5.8, -6.05)
 
-[node name="@CollisionShape3D@115" type="CollisionShape3D" parent="Geometry/Hall/Walls3/Glass" unique_id=520130203]
+[node name="@CollisionShape3D@115" type="CollisionShape3D" parent="Geometry/Hall/Walls3/Glass" unique_id=1751968715]
 shape = SubResource("BoxShape3D_d5uga")
 
-[node name="@StaticBody3D@117" type="StaticBody3D" parent="Geometry/Hall/Walls3" unique_id=2071351600]
+[node name="@StaticBody3D@117" type="StaticBody3D" parent="Geometry/Hall/Walls3" unique_id=2026545338]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 2, 6.2)
 
-[node name="@CollisionShape3D@116" type="CollisionShape3D" parent="Geometry/Hall/Walls3/@StaticBody3D@117" unique_id=313964249]
+[node name="@CollisionShape3D@116" type="CollisionShape3D" parent="Geometry/Hall/Walls3/@StaticBody3D@117" unique_id=774687663]
 shape = SubResource("BoxShape3D_w6krx")
 
-[node name="@StaticBody3D@119" type="StaticBody3D" parent="Geometry/Hall/Walls3" unique_id=1531177803]
+[node name="@StaticBody3D@119" type="StaticBody3D" parent="Geometry/Hall/Walls3" unique_id=1143923094]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 7.8, 6.2)
 
-[node name="@CollisionShape3D@118" type="CollisionShape3D" parent="Geometry/Hall/Walls3/@StaticBody3D@119" unique_id=439149593]
+[node name="@CollisionShape3D@118" type="CollisionShape3D" parent="Geometry/Hall/Walls3/@StaticBody3D@119" unique_id=1702518124]
 shape = SubResource("BoxShape3D_6ymas")
 
-[node name="@StaticBody3D@121" type="StaticBody3D" parent="Geometry/Hall/Walls3" unique_id=66404659]
+[node name="@StaticBody3D@121" type="StaticBody3D" parent="Geometry/Hall/Walls3" unique_id=2101035079]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 5.8, 4.225)
 
-[node name="@CollisionShape3D@120" type="CollisionShape3D" parent="Geometry/Hall/Walls3/@StaticBody3D@121" unique_id=1091196630]
+[node name="@CollisionShape3D@120" type="CollisionShape3D" parent="Geometry/Hall/Walls3/@StaticBody3D@121" unique_id=2084282270]
 shape = SubResource("BoxShape3D_oy3ok")
 
-[node name="@StaticBody3D@123" type="StaticBody3D" parent="Geometry/Hall/Walls3" unique_id=57194725]
+[node name="@StaticBody3D@123" type="StaticBody3D" parent="Geometry/Hall/Walls3" unique_id=214469317]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 5.8, 8.025)
 
-[node name="@CollisionShape3D@122" type="CollisionShape3D" parent="Geometry/Hall/Walls3/@StaticBody3D@123" unique_id=1074183114]
+[node name="@CollisionShape3D@122" type="CollisionShape3D" parent="Geometry/Hall/Walls3/@StaticBody3D@123" unique_id=1810726373]
 shape = SubResource("BoxShape3D_pb3io")
 
-[node name="@StaticBody3D@125" type="StaticBody3D" parent="Geometry/Hall/Walls3" unique_id=1350057833]
+[node name="@StaticBody3D@125" type="StaticBody3D" parent="Geometry/Hall/Walls3" unique_id=2070438617]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 5.8, 6.05)
 
-[node name="@CollisionShape3D@124" type="CollisionShape3D" parent="Geometry/Hall/Walls3/@StaticBody3D@125" unique_id=1711035684]
+[node name="@CollisionShape3D@124" type="CollisionShape3D" parent="Geometry/Hall/Walls3/@StaticBody3D@125" unique_id=1573204845]
 shape = SubResource("BoxShape3D_7545x")
 
-[node name="Lintel" type="StaticBody3D" parent="Geometry/Hall/Walls3" unique_id=1366901538]
+[node name="Lintel" type="StaticBody3D" parent="Geometry/Hall/Walls3" unique_id=759202832]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 7.2, 0)
 
-[node name="@CollisionShape3D@126" type="CollisionShape3D" parent="Geometry/Hall/Walls3/Lintel" unique_id=1110049235]
+[node name="@CollisionShape3D@126" type="CollisionShape3D" parent="Geometry/Hall/Walls3/Lintel" unique_id=2122310045]
 shape = SubResource("BoxShape3D_gg6mv")
 
-[node name="CornerColumn" type="StaticBody3D" parent="Geometry/Hall/Walls3" unique_id=641282366]
+[node name="CornerColumn" type="StaticBody3D" parent="Geometry/Hall/Walls3" unique_id=612165709]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7.55, 5.6, 7.55)
 
-[node name="@CollisionShape3D@127" type="CollisionShape3D" parent="Geometry/Hall/Walls3/CornerColumn" unique_id=1037640305]
+[node name="@CollisionShape3D@127" type="CollisionShape3D" parent="Geometry/Hall/Walls3/CornerColumn" unique_id=1428368044]
 shape = SubResource("BoxShape3D_ebb23")
 
-[node name="Roof" type="StaticBody3D" parent="Geometry/Hall" unique_id=892397194]
+[node name="Roof" type="StaticBody3D" parent="Geometry/Hall" unique_id=1323229721]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 8.15, 5.7)
 
-[node name="@CollisionShape3D@128" type="CollisionShape3D" parent="Geometry/Hall/Roof" unique_id=1807742473]
+[node name="@CollisionShape3D@128" type="CollisionShape3D" parent="Geometry/Hall/Roof" unique_id=807418230]
 shape = SubResource("BoxShape3D_p7uq7")
 
-[node name="@StaticBody3D@130" type="StaticBody3D" parent="Geometry/Hall" unique_id=31123291]
+[node name="@StaticBody3D@130" type="StaticBody3D" parent="Geometry/Hall" unique_id=218484203]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 8.15, -5.7)
 
-[node name="@CollisionShape3D@129" type="CollisionShape3D" parent="Geometry/Hall/@StaticBody3D@130" unique_id=1854226072]
+[node name="@CollisionShape3D@129" type="CollisionShape3D" parent="Geometry/Hall/@StaticBody3D@130" unique_id=2077124163]
 shape = SubResource("BoxShape3D_ixspy")
 
-[node name="@StaticBody3D@132" type="StaticBody3D" parent="Geometry/Hall" unique_id=1819950397]
+[node name="@StaticBody3D@132" type="StaticBody3D" parent="Geometry/Hall" unique_id=2067061798]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.7, 8.15, 0)
 
-[node name="@CollisionShape3D@131" type="CollisionShape3D" parent="Geometry/Hall/@StaticBody3D@132" unique_id=1743222277]
+[node name="@CollisionShape3D@131" type="CollisionShape3D" parent="Geometry/Hall/@StaticBody3D@132" unique_id=1916678018]
 shape = SubResource("BoxShape3D_0l2eu")
 
-[node name="@StaticBody3D@134" type="StaticBody3D" parent="Geometry/Hall" unique_id=819692818]
+[node name="@StaticBody3D@134" type="StaticBody3D" parent="Geometry/Hall" unique_id=1563401536]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.7, 8.15, 0)
 
-[node name="@CollisionShape3D@133" type="CollisionShape3D" parent="Geometry/Hall/@StaticBody3D@134" unique_id=331675136]
+[node name="@CollisionShape3D@133" type="CollisionShape3D" parent="Geometry/Hall/@StaticBody3D@134" unique_id=1128854490]
 shape = SubResource("BoxShape3D_3p6na")
 
-[node name="Wing0" type="Node3D" parent="Geometry" unique_id=1025403281]
+[node name="Wing0" type="Node3D" parent="Geometry" unique_id=259314141]
 
-[node name="Floor" type="StaticBody3D" parent="Geometry/Wing0" unique_id=844466304]
+[node name="Floor" type="StaticBody3D" parent="Geometry/Wing0" unique_id=272499224]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.4, -0.15, 0)
 
-[node name="@CollisionShape3D@177" type="CollisionShape3D" parent="Geometry/Wing0/Floor" unique_id=982215032]
+[node name="@CollisionShape3D@177" type="CollisionShape3D" parent="Geometry/Wing0/Floor" unique_id=1637204701]
 shape = SubResource("BoxShape3D_4u2ao")
 
-[node name="Deck" type="StaticBody3D" parent="Geometry/Wing0" unique_id=843305190]
+[node name="Deck" type="StaticBody3D" parent="Geometry/Wing0" unique_id=1459815939]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 15.25, 3.0500002, 0)
 
-[node name="@CollisionShape3D@178" type="CollisionShape3D" parent="Geometry/Wing0/Deck" unique_id=1227025324]
+[node name="@CollisionShape3D@178" type="CollisionShape3D" parent="Geometry/Wing0/Deck" unique_id=136769735]
 shape = SubResource("BoxShape3D_87kf7")
 
-[node name="@StaticBody3D@180" type="StaticBody3D" parent="Geometry/Wing0" unique_id=1972636121]
+[node name="@StaticBody3D@180" type="StaticBody3D" parent="Geometry/Wing0" unique_id=1891096948]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.25, 3.0500002, 2.45)
 
-[node name="@CollisionShape3D@179" type="CollisionShape3D" parent="Geometry/Wing0/@StaticBody3D@180" unique_id=831238919]
+[node name="@CollisionShape3D@179" type="CollisionShape3D" parent="Geometry/Wing0/@StaticBody3D@180" unique_id=1665344592]
 shape = SubResource("BoxShape3D_sgm53")
 
-[node name="@StaticBody3D@182" type="StaticBody3D" parent="Geometry/Wing0" unique_id=199095435]
+[node name="@StaticBody3D@182" type="StaticBody3D" parent="Geometry/Wing0" unique_id=84965135]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.25, 3.0500002, -2.45)
 
-[node name="@CollisionShape3D@181" type="CollisionShape3D" parent="Geometry/Wing0/@StaticBody3D@182" unique_id=1614123466]
+[node name="@CollisionShape3D@181" type="CollisionShape3D" parent="Geometry/Wing0/@StaticBody3D@182" unique_id=1031226866]
 shape = SubResource("BoxShape3D_8tfl4")
 
-[node name="Roof" type="StaticBody3D" parent="Geometry/Wing0" unique_id=1227845401]
+[node name="Roof" type="StaticBody3D" parent="Geometry/Wing0" unique_id=1201393979]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.2, 6.55, 0)
 
-[node name="@CollisionShape3D@183" type="CollisionShape3D" parent="Geometry/Wing0/Roof" unique_id=915974016]
+[node name="@CollisionShape3D@183" type="CollisionShape3D" parent="Geometry/Wing0/Roof" unique_id=2026332186]
 shape = SubResource("BoxShape3D_n1ube")
 
-[node name="SideWall" type="StaticBody3D" parent="Geometry/Wing0" unique_id=1127372729]
+[node name="SideWall" type="StaticBody3D" parent="Geometry/Wing0" unique_id=837067213]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.2, 2.15, -4.2)
 
-[node name="@CollisionShape3D@184" type="CollisionShape3D" parent="Geometry/Wing0/SideWall" unique_id=97640794]
+[node name="@CollisionShape3D@184" type="CollisionShape3D" parent="Geometry/Wing0/SideWall" unique_id=1683911058]
 shape = SubResource("BoxShape3D_hxoxe")
 
-[node name="@StaticBody3D@186" type="StaticBody3D" parent="Geometry/Wing0" unique_id=1291430381]
+[node name="@StaticBody3D@186" type="StaticBody3D" parent="Geometry/Wing0" unique_id=611224816]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.2, 6.1000004, -4.2)
 
-[node name="@CollisionShape3D@185" type="CollisionShape3D" parent="Geometry/Wing0/@StaticBody3D@186" unique_id=1187962852]
+[node name="@CollisionShape3D@185" type="CollisionShape3D" parent="Geometry/Wing0/@StaticBody3D@186" unique_id=668678412]
 shape = SubResource("BoxShape3D_32xyr")
 
-[node name="@StaticBody3D@188" type="StaticBody3D" parent="Geometry/Wing0" unique_id=1063263701]
+[node name="@StaticBody3D@188" type="StaticBody3D" parent="Geometry/Wing0" unique_id=473880374]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.25, 5.05, -4.2)
 
-[node name="@CollisionShape3D@187" type="CollisionShape3D" parent="Geometry/Wing0/@StaticBody3D@188" unique_id=957442189]
+[node name="@CollisionShape3D@187" type="CollisionShape3D" parent="Geometry/Wing0/@StaticBody3D@188" unique_id=952857103]
 shape = SubResource("BoxShape3D_vmbxh")
 
-[node name="@StaticBody3D@190" type="StaticBody3D" parent="Geometry/Wing0" unique_id=1025733163]
+[node name="@StaticBody3D@190" type="StaticBody3D" parent="Geometry/Wing0" unique_id=1083960527]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 17.45, 5.05, -4.2)
 
-[node name="@CollisionShape3D@189" type="CollisionShape3D" parent="Geometry/Wing0/@StaticBody3D@190" unique_id=2115896498]
+[node name="@CollisionShape3D@189" type="CollisionShape3D" parent="Geometry/Wing0/@StaticBody3D@190" unique_id=1977146078]
 shape = SubResource("BoxShape3D_iyqb6")
 
-[node name="Glass" type="StaticBody3D" parent="Geometry/Wing0" unique_id=695594576]
+[node name="Glass" type="StaticBody3D" parent="Geometry/Wing0" unique_id=637555767]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.5, 5.05, -4.2)
 
-[node name="@CollisionShape3D@191" type="CollisionShape3D" parent="Geometry/Wing0/Glass" unique_id=1929618113]
+[node name="@CollisionShape3D@191" type="CollisionShape3D" parent="Geometry/Wing0/Glass" unique_id=2137553867]
 shape = SubResource("BoxShape3D_iwkks")
 
-[node name="Rib" type="StaticBody3D" parent="Geometry/Wing0" unique_id=1835564500]
+[node name="Rib" type="StaticBody3D" parent="Geometry/Wing0" unique_id=1580953076]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10, 1.45, -3.85)
 
-[node name="@CollisionShape3D@192" type="CollisionShape3D" parent="Geometry/Wing0/Rib" unique_id=228391328]
+[node name="@CollisionShape3D@192" type="CollisionShape3D" parent="Geometry/Wing0/Rib" unique_id=201631318]
 shape = SubResource("BoxShape3D_bvb1l")
 
-[node name="@StaticBody3D@194" type="StaticBody3D" parent="Geometry/Wing0" unique_id=2061866121]
+[node name="@StaticBody3D@194" type="StaticBody3D" parent="Geometry/Wing0" unique_id=211325012]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.8, 1.45, -3.85)
 
-[node name="@CollisionShape3D@193" type="CollisionShape3D" parent="Geometry/Wing0/@StaticBody3D@194" unique_id=2036880547]
+[node name="@CollisionShape3D@193" type="CollisionShape3D" parent="Geometry/Wing0/@StaticBody3D@194" unique_id=1856461100]
 shape = SubResource("BoxShape3D_s8pxq")
 
-[node name="@StaticBody3D@196" type="StaticBody3D" parent="Geometry/Wing0" unique_id=139089250]
+[node name="@StaticBody3D@196" type="StaticBody3D" parent="Geometry/Wing0" unique_id=929330762]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 17.4, 1.45, -3.85)
 
-[node name="@CollisionShape3D@195" type="CollisionShape3D" parent="Geometry/Wing0/@StaticBody3D@196" unique_id=1454498258]
+[node name="@CollisionShape3D@195" type="CollisionShape3D" parent="Geometry/Wing0/@StaticBody3D@196" unique_id=1631208202]
 shape = SubResource("BoxShape3D_w36a4")
 
-[node name="@StaticBody3D@198" type="StaticBody3D" parent="Geometry/Wing0" unique_id=2083318658]
+[node name="@StaticBody3D@198" type="StaticBody3D" parent="Geometry/Wing0" unique_id=641244103]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.3, 4.8, -3.875)
 
-[node name="@CollisionShape3D@197" type="CollisionShape3D" parent="Geometry/Wing0/@StaticBody3D@198" unique_id=1012531973]
+[node name="@CollisionShape3D@197" type="CollisionShape3D" parent="Geometry/Wing0/@StaticBody3D@198" unique_id=132895521]
 shape = SubResource("BoxShape3D_slnpo")
 
-[node name="@StaticBody3D@200" type="StaticBody3D" parent="Geometry/Wing0" unique_id=641792187]
+[node name="@StaticBody3D@200" type="StaticBody3D" parent="Geometry/Wing0" unique_id=946839909]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 16.7, 4.8, -3.875)
 
-[node name="@CollisionShape3D@199" type="CollisionShape3D" parent="Geometry/Wing0/@StaticBody3D@200" unique_id=1726558272]
+[node name="@CollisionShape3D@199" type="CollisionShape3D" parent="Geometry/Wing0/@StaticBody3D@200" unique_id=625754914]
 shape = SubResource("BoxShape3D_4mqn5")
 
-[node name="@StaticBody3D@202" type="StaticBody3D" parent="Geometry/Wing0" unique_id=1703916570]
+[node name="@StaticBody3D@202" type="StaticBody3D" parent="Geometry/Wing0" unique_id=1511000286]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.2, 2.15, 4.2)
 
-[node name="@CollisionShape3D@201" type="CollisionShape3D" parent="Geometry/Wing0/@StaticBody3D@202" unique_id=306803179]
+[node name="@CollisionShape3D@201" type="CollisionShape3D" parent="Geometry/Wing0/@StaticBody3D@202" unique_id=1035023795]
 shape = SubResource("BoxShape3D_fsex6")
 
-[node name="@StaticBody3D@204" type="StaticBody3D" parent="Geometry/Wing0" unique_id=1510229659]
+[node name="@StaticBody3D@204" type="StaticBody3D" parent="Geometry/Wing0" unique_id=210720471]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.2, 6.1000004, 4.2)
 
-[node name="@CollisionShape3D@203" type="CollisionShape3D" parent="Geometry/Wing0/@StaticBody3D@204" unique_id=437190535]
+[node name="@CollisionShape3D@203" type="CollisionShape3D" parent="Geometry/Wing0/@StaticBody3D@204" unique_id=551715930]
 shape = SubResource("BoxShape3D_vcd8p")
 
-[node name="@StaticBody3D@206" type="StaticBody3D" parent="Geometry/Wing0" unique_id=927206506]
+[node name="@StaticBody3D@206" type="StaticBody3D" parent="Geometry/Wing0" unique_id=402720205]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.25, 5.05, 4.2)
 
-[node name="@CollisionShape3D@205" type="CollisionShape3D" parent="Geometry/Wing0/@StaticBody3D@206" unique_id=1938971604]
+[node name="@CollisionShape3D@205" type="CollisionShape3D" parent="Geometry/Wing0/@StaticBody3D@206" unique_id=1031874947]
 shape = SubResource("BoxShape3D_gnj7k")
 
-[node name="@StaticBody3D@208" type="StaticBody3D" parent="Geometry/Wing0" unique_id=78597807]
+[node name="@StaticBody3D@208" type="StaticBody3D" parent="Geometry/Wing0" unique_id=1159719704]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 17.45, 5.05, 4.2)
 
-[node name="@CollisionShape3D@207" type="CollisionShape3D" parent="Geometry/Wing0/@StaticBody3D@208" unique_id=34331409]
+[node name="@CollisionShape3D@207" type="CollisionShape3D" parent="Geometry/Wing0/@StaticBody3D@208" unique_id=640837607]
 shape = SubResource("BoxShape3D_uxuat")
 
-[node name="@StaticBody3D@210" type="StaticBody3D" parent="Geometry/Wing0" unique_id=791155378]
+[node name="@StaticBody3D@210" type="StaticBody3D" parent="Geometry/Wing0" unique_id=1237095514]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.5, 5.05, 4.2)
 
-[node name="@CollisionShape3D@209" type="CollisionShape3D" parent="Geometry/Wing0/@StaticBody3D@210" unique_id=2054759168]
+[node name="@CollisionShape3D@209" type="CollisionShape3D" parent="Geometry/Wing0/@StaticBody3D@210" unique_id=1786927968]
 shape = SubResource("BoxShape3D_h4pyl")
 
-[node name="@StaticBody3D@212" type="StaticBody3D" parent="Geometry/Wing0" unique_id=460999485]
+[node name="@StaticBody3D@212" type="StaticBody3D" parent="Geometry/Wing0" unique_id=1127313464]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10, 1.45, 3.85)
 
-[node name="@CollisionShape3D@211" type="CollisionShape3D" parent="Geometry/Wing0/@StaticBody3D@212" unique_id=981136343]
+[node name="@CollisionShape3D@211" type="CollisionShape3D" parent="Geometry/Wing0/@StaticBody3D@212" unique_id=1742151146]
 shape = SubResource("BoxShape3D_2l1be")
 
-[node name="@StaticBody3D@214" type="StaticBody3D" parent="Geometry/Wing0" unique_id=2040543639]
+[node name="@StaticBody3D@214" type="StaticBody3D" parent="Geometry/Wing0" unique_id=714915213]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.8, 1.45, 3.85)
 
-[node name="@CollisionShape3D@213" type="CollisionShape3D" parent="Geometry/Wing0/@StaticBody3D@214" unique_id=1773484502]
+[node name="@CollisionShape3D@213" type="CollisionShape3D" parent="Geometry/Wing0/@StaticBody3D@214" unique_id=1521024467]
 shape = SubResource("BoxShape3D_v0ggk")
 
-[node name="@StaticBody3D@216" type="StaticBody3D" parent="Geometry/Wing0" unique_id=592763339]
+[node name="@StaticBody3D@216" type="StaticBody3D" parent="Geometry/Wing0" unique_id=1039752248]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 17.4, 1.45, 3.85)
 
-[node name="@CollisionShape3D@215" type="CollisionShape3D" parent="Geometry/Wing0/@StaticBody3D@216" unique_id=1063431789]
+[node name="@CollisionShape3D@215" type="CollisionShape3D" parent="Geometry/Wing0/@StaticBody3D@216" unique_id=307866571]
 shape = SubResource("BoxShape3D_mnv2l")
 
-[node name="@StaticBody3D@218" type="StaticBody3D" parent="Geometry/Wing0" unique_id=347947045]
+[node name="@StaticBody3D@218" type="StaticBody3D" parent="Geometry/Wing0" unique_id=1943910800]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.3, 4.8, 3.875)
 
-[node name="@CollisionShape3D@217" type="CollisionShape3D" parent="Geometry/Wing0/@StaticBody3D@218" unique_id=1979682301]
+[node name="@CollisionShape3D@217" type="CollisionShape3D" parent="Geometry/Wing0/@StaticBody3D@218" unique_id=618621956]
 shape = SubResource("BoxShape3D_wrg8o")
 
-[node name="@StaticBody3D@220" type="StaticBody3D" parent="Geometry/Wing0" unique_id=1857318749]
+[node name="@StaticBody3D@220" type="StaticBody3D" parent="Geometry/Wing0" unique_id=1992687299]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 16.7, 4.8, 3.875)
 
-[node name="@CollisionShape3D@219" type="CollisionShape3D" parent="Geometry/Wing0/@StaticBody3D@220" unique_id=982293688]
+[node name="@CollisionShape3D@219" type="CollisionShape3D" parent="Geometry/Wing0/@StaticBody3D@220" unique_id=310754863]
 shape = SubResource("BoxShape3D_bpvdn")
 
-[node name="EndWall" type="StaticBody3D" parent="Geometry/Wing0" unique_id=2045141689]
+[node name="EndWall" type="StaticBody3D" parent="Geometry/Wing0" unique_id=334075910]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 18.2, 3.2, 0)
 
-[node name="@CollisionShape3D@221" type="CollisionShape3D" parent="Geometry/Wing0/EndWall" unique_id=955041121]
+[node name="@CollisionShape3D@221" type="CollisionShape3D" parent="Geometry/Wing0/EndWall" unique_id=249661740]
 shape = SubResource("BoxShape3D_2gspo")
 
-[node name="DoorFrame" type="StaticBody3D" parent="Geometry/Wing0" unique_id=920111686]
+[node name="DoorFrame" type="StaticBody3D" parent="Geometry/Wing0" unique_id=2092703833]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 17.939999, 1.35, 0)
 
-[node name="@CollisionShape3D@222" type="CollisionShape3D" parent="Geometry/Wing0/DoorFrame" unique_id=1637962837]
+[node name="@CollisionShape3D@222" type="CollisionShape3D" parent="Geometry/Wing0/DoorFrame" unique_id=493382786]
 shape = SubResource("BoxShape3D_g7dli")
 
-[node name="Stair" type="Node3D" parent="Geometry/Wing0" unique_id=108396769]
+[node name="Stair" type="Node3D" parent="Geometry/Wing0" unique_id=2082799282]
 
-[node name="Step" type="StaticBody3D" parent="Geometry/Wing0/Stair" unique_id=1941747989]
+[node name="Step" type="StaticBody3D" parent="Geometry/Wing0/Stair" unique_id=940070343]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.15, 0.1, 0)
 
-[node name="@CollisionShape3D@225" type="CollisionShape3D" parent="Geometry/Wing0/Stair/Step" unique_id=1956406624]
+[node name="@CollisionShape3D@225" type="CollisionShape3D" parent="Geometry/Wing0/Stair/Step" unique_id=1824889864]
 shape = SubResource("BoxShape3D_47y7p")
 
-[node name="@StaticBody3D@227" type="StaticBody3D" parent="Geometry/Wing0/Stair" unique_id=768922063]
+[node name="@StaticBody3D@227" type="StaticBody3D" parent="Geometry/Wing0/Stair" unique_id=1297600523]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.450001, 0.2, 0)
 
-[node name="@CollisionShape3D@226" type="CollisionShape3D" parent="Geometry/Wing0/Stair/@StaticBody3D@227" unique_id=1126174092]
+[node name="@CollisionShape3D@226" type="CollisionShape3D" parent="Geometry/Wing0/Stair/@StaticBody3D@227" unique_id=1792424979]
 shape = SubResource("BoxShape3D_y2luo")
 
-[node name="@StaticBody3D@229" type="StaticBody3D" parent="Geometry/Wing0/Stair" unique_id=1147629683]
+[node name="@StaticBody3D@229" type="StaticBody3D" parent="Geometry/Wing0/Stair" unique_id=421959551]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.75, 0.3, 0)
 
-[node name="@CollisionShape3D@228" type="CollisionShape3D" parent="Geometry/Wing0/Stair/@StaticBody3D@229" unique_id=1719499435]
+[node name="@CollisionShape3D@228" type="CollisionShape3D" parent="Geometry/Wing0/Stair/@StaticBody3D@229" unique_id=866994802]
 shape = SubResource("BoxShape3D_gdksr")
 
-[node name="@StaticBody3D@231" type="StaticBody3D" parent="Geometry/Wing0/Stair" unique_id=617537150]
+[node name="@StaticBody3D@231" type="StaticBody3D" parent="Geometry/Wing0/Stair" unique_id=1161746257]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.049999, 0.4, 0)
 
-[node name="@CollisionShape3D@230" type="CollisionShape3D" parent="Geometry/Wing0/Stair/@StaticBody3D@231" unique_id=465619344]
+[node name="@CollisionShape3D@230" type="CollisionShape3D" parent="Geometry/Wing0/Stair/@StaticBody3D@231" unique_id=2130945392]
 shape = SubResource("BoxShape3D_jfxp5")
 
-[node name="@StaticBody3D@233" type="StaticBody3D" parent="Geometry/Wing0/Stair" unique_id=2108694568]
+[node name="@StaticBody3D@233" type="StaticBody3D" parent="Geometry/Wing0/Stair" unique_id=958192489]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.35, 0.5, 0)
 
-[node name="@CollisionShape3D@232" type="CollisionShape3D" parent="Geometry/Wing0/Stair/@StaticBody3D@233" unique_id=109922059]
+[node name="@CollisionShape3D@232" type="CollisionShape3D" parent="Geometry/Wing0/Stair/@StaticBody3D@233" unique_id=927762379]
 shape = SubResource("BoxShape3D_uybw6")
 
-[node name="@StaticBody3D@235" type="StaticBody3D" parent="Geometry/Wing0/Stair" unique_id=1118896761]
+[node name="@StaticBody3D@235" type="StaticBody3D" parent="Geometry/Wing0/Stair" unique_id=2147191261]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.65, 0.6, 0)
 
-[node name="@CollisionShape3D@234" type="CollisionShape3D" parent="Geometry/Wing0/Stair/@StaticBody3D@235" unique_id=1021013108]
+[node name="@CollisionShape3D@234" type="CollisionShape3D" parent="Geometry/Wing0/Stair/@StaticBody3D@235" unique_id=1502754288]
 shape = SubResource("BoxShape3D_7l1ee")
 
-[node name="@StaticBody3D@237" type="StaticBody3D" parent="Geometry/Wing0/Stair" unique_id=140685373]
+[node name="@StaticBody3D@237" type="StaticBody3D" parent="Geometry/Wing0/Stair" unique_id=1951506420]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.950001, 0.7, 0)
 
-[node name="@CollisionShape3D@236" type="CollisionShape3D" parent="Geometry/Wing0/Stair/@StaticBody3D@237" unique_id=1889264962]
+[node name="@CollisionShape3D@236" type="CollisionShape3D" parent="Geometry/Wing0/Stair/@StaticBody3D@237" unique_id=1750014883]
 shape = SubResource("BoxShape3D_8nari")
 
-[node name="@StaticBody3D@239" type="StaticBody3D" parent="Geometry/Wing0/Stair" unique_id=384479653]
+[node name="@StaticBody3D@239" type="StaticBody3D" parent="Geometry/Wing0/Stair" unique_id=337377140]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.25, 0.8, 0)
 
-[node name="@CollisionShape3D@238" type="CollisionShape3D" parent="Geometry/Wing0/Stair/@StaticBody3D@239" unique_id=1471715767]
+[node name="@CollisionShape3D@238" type="CollisionShape3D" parent="Geometry/Wing0/Stair/@StaticBody3D@239" unique_id=1372288043]
 shape = SubResource("BoxShape3D_g3d3q")
 
-[node name="@StaticBody3D@241" type="StaticBody3D" parent="Geometry/Wing0/Stair" unique_id=1752994146]
+[node name="@StaticBody3D@241" type="StaticBody3D" parent="Geometry/Wing0/Stair" unique_id=176861825]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.549999, 0.9, 0)
 
-[node name="@CollisionShape3D@240" type="CollisionShape3D" parent="Geometry/Wing0/Stair/@StaticBody3D@241" unique_id=1789302383]
+[node name="@CollisionShape3D@240" type="CollisionShape3D" parent="Geometry/Wing0/Stair/@StaticBody3D@241" unique_id=2031288378]
 shape = SubResource("BoxShape3D_fhie3")
 
-[node name="@StaticBody3D@243" type="StaticBody3D" parent="Geometry/Wing0/Stair" unique_id=984514296]
+[node name="@StaticBody3D@243" type="StaticBody3D" parent="Geometry/Wing0/Stair" unique_id=40467953]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.85, 1, 0)
 
-[node name="@CollisionShape3D@242" type="CollisionShape3D" parent="Geometry/Wing0/Stair/@StaticBody3D@243" unique_id=193908780]
+[node name="@CollisionShape3D@242" type="CollisionShape3D" parent="Geometry/Wing0/Stair/@StaticBody3D@243" unique_id=392574429]
 shape = SubResource("BoxShape3D_qbu7r")
 
-[node name="@StaticBody3D@245" type="StaticBody3D" parent="Geometry/Wing0/Stair" unique_id=1311136060]
+[node name="@StaticBody3D@245" type="StaticBody3D" parent="Geometry/Wing0/Stair" unique_id=1219416135]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11.15, 1.1, 0)
 
-[node name="@CollisionShape3D@244" type="CollisionShape3D" parent="Geometry/Wing0/Stair/@StaticBody3D@245" unique_id=99785005]
+[node name="@CollisionShape3D@244" type="CollisionShape3D" parent="Geometry/Wing0/Stair/@StaticBody3D@245" unique_id=450938622]
 shape = SubResource("BoxShape3D_6x0sn")
 
-[node name="@StaticBody3D@247" type="StaticBody3D" parent="Geometry/Wing0/Stair" unique_id=488686554]
+[node name="@StaticBody3D@247" type="StaticBody3D" parent="Geometry/Wing0/Stair" unique_id=1052294033]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11.450001, 1.2, 0)
 
-[node name="@CollisionShape3D@246" type="CollisionShape3D" parent="Geometry/Wing0/Stair/@StaticBody3D@247" unique_id=229939320]
+[node name="@CollisionShape3D@246" type="CollisionShape3D" parent="Geometry/Wing0/Stair/@StaticBody3D@247" unique_id=154340507]
 shape = SubResource("BoxShape3D_unyxw")
 
-[node name="@StaticBody3D@249" type="StaticBody3D" parent="Geometry/Wing0/Stair" unique_id=1616338459]
+[node name="@StaticBody3D@249" type="StaticBody3D" parent="Geometry/Wing0/Stair" unique_id=1166744293]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11.75, 1.3, 0)
 
-[node name="@CollisionShape3D@248" type="CollisionShape3D" parent="Geometry/Wing0/Stair/@StaticBody3D@249" unique_id=572986975]
+[node name="@CollisionShape3D@248" type="CollisionShape3D" parent="Geometry/Wing0/Stair/@StaticBody3D@249" unique_id=1218795538]
 shape = SubResource("BoxShape3D_kw037")
 
-[node name="@StaticBody3D@251" type="StaticBody3D" parent="Geometry/Wing0/Stair" unique_id=1946537402]
+[node name="@StaticBody3D@251" type="StaticBody3D" parent="Geometry/Wing0/Stair" unique_id=27817142]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12.049999, 1.4, 0)
 
-[node name="@CollisionShape3D@250" type="CollisionShape3D" parent="Geometry/Wing0/Stair/@StaticBody3D@251" unique_id=1174422039]
+[node name="@CollisionShape3D@250" type="CollisionShape3D" parent="Geometry/Wing0/Stair/@StaticBody3D@251" unique_id=484995407]
 shape = SubResource("BoxShape3D_6jm0h")
 
-[node name="@StaticBody3D@253" type="StaticBody3D" parent="Geometry/Wing0/Stair" unique_id=1734881200]
+[node name="@StaticBody3D@253" type="StaticBody3D" parent="Geometry/Wing0/Stair" unique_id=1803222441]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12.35, 1.5, 0)
 
-[node name="@CollisionShape3D@252" type="CollisionShape3D" parent="Geometry/Wing0/Stair/@StaticBody3D@253" unique_id=1018046204]
+[node name="@CollisionShape3D@252" type="CollisionShape3D" parent="Geometry/Wing0/Stair/@StaticBody3D@253" unique_id=2087014228]
 shape = SubResource("BoxShape3D_csft1")
 
-[node name="Ramp" type="StaticBody3D" parent="Geometry/Wing0/Stair" unique_id=1386798915]
+[node name="Ramp" type="StaticBody3D" parent="Geometry/Wing0/Stair" unique_id=1150531174]
 transform = Transform3D(0.83205026, -0.5547002, 0, 0.5547002, 0.83205026, 0, 0, 0, 1, 10.183206, 1.4751924, 0)
 
-[node name="@CollisionShape3D@254" type="CollisionShape3D" parent="Geometry/Wing0/Stair/Ramp" unique_id=1938677251]
+[node name="@CollisionShape3D@254" type="CollisionShape3D" parent="Geometry/Wing0/Stair/Ramp" unique_id=771562237]
 shape = SubResource("BoxShape3D_5v5d3")
 
-[node name="Rail" type="Node3D" parent="Geometry/Wing0" unique_id=933405661]
+[node name="Rail" type="Node3D" parent="Geometry/Wing0" unique_id=1093338175]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.25, 3.2, 0.95)
 
-[node name="RailCollider" type="StaticBody3D" parent="Geometry/Wing0/Rail" unique_id=233217700]
+[node name="RailCollider" type="StaticBody3D" parent="Geometry/Wing0/Rail" unique_id=1617340474]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.525, 0)
 
-[node name="@CollisionShape3D@255" type="CollisionShape3D" parent="Geometry/Wing0/Rail/RailCollider" unique_id=1407463829]
+[node name="@CollisionShape3D@255" type="CollisionShape3D" parent="Geometry/Wing0/Rail/RailCollider" unique_id=1393854559]
 shape = SubResource("BoxShape3D_v7fhs")
 
-[node name="@Node3D@256" type="Node3D" parent="Geometry/Wing0" unique_id=1066131630]
+[node name="@Node3D@256" type="Node3D" parent="Geometry/Wing0" unique_id=1090636385]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.25, 3.2, -0.95)
 
-[node name="RailCollider" type="StaticBody3D" parent="Geometry/Wing0/@Node3D@256" unique_id=1692171446]
+[node name="RailCollider" type="StaticBody3D" parent="Geometry/Wing0/@Node3D@256" unique_id=1559478631]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.525, 0)
 
-[node name="@CollisionShape3D@257" type="CollisionShape3D" parent="Geometry/Wing0/@Node3D@256/RailCollider" unique_id=1582239523]
+[node name="@CollisionShape3D@257" type="CollisionShape3D" parent="Geometry/Wing0/@Node3D@256/RailCollider" unique_id=190095949]
 shape = SubResource("BoxShape3D_ft80x")
 
-[node name="@Node3D@258" type="Node3D" parent="Geometry/Wing0" unique_id=339285732]
+[node name="@Node3D@258" type="Node3D" parent="Geometry/Wing0" unique_id=744131887]
 transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 7.95, 3.2, 0)
 
-[node name="RailCollider" type="StaticBody3D" parent="Geometry/Wing0/@Node3D@258" unique_id=63966532]
+[node name="RailCollider" type="StaticBody3D" parent="Geometry/Wing0/@Node3D@258" unique_id=411643505]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.525, 0)
 
-[node name="@CollisionShape3D@259" type="CollisionShape3D" parent="Geometry/Wing0/@Node3D@258/RailCollider" unique_id=2087726568]
+[node name="@CollisionShape3D@259" type="CollisionShape3D" parent="Geometry/Wing0/@Node3D@258/RailCollider" unique_id=975732212]
 shape = SubResource("BoxShape3D_lw8an")
 
-[node name="Wing1" type="Node3D" parent="Geometry" unique_id=603133153]
+[node name="Wing1" type="Node3D" parent="Geometry" unique_id=641485690]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 0, 0, 0)
 
-[node name="Floor" type="StaticBody3D" parent="Geometry/Wing1" unique_id=826782677]
+[node name="Floor" type="StaticBody3D" parent="Geometry/Wing1" unique_id=2077598306]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.4, -0.15, 0)
 
-[node name="@CollisionShape3D@274" type="CollisionShape3D" parent="Geometry/Wing1/Floor" unique_id=2022864674]
+[node name="@CollisionShape3D@274" type="CollisionShape3D" parent="Geometry/Wing1/Floor" unique_id=760561830]
 shape = SubResource("BoxShape3D_83evp")
 
-[node name="Deck" type="StaticBody3D" parent="Geometry/Wing1" unique_id=1925976171]
+[node name="Deck" type="StaticBody3D" parent="Geometry/Wing1" unique_id=2142286537]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 15.25, 3.0500002, 0)
 
-[node name="@CollisionShape3D@275" type="CollisionShape3D" parent="Geometry/Wing1/Deck" unique_id=964453746]
+[node name="@CollisionShape3D@275" type="CollisionShape3D" parent="Geometry/Wing1/Deck" unique_id=1452483291]
 shape = SubResource("BoxShape3D_2102r")
 
-[node name="@StaticBody3D@277" type="StaticBody3D" parent="Geometry/Wing1" unique_id=2064415996]
+[node name="@StaticBody3D@277" type="StaticBody3D" parent="Geometry/Wing1" unique_id=1308997160]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.25, 3.0500002, 2.45)
 
-[node name="@CollisionShape3D@276" type="CollisionShape3D" parent="Geometry/Wing1/@StaticBody3D@277" unique_id=296560252]
+[node name="@CollisionShape3D@276" type="CollisionShape3D" parent="Geometry/Wing1/@StaticBody3D@277" unique_id=222230110]
 shape = SubResource("BoxShape3D_pfiha")
 
-[node name="@StaticBody3D@279" type="StaticBody3D" parent="Geometry/Wing1" unique_id=611065936]
+[node name="@StaticBody3D@279" type="StaticBody3D" parent="Geometry/Wing1" unique_id=1354894270]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.25, 3.0500002, -2.45)
 
-[node name="@CollisionShape3D@278" type="CollisionShape3D" parent="Geometry/Wing1/@StaticBody3D@279" unique_id=1665720300]
+[node name="@CollisionShape3D@278" type="CollisionShape3D" parent="Geometry/Wing1/@StaticBody3D@279" unique_id=578357607]
 shape = SubResource("BoxShape3D_hcgdp")
 
-[node name="Roof" type="StaticBody3D" parent="Geometry/Wing1" unique_id=1756229715]
+[node name="Roof" type="StaticBody3D" parent="Geometry/Wing1" unique_id=1326618310]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.2, 6.55, 0)
 
-[node name="@CollisionShape3D@280" type="CollisionShape3D" parent="Geometry/Wing1/Roof" unique_id=1192393374]
+[node name="@CollisionShape3D@280" type="CollisionShape3D" parent="Geometry/Wing1/Roof" unique_id=1580797966]
 shape = SubResource("BoxShape3D_14ams")
 
-[node name="SideWall" type="StaticBody3D" parent="Geometry/Wing1" unique_id=2574139]
+[node name="SideWall" type="StaticBody3D" parent="Geometry/Wing1" unique_id=1808909934]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.2, 2.15, -4.2)
 
-[node name="@CollisionShape3D@281" type="CollisionShape3D" parent="Geometry/Wing1/SideWall" unique_id=173555636]
+[node name="@CollisionShape3D@281" type="CollisionShape3D" parent="Geometry/Wing1/SideWall" unique_id=2030094735]
 shape = SubResource("BoxShape3D_j6ahy")
 
-[node name="@StaticBody3D@283" type="StaticBody3D" parent="Geometry/Wing1" unique_id=382656488]
+[node name="@StaticBody3D@283" type="StaticBody3D" parent="Geometry/Wing1" unique_id=2100511425]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.2, 6.1000004, -4.2)
 
-[node name="@CollisionShape3D@282" type="CollisionShape3D" parent="Geometry/Wing1/@StaticBody3D@283" unique_id=1204759960]
+[node name="@CollisionShape3D@282" type="CollisionShape3D" parent="Geometry/Wing1/@StaticBody3D@283" unique_id=1609439253]
 shape = SubResource("BoxShape3D_y0f1e")
 
-[node name="@StaticBody3D@285" type="StaticBody3D" parent="Geometry/Wing1" unique_id=2068307348]
+[node name="@StaticBody3D@285" type="StaticBody3D" parent="Geometry/Wing1" unique_id=249154338]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.25, 5.05, -4.2)
 
-[node name="@CollisionShape3D@284" type="CollisionShape3D" parent="Geometry/Wing1/@StaticBody3D@285" unique_id=346077287]
+[node name="@CollisionShape3D@284" type="CollisionShape3D" parent="Geometry/Wing1/@StaticBody3D@285" unique_id=733160532]
 shape = SubResource("BoxShape3D_bnctq")
 
-[node name="@StaticBody3D@287" type="StaticBody3D" parent="Geometry/Wing1" unique_id=1124913267]
+[node name="@StaticBody3D@287" type="StaticBody3D" parent="Geometry/Wing1" unique_id=554998247]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 17.45, 5.05, -4.2)
 
-[node name="@CollisionShape3D@286" type="CollisionShape3D" parent="Geometry/Wing1/@StaticBody3D@287" unique_id=1807974145]
+[node name="@CollisionShape3D@286" type="CollisionShape3D" parent="Geometry/Wing1/@StaticBody3D@287" unique_id=1240723373]
 shape = SubResource("BoxShape3D_qoh4j")
 
-[node name="Glass" type="StaticBody3D" parent="Geometry/Wing1" unique_id=2055145364]
+[node name="Glass" type="StaticBody3D" parent="Geometry/Wing1" unique_id=573365601]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.5, 5.05, -4.2)
 
-[node name="@CollisionShape3D@288" type="CollisionShape3D" parent="Geometry/Wing1/Glass" unique_id=855560534]
+[node name="@CollisionShape3D@288" type="CollisionShape3D" parent="Geometry/Wing1/Glass" unique_id=1244438164]
 shape = SubResource("BoxShape3D_k1264")
 
-[node name="Rib" type="StaticBody3D" parent="Geometry/Wing1" unique_id=538926520]
+[node name="Rib" type="StaticBody3D" parent="Geometry/Wing1" unique_id=614253839]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10, 1.45, -3.85)
 
-[node name="@CollisionShape3D@289" type="CollisionShape3D" parent="Geometry/Wing1/Rib" unique_id=1866150809]
+[node name="@CollisionShape3D@289" type="CollisionShape3D" parent="Geometry/Wing1/Rib" unique_id=1153907707]
 shape = SubResource("BoxShape3D_dl0vo")
 
-[node name="@StaticBody3D@291" type="StaticBody3D" parent="Geometry/Wing1" unique_id=150241140]
+[node name="@StaticBody3D@291" type="StaticBody3D" parent="Geometry/Wing1" unique_id=907660972]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.8, 1.45, -3.85)
 
-[node name="@CollisionShape3D@290" type="CollisionShape3D" parent="Geometry/Wing1/@StaticBody3D@291" unique_id=719149946]
+[node name="@CollisionShape3D@290" type="CollisionShape3D" parent="Geometry/Wing1/@StaticBody3D@291" unique_id=268929954]
 shape = SubResource("BoxShape3D_dk0re")
 
-[node name="@StaticBody3D@293" type="StaticBody3D" parent="Geometry/Wing1" unique_id=1100157876]
+[node name="@StaticBody3D@293" type="StaticBody3D" parent="Geometry/Wing1" unique_id=970294791]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 17.4, 1.45, -3.85)
 
-[node name="@CollisionShape3D@292" type="CollisionShape3D" parent="Geometry/Wing1/@StaticBody3D@293" unique_id=499954617]
+[node name="@CollisionShape3D@292" type="CollisionShape3D" parent="Geometry/Wing1/@StaticBody3D@293" unique_id=1515113638]
 shape = SubResource("BoxShape3D_7rc00")
 
-[node name="@StaticBody3D@295" type="StaticBody3D" parent="Geometry/Wing1" unique_id=2044839110]
+[node name="@StaticBody3D@295" type="StaticBody3D" parent="Geometry/Wing1" unique_id=467161446]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.3, 4.8, -3.875)
 
-[node name="@CollisionShape3D@294" type="CollisionShape3D" parent="Geometry/Wing1/@StaticBody3D@295" unique_id=398848857]
+[node name="@CollisionShape3D@294" type="CollisionShape3D" parent="Geometry/Wing1/@StaticBody3D@295" unique_id=1118208800]
 shape = SubResource("BoxShape3D_d6mob")
 
-[node name="@StaticBody3D@297" type="StaticBody3D" parent="Geometry/Wing1" unique_id=77655941]
+[node name="@StaticBody3D@297" type="StaticBody3D" parent="Geometry/Wing1" unique_id=1500285593]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 16.7, 4.8, -3.875)
 
-[node name="@CollisionShape3D@296" type="CollisionShape3D" parent="Geometry/Wing1/@StaticBody3D@297" unique_id=1886702781]
+[node name="@CollisionShape3D@296" type="CollisionShape3D" parent="Geometry/Wing1/@StaticBody3D@297" unique_id=630794568]
 shape = SubResource("BoxShape3D_pbcg6")
 
-[node name="@StaticBody3D@299" type="StaticBody3D" parent="Geometry/Wing1" unique_id=1934401617]
+[node name="@StaticBody3D@299" type="StaticBody3D" parent="Geometry/Wing1" unique_id=617733638]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.2, 2.15, 4.2)
 
-[node name="@CollisionShape3D@298" type="CollisionShape3D" parent="Geometry/Wing1/@StaticBody3D@299" unique_id=1233884411]
+[node name="@CollisionShape3D@298" type="CollisionShape3D" parent="Geometry/Wing1/@StaticBody3D@299" unique_id=100273431]
 shape = SubResource("BoxShape3D_jv81j")
 
-[node name="@StaticBody3D@301" type="StaticBody3D" parent="Geometry/Wing1" unique_id=274300823]
+[node name="@StaticBody3D@301" type="StaticBody3D" parent="Geometry/Wing1" unique_id=368666155]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.2, 6.1000004, 4.2)
 
-[node name="@CollisionShape3D@300" type="CollisionShape3D" parent="Geometry/Wing1/@StaticBody3D@301" unique_id=1534610625]
+[node name="@CollisionShape3D@300" type="CollisionShape3D" parent="Geometry/Wing1/@StaticBody3D@301" unique_id=118944904]
 shape = SubResource("BoxShape3D_uwrah")
 
-[node name="@StaticBody3D@303" type="StaticBody3D" parent="Geometry/Wing1" unique_id=1113188537]
+[node name="@StaticBody3D@303" type="StaticBody3D" parent="Geometry/Wing1" unique_id=721523086]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.25, 5.05, 4.2)
 
-[node name="@CollisionShape3D@302" type="CollisionShape3D" parent="Geometry/Wing1/@StaticBody3D@303" unique_id=518155470]
+[node name="@CollisionShape3D@302" type="CollisionShape3D" parent="Geometry/Wing1/@StaticBody3D@303" unique_id=346726493]
 shape = SubResource("BoxShape3D_54327")
 
-[node name="@StaticBody3D@305" type="StaticBody3D" parent="Geometry/Wing1" unique_id=1852942706]
+[node name="@StaticBody3D@305" type="StaticBody3D" parent="Geometry/Wing1" unique_id=64982116]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 17.45, 5.05, 4.2)
 
-[node name="@CollisionShape3D@304" type="CollisionShape3D" parent="Geometry/Wing1/@StaticBody3D@305" unique_id=134321797]
+[node name="@CollisionShape3D@304" type="CollisionShape3D" parent="Geometry/Wing1/@StaticBody3D@305" unique_id=504543801]
 shape = SubResource("BoxShape3D_m6awl")
 
-[node name="@StaticBody3D@307" type="StaticBody3D" parent="Geometry/Wing1" unique_id=620004627]
+[node name="@StaticBody3D@307" type="StaticBody3D" parent="Geometry/Wing1" unique_id=42892868]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.5, 5.05, 4.2)
 
-[node name="@CollisionShape3D@306" type="CollisionShape3D" parent="Geometry/Wing1/@StaticBody3D@307" unique_id=302058014]
+[node name="@CollisionShape3D@306" type="CollisionShape3D" parent="Geometry/Wing1/@StaticBody3D@307" unique_id=1553116751]
 shape = SubResource("BoxShape3D_pgclu")
 
-[node name="@StaticBody3D@309" type="StaticBody3D" parent="Geometry/Wing1" unique_id=474171831]
+[node name="@StaticBody3D@309" type="StaticBody3D" parent="Geometry/Wing1" unique_id=362117590]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10, 1.45, 3.85)
 
-[node name="@CollisionShape3D@308" type="CollisionShape3D" parent="Geometry/Wing1/@StaticBody3D@309" unique_id=679101136]
+[node name="@CollisionShape3D@308" type="CollisionShape3D" parent="Geometry/Wing1/@StaticBody3D@309" unique_id=1369898911]
 shape = SubResource("BoxShape3D_we4uf")
 
-[node name="@StaticBody3D@311" type="StaticBody3D" parent="Geometry/Wing1" unique_id=1552732924]
+[node name="@StaticBody3D@311" type="StaticBody3D" parent="Geometry/Wing1" unique_id=948723102]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.8, 1.45, 3.85)
 
-[node name="@CollisionShape3D@310" type="CollisionShape3D" parent="Geometry/Wing1/@StaticBody3D@311" unique_id=1445957683]
+[node name="@CollisionShape3D@310" type="CollisionShape3D" parent="Geometry/Wing1/@StaticBody3D@311" unique_id=1601459386]
 shape = SubResource("BoxShape3D_2wp58")
 
-[node name="@StaticBody3D@313" type="StaticBody3D" parent="Geometry/Wing1" unique_id=1070199761]
+[node name="@StaticBody3D@313" type="StaticBody3D" parent="Geometry/Wing1" unique_id=186764853]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 17.4, 1.45, 3.85)
 
-[node name="@CollisionShape3D@312" type="CollisionShape3D" parent="Geometry/Wing1/@StaticBody3D@313" unique_id=1670509739]
+[node name="@CollisionShape3D@312" type="CollisionShape3D" parent="Geometry/Wing1/@StaticBody3D@313" unique_id=1197651875]
 shape = SubResource("BoxShape3D_7vch6")
 
-[node name="@StaticBody3D@315" type="StaticBody3D" parent="Geometry/Wing1" unique_id=325658348]
+[node name="@StaticBody3D@315" type="StaticBody3D" parent="Geometry/Wing1" unique_id=1345818441]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.3, 4.8, 3.875)
 
-[node name="@CollisionShape3D@314" type="CollisionShape3D" parent="Geometry/Wing1/@StaticBody3D@315" unique_id=1837964415]
+[node name="@CollisionShape3D@314" type="CollisionShape3D" parent="Geometry/Wing1/@StaticBody3D@315" unique_id=1664492185]
 shape = SubResource("BoxShape3D_vxv0o")
 
-[node name="@StaticBody3D@317" type="StaticBody3D" parent="Geometry/Wing1" unique_id=1618144188]
+[node name="@StaticBody3D@317" type="StaticBody3D" parent="Geometry/Wing1" unique_id=1184180198]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 16.7, 4.8, 3.875)
 
-[node name="@CollisionShape3D@316" type="CollisionShape3D" parent="Geometry/Wing1/@StaticBody3D@317" unique_id=179623401]
+[node name="@CollisionShape3D@316" type="CollisionShape3D" parent="Geometry/Wing1/@StaticBody3D@317" unique_id=1789134417]
 shape = SubResource("BoxShape3D_p4ynf")
 
-[node name="EndWall" type="StaticBody3D" parent="Geometry/Wing1" unique_id=1094374051]
+[node name="EndWall" type="StaticBody3D" parent="Geometry/Wing1" unique_id=1572916899]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 18.2, 3.2, 0)
 
-[node name="@CollisionShape3D@318" type="CollisionShape3D" parent="Geometry/Wing1/EndWall" unique_id=862285235]
+[node name="@CollisionShape3D@318" type="CollisionShape3D" parent="Geometry/Wing1/EndWall" unique_id=969283918]
 shape = SubResource("BoxShape3D_ywn5l")
 
-[node name="DoorFrame" type="StaticBody3D" parent="Geometry/Wing1" unique_id=412994436]
+[node name="DoorFrame" type="StaticBody3D" parent="Geometry/Wing1" unique_id=1587987722]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 17.939999, 1.35, 0)
 
-[node name="@CollisionShape3D@319" type="CollisionShape3D" parent="Geometry/Wing1/DoorFrame" unique_id=953478256]
+[node name="@CollisionShape3D@319" type="CollisionShape3D" parent="Geometry/Wing1/DoorFrame" unique_id=367828834]
 shape = SubResource("BoxShape3D_maj4e")
 
-[node name="Stair" type="Node3D" parent="Geometry/Wing1" unique_id=25170910]
+[node name="Stair" type="Node3D" parent="Geometry/Wing1" unique_id=1511629740]
 
-[node name="Step" type="StaticBody3D" parent="Geometry/Wing1/Stair" unique_id=1932558477]
+[node name="Step" type="StaticBody3D" parent="Geometry/Wing1/Stair" unique_id=347970812]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.15, 0.1, 0)
 
-[node name="@CollisionShape3D@322" type="CollisionShape3D" parent="Geometry/Wing1/Stair/Step" unique_id=1295361576]
+[node name="@CollisionShape3D@322" type="CollisionShape3D" parent="Geometry/Wing1/Stair/Step" unique_id=1876582062]
 shape = SubResource("BoxShape3D_yrtsm")
 
-[node name="@StaticBody3D@324" type="StaticBody3D" parent="Geometry/Wing1/Stair" unique_id=1438604235]
+[node name="@StaticBody3D@324" type="StaticBody3D" parent="Geometry/Wing1/Stair" unique_id=1578624058]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.450001, 0.2, 0)
 
-[node name="@CollisionShape3D@323" type="CollisionShape3D" parent="Geometry/Wing1/Stair/@StaticBody3D@324" unique_id=890782006]
+[node name="@CollisionShape3D@323" type="CollisionShape3D" parent="Geometry/Wing1/Stair/@StaticBody3D@324" unique_id=156848540]
 shape = SubResource("BoxShape3D_jqxmc")
 
-[node name="@StaticBody3D@326" type="StaticBody3D" parent="Geometry/Wing1/Stair" unique_id=1016167401]
+[node name="@StaticBody3D@326" type="StaticBody3D" parent="Geometry/Wing1/Stair" unique_id=719416470]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.75, 0.3, 0)
 
-[node name="@CollisionShape3D@325" type="CollisionShape3D" parent="Geometry/Wing1/Stair/@StaticBody3D@326" unique_id=882988431]
+[node name="@CollisionShape3D@325" type="CollisionShape3D" parent="Geometry/Wing1/Stair/@StaticBody3D@326" unique_id=1659900509]
 shape = SubResource("BoxShape3D_tt3xf")
 
-[node name="@StaticBody3D@328" type="StaticBody3D" parent="Geometry/Wing1/Stair" unique_id=48400378]
+[node name="@StaticBody3D@328" type="StaticBody3D" parent="Geometry/Wing1/Stair" unique_id=712228591]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.049999, 0.4, 0)
 
-[node name="@CollisionShape3D@327" type="CollisionShape3D" parent="Geometry/Wing1/Stair/@StaticBody3D@328" unique_id=792017184]
+[node name="@CollisionShape3D@327" type="CollisionShape3D" parent="Geometry/Wing1/Stair/@StaticBody3D@328" unique_id=456168347]
 shape = SubResource("BoxShape3D_3wq1x")
 
-[node name="@StaticBody3D@330" type="StaticBody3D" parent="Geometry/Wing1/Stair" unique_id=372375399]
+[node name="@StaticBody3D@330" type="StaticBody3D" parent="Geometry/Wing1/Stair" unique_id=1755291888]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.35, 0.5, 0)
 
-[node name="@CollisionShape3D@329" type="CollisionShape3D" parent="Geometry/Wing1/Stair/@StaticBody3D@330" unique_id=1107599115]
+[node name="@CollisionShape3D@329" type="CollisionShape3D" parent="Geometry/Wing1/Stair/@StaticBody3D@330" unique_id=150058142]
 shape = SubResource("BoxShape3D_4wnhb")
 
-[node name="@StaticBody3D@332" type="StaticBody3D" parent="Geometry/Wing1/Stair" unique_id=804037172]
+[node name="@StaticBody3D@332" type="StaticBody3D" parent="Geometry/Wing1/Stair" unique_id=89505572]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.65, 0.6, 0)
 
-[node name="@CollisionShape3D@331" type="CollisionShape3D" parent="Geometry/Wing1/Stair/@StaticBody3D@332" unique_id=932077150]
+[node name="@CollisionShape3D@331" type="CollisionShape3D" parent="Geometry/Wing1/Stair/@StaticBody3D@332" unique_id=1723338547]
 shape = SubResource("BoxShape3D_36884")
 
-[node name="@StaticBody3D@334" type="StaticBody3D" parent="Geometry/Wing1/Stair" unique_id=2060717306]
+[node name="@StaticBody3D@334" type="StaticBody3D" parent="Geometry/Wing1/Stair" unique_id=1687719378]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.950001, 0.7, 0)
 
-[node name="@CollisionShape3D@333" type="CollisionShape3D" parent="Geometry/Wing1/Stair/@StaticBody3D@334" unique_id=908755164]
+[node name="@CollisionShape3D@333" type="CollisionShape3D" parent="Geometry/Wing1/Stair/@StaticBody3D@334" unique_id=1636930304]
 shape = SubResource("BoxShape3D_a4di0")
 
-[node name="@StaticBody3D@336" type="StaticBody3D" parent="Geometry/Wing1/Stair" unique_id=1016174614]
+[node name="@StaticBody3D@336" type="StaticBody3D" parent="Geometry/Wing1/Stair" unique_id=1805962314]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.25, 0.8, 0)
 
-[node name="@CollisionShape3D@335" type="CollisionShape3D" parent="Geometry/Wing1/Stair/@StaticBody3D@336" unique_id=1986861155]
+[node name="@CollisionShape3D@335" type="CollisionShape3D" parent="Geometry/Wing1/Stair/@StaticBody3D@336" unique_id=1360059598]
 shape = SubResource("BoxShape3D_xlp0v")
 
-[node name="@StaticBody3D@338" type="StaticBody3D" parent="Geometry/Wing1/Stair" unique_id=1162954600]
+[node name="@StaticBody3D@338" type="StaticBody3D" parent="Geometry/Wing1/Stair" unique_id=954745541]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.549999, 0.9, 0)
 
-[node name="@CollisionShape3D@337" type="CollisionShape3D" parent="Geometry/Wing1/Stair/@StaticBody3D@338" unique_id=668830444]
+[node name="@CollisionShape3D@337" type="CollisionShape3D" parent="Geometry/Wing1/Stair/@StaticBody3D@338" unique_id=70077751]
 shape = SubResource("BoxShape3D_wxi4c")
 
-[node name="@StaticBody3D@340" type="StaticBody3D" parent="Geometry/Wing1/Stair" unique_id=801105636]
+[node name="@StaticBody3D@340" type="StaticBody3D" parent="Geometry/Wing1/Stair" unique_id=138693386]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.85, 1, 0)
 
-[node name="@CollisionShape3D@339" type="CollisionShape3D" parent="Geometry/Wing1/Stair/@StaticBody3D@340" unique_id=80295214]
+[node name="@CollisionShape3D@339" type="CollisionShape3D" parent="Geometry/Wing1/Stair/@StaticBody3D@340" unique_id=1096591881]
 shape = SubResource("BoxShape3D_rocyx")
 
-[node name="@StaticBody3D@342" type="StaticBody3D" parent="Geometry/Wing1/Stair" unique_id=1440324363]
+[node name="@StaticBody3D@342" type="StaticBody3D" parent="Geometry/Wing1/Stair" unique_id=1776464533]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11.15, 1.1, 0)
 
-[node name="@CollisionShape3D@341" type="CollisionShape3D" parent="Geometry/Wing1/Stair/@StaticBody3D@342" unique_id=1910548000]
+[node name="@CollisionShape3D@341" type="CollisionShape3D" parent="Geometry/Wing1/Stair/@StaticBody3D@342" unique_id=168487076]
 shape = SubResource("BoxShape3D_2yv46")
 
-[node name="@StaticBody3D@344" type="StaticBody3D" parent="Geometry/Wing1/Stair" unique_id=718011666]
+[node name="@StaticBody3D@344" type="StaticBody3D" parent="Geometry/Wing1/Stair" unique_id=1082744386]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11.450001, 1.2, 0)
 
-[node name="@CollisionShape3D@343" type="CollisionShape3D" parent="Geometry/Wing1/Stair/@StaticBody3D@344" unique_id=491330711]
+[node name="@CollisionShape3D@343" type="CollisionShape3D" parent="Geometry/Wing1/Stair/@StaticBody3D@344" unique_id=346899838]
 shape = SubResource("BoxShape3D_hgk67")
 
-[node name="@StaticBody3D@346" type="StaticBody3D" parent="Geometry/Wing1/Stair" unique_id=2143380791]
+[node name="@StaticBody3D@346" type="StaticBody3D" parent="Geometry/Wing1/Stair" unique_id=479465478]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11.75, 1.3, 0)
 
-[node name="@CollisionShape3D@345" type="CollisionShape3D" parent="Geometry/Wing1/Stair/@StaticBody3D@346" unique_id=790463949]
+[node name="@CollisionShape3D@345" type="CollisionShape3D" parent="Geometry/Wing1/Stair/@StaticBody3D@346" unique_id=38461690]
 shape = SubResource("BoxShape3D_8v8dx")
 
-[node name="@StaticBody3D@348" type="StaticBody3D" parent="Geometry/Wing1/Stair" unique_id=1062896649]
+[node name="@StaticBody3D@348" type="StaticBody3D" parent="Geometry/Wing1/Stair" unique_id=262564282]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12.049999, 1.4, 0)
 
-[node name="@CollisionShape3D@347" type="CollisionShape3D" parent="Geometry/Wing1/Stair/@StaticBody3D@348" unique_id=1581455559]
+[node name="@CollisionShape3D@347" type="CollisionShape3D" parent="Geometry/Wing1/Stair/@StaticBody3D@348" unique_id=1277813946]
 shape = SubResource("BoxShape3D_iemvb")
 
-[node name="@StaticBody3D@350" type="StaticBody3D" parent="Geometry/Wing1/Stair" unique_id=539495372]
+[node name="@StaticBody3D@350" type="StaticBody3D" parent="Geometry/Wing1/Stair" unique_id=1142251721]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12.35, 1.5, 0)
 
-[node name="@CollisionShape3D@349" type="CollisionShape3D" parent="Geometry/Wing1/Stair/@StaticBody3D@350" unique_id=1375367582]
+[node name="@CollisionShape3D@349" type="CollisionShape3D" parent="Geometry/Wing1/Stair/@StaticBody3D@350" unique_id=1308561305]
 shape = SubResource("BoxShape3D_o1qrp")
 
-[node name="Ramp" type="StaticBody3D" parent="Geometry/Wing1/Stair" unique_id=2095348447]
+[node name="Ramp" type="StaticBody3D" parent="Geometry/Wing1/Stair" unique_id=1247321826]
 transform = Transform3D(0.83205026, -0.5547002, 0, 0.5547002, 0.83205026, 0, 0, 0, 1, 10.183206, 1.4751924, 0)
 
-[node name="@CollisionShape3D@351" type="CollisionShape3D" parent="Geometry/Wing1/Stair/Ramp" unique_id=215981136]
+[node name="@CollisionShape3D@351" type="CollisionShape3D" parent="Geometry/Wing1/Stair/Ramp" unique_id=1510423791]
 shape = SubResource("BoxShape3D_w20ii")
 
-[node name="Rail" type="Node3D" parent="Geometry/Wing1" unique_id=314668432]
+[node name="Rail" type="Node3D" parent="Geometry/Wing1" unique_id=306196271]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.25, 3.2, 0.95)
 
-[node name="RailCollider" type="StaticBody3D" parent="Geometry/Wing1/Rail" unique_id=702296340]
+[node name="RailCollider" type="StaticBody3D" parent="Geometry/Wing1/Rail" unique_id=1766748153]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.525, 0)
 
-[node name="@CollisionShape3D@352" type="CollisionShape3D" parent="Geometry/Wing1/Rail/RailCollider" unique_id=1621747935]
+[node name="@CollisionShape3D@352" type="CollisionShape3D" parent="Geometry/Wing1/Rail/RailCollider" unique_id=353298785]
 shape = SubResource("BoxShape3D_kr667")
 
-[node name="@Node3D@353" type="Node3D" parent="Geometry/Wing1" unique_id=1232092718]
+[node name="@Node3D@353" type="Node3D" parent="Geometry/Wing1" unique_id=1875993202]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.25, 3.2, -0.95)
 
-[node name="RailCollider" type="StaticBody3D" parent="Geometry/Wing1/@Node3D@353" unique_id=1240519327]
+[node name="RailCollider" type="StaticBody3D" parent="Geometry/Wing1/@Node3D@353" unique_id=591438398]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.525, 0)
 
-[node name="@CollisionShape3D@354" type="CollisionShape3D" parent="Geometry/Wing1/@Node3D@353/RailCollider" unique_id=1422101799]
+[node name="@CollisionShape3D@354" type="CollisionShape3D" parent="Geometry/Wing1/@Node3D@353/RailCollider" unique_id=1519963079]
 shape = SubResource("BoxShape3D_4wuvu")
 
-[node name="@Node3D@355" type="Node3D" parent="Geometry/Wing1" unique_id=605819077]
+[node name="@Node3D@355" type="Node3D" parent="Geometry/Wing1" unique_id=1943640907]
 transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 7.95, 3.2, 0)
 
-[node name="RailCollider" type="StaticBody3D" parent="Geometry/Wing1/@Node3D@355" unique_id=1240601211]
+[node name="RailCollider" type="StaticBody3D" parent="Geometry/Wing1/@Node3D@355" unique_id=1882411837]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.525, 0)
 
-[node name="@CollisionShape3D@356" type="CollisionShape3D" parent="Geometry/Wing1/@Node3D@355/RailCollider" unique_id=1422215753]
+[node name="@CollisionShape3D@356" type="CollisionShape3D" parent="Geometry/Wing1/@Node3D@355/RailCollider" unique_id=290185924]
 shape = SubResource("BoxShape3D_t7puu")
 
-[node name="Wing2" type="Node3D" parent="Geometry" unique_id=116453692]
+[node name="Wing2" type="Node3D" parent="Geometry" unique_id=729144918]
 transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 0, 0, 0)
 
-[node name="Floor" type="StaticBody3D" parent="Geometry/Wing2" unique_id=1770960368]
+[node name="Floor" type="StaticBody3D" parent="Geometry/Wing2" unique_id=1362078209]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.4, -0.15, 0)
 
-[node name="@CollisionShape3D@371" type="CollisionShape3D" parent="Geometry/Wing2/Floor" unique_id=1867272521]
+[node name="@CollisionShape3D@371" type="CollisionShape3D" parent="Geometry/Wing2/Floor" unique_id=212518637]
 shape = SubResource("BoxShape3D_i88u8")
 
-[node name="Deck" type="StaticBody3D" parent="Geometry/Wing2" unique_id=1015576178]
+[node name="Deck" type="StaticBody3D" parent="Geometry/Wing2" unique_id=188988489]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 15.25, 3.0500002, 0)
 
-[node name="@CollisionShape3D@372" type="CollisionShape3D" parent="Geometry/Wing2/Deck" unique_id=1614929033]
+[node name="@CollisionShape3D@372" type="CollisionShape3D" parent="Geometry/Wing2/Deck" unique_id=804962920]
 shape = SubResource("BoxShape3D_kq5jm")
 
-[node name="@StaticBody3D@374" type="StaticBody3D" parent="Geometry/Wing2" unique_id=1927922303]
+[node name="@StaticBody3D@374" type="StaticBody3D" parent="Geometry/Wing2" unique_id=457723621]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.25, 3.0500002, 2.45)
 
-[node name="@CollisionShape3D@373" type="CollisionShape3D" parent="Geometry/Wing2/@StaticBody3D@374" unique_id=66805196]
+[node name="@CollisionShape3D@373" type="CollisionShape3D" parent="Geometry/Wing2/@StaticBody3D@374" unique_id=1739434446]
 shape = SubResource("BoxShape3D_a6ong")
 
-[node name="@StaticBody3D@376" type="StaticBody3D" parent="Geometry/Wing2" unique_id=2005325749]
+[node name="@StaticBody3D@376" type="StaticBody3D" parent="Geometry/Wing2" unique_id=790687120]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.25, 3.0500002, -2.45)
 
-[node name="@CollisionShape3D@375" type="CollisionShape3D" parent="Geometry/Wing2/@StaticBody3D@376" unique_id=1326278614]
+[node name="@CollisionShape3D@375" type="CollisionShape3D" parent="Geometry/Wing2/@StaticBody3D@376" unique_id=1465600462]
 shape = SubResource("BoxShape3D_uusci")
 
-[node name="Roof" type="StaticBody3D" parent="Geometry/Wing2" unique_id=1602647564]
+[node name="Roof" type="StaticBody3D" parent="Geometry/Wing2" unique_id=1615072987]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.2, 6.55, 0)
 
-[node name="@CollisionShape3D@377" type="CollisionShape3D" parent="Geometry/Wing2/Roof" unique_id=1443294602]
+[node name="@CollisionShape3D@377" type="CollisionShape3D" parent="Geometry/Wing2/Roof" unique_id=1500285236]
 shape = SubResource("BoxShape3D_fnpbj")
 
-[node name="SideWall" type="StaticBody3D" parent="Geometry/Wing2" unique_id=1858236333]
+[node name="SideWall" type="StaticBody3D" parent="Geometry/Wing2" unique_id=1447835296]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.2, 2.15, -4.2)
 
-[node name="@CollisionShape3D@378" type="CollisionShape3D" parent="Geometry/Wing2/SideWall" unique_id=838259540]
+[node name="@CollisionShape3D@378" type="CollisionShape3D" parent="Geometry/Wing2/SideWall" unique_id=1140397403]
 shape = SubResource("BoxShape3D_kjbf0")
 
-[node name="@StaticBody3D@380" type="StaticBody3D" parent="Geometry/Wing2" unique_id=192215619]
+[node name="@StaticBody3D@380" type="StaticBody3D" parent="Geometry/Wing2" unique_id=1949723177]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.2, 6.1000004, -4.2)
 
-[node name="@CollisionShape3D@379" type="CollisionShape3D" parent="Geometry/Wing2/@StaticBody3D@380" unique_id=1813726559]
+[node name="@CollisionShape3D@379" type="CollisionShape3D" parent="Geometry/Wing2/@StaticBody3D@380" unique_id=1442784157]
 shape = SubResource("BoxShape3D_kufxr")
 
-[node name="@StaticBody3D@382" type="StaticBody3D" parent="Geometry/Wing2" unique_id=1476428280]
+[node name="@StaticBody3D@382" type="StaticBody3D" parent="Geometry/Wing2" unique_id=648732358]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.25, 5.05, -4.2)
 
-[node name="@CollisionShape3D@381" type="CollisionShape3D" parent="Geometry/Wing2/@StaticBody3D@382" unique_id=50549190]
+[node name="@CollisionShape3D@381" type="CollisionShape3D" parent="Geometry/Wing2/@StaticBody3D@382" unique_id=1327024746]
 shape = SubResource("BoxShape3D_loyqo")
 
-[node name="@StaticBody3D@384" type="StaticBody3D" parent="Geometry/Wing2" unique_id=1968231323]
+[node name="@StaticBody3D@384" type="StaticBody3D" parent="Geometry/Wing2" unique_id=2016934812]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 17.45, 5.05, -4.2)
 
-[node name="@CollisionShape3D@383" type="CollisionShape3D" parent="Geometry/Wing2/@StaticBody3D@384" unique_id=1278219369]
+[node name="@CollisionShape3D@383" type="CollisionShape3D" parent="Geometry/Wing2/@StaticBody3D@384" unique_id=1811144814]
 shape = SubResource("BoxShape3D_44uso")
 
-[node name="Glass" type="StaticBody3D" parent="Geometry/Wing2" unique_id=1703529075]
+[node name="Glass" type="StaticBody3D" parent="Geometry/Wing2" unique_id=841332109]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.5, 5.05, -4.2)
 
-[node name="@CollisionShape3D@385" type="CollisionShape3D" parent="Geometry/Wing2/Glass" unique_id=1919693075]
+[node name="@CollisionShape3D@385" type="CollisionShape3D" parent="Geometry/Wing2/Glass" unique_id=1197036069]
 shape = SubResource("BoxShape3D_irnal")
 
-[node name="Rib" type="StaticBody3D" parent="Geometry/Wing2" unique_id=518983945]
+[node name="Rib" type="StaticBody3D" parent="Geometry/Wing2" unique_id=1639233619]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10, 1.45, -3.85)
 
-[node name="@CollisionShape3D@386" type="CollisionShape3D" parent="Geometry/Wing2/Rib" unique_id=506909269]
+[node name="@CollisionShape3D@386" type="CollisionShape3D" parent="Geometry/Wing2/Rib" unique_id=1624752745]
 shape = SubResource("BoxShape3D_4dlyg")
 
-[node name="@StaticBody3D@388" type="StaticBody3D" parent="Geometry/Wing2" unique_id=176588668]
+[node name="@StaticBody3D@388" type="StaticBody3D" parent="Geometry/Wing2" unique_id=845064579]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.8, 1.45, -3.85)
 
-[node name="@CollisionShape3D@387" type="CollisionShape3D" parent="Geometry/Wing2/@StaticBody3D@388" unique_id=261922161]
+[node name="@CollisionShape3D@387" type="CollisionShape3D" parent="Geometry/Wing2/@StaticBody3D@388" unique_id=217579363]
 shape = SubResource("BoxShape3D_6csos")
 
-[node name="@StaticBody3D@390" type="StaticBody3D" parent="Geometry/Wing2" unique_id=1282470554]
+[node name="@StaticBody3D@390" type="StaticBody3D" parent="Geometry/Wing2" unique_id=1530918311]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 17.4, 1.45, -3.85)
 
-[node name="@CollisionShape3D@389" type="CollisionShape3D" parent="Geometry/Wing2/@StaticBody3D@390" unique_id=542243196]
+[node name="@CollisionShape3D@389" type="CollisionShape3D" parent="Geometry/Wing2/@StaticBody3D@390" unique_id=1149743503]
 shape = SubResource("BoxShape3D_pd0y1")
 
-[node name="@StaticBody3D@392" type="StaticBody3D" parent="Geometry/Wing2" unique_id=405062914]
+[node name="@StaticBody3D@392" type="StaticBody3D" parent="Geometry/Wing2" unique_id=835685991]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.3, 4.8, -3.875)
 
-[node name="@CollisionShape3D@391" type="CollisionShape3D" parent="Geometry/Wing2/@StaticBody3D@392" unique_id=1574415625]
+[node name="@CollisionShape3D@391" type="CollisionShape3D" parent="Geometry/Wing2/@StaticBody3D@392" unique_id=2079861986]
 shape = SubResource("BoxShape3D_auvif")
 
-[node name="@StaticBody3D@394" type="StaticBody3D" parent="Geometry/Wing2" unique_id=614041387]
+[node name="@StaticBody3D@394" type="StaticBody3D" parent="Geometry/Wing2" unique_id=752286547]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 16.7, 4.8, -3.875)
 
-[node name="@CollisionShape3D@393" type="CollisionShape3D" parent="Geometry/Wing2/@StaticBody3D@394" unique_id=761887263]
+[node name="@CollisionShape3D@393" type="CollisionShape3D" parent="Geometry/Wing2/@StaticBody3D@394" unique_id=2077581502]
 shape = SubResource("BoxShape3D_ase1m")
 
-[node name="@StaticBody3D@396" type="StaticBody3D" parent="Geometry/Wing2" unique_id=1964441243]
+[node name="@StaticBody3D@396" type="StaticBody3D" parent="Geometry/Wing2" unique_id=362980101]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.2, 2.15, 4.2)
 
-[node name="@CollisionShape3D@395" type="CollisionShape3D" parent="Geometry/Wing2/@StaticBody3D@396" unique_id=367710711]
+[node name="@CollisionShape3D@395" type="CollisionShape3D" parent="Geometry/Wing2/@StaticBody3D@396" unique_id=1344075395]
 shape = SubResource("BoxShape3D_buh27")
 
-[node name="@StaticBody3D@398" type="StaticBody3D" parent="Geometry/Wing2" unique_id=1009779580]
+[node name="@StaticBody3D@398" type="StaticBody3D" parent="Geometry/Wing2" unique_id=1786020050]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.2, 6.1000004, 4.2)
 
-[node name="@CollisionShape3D@397" type="CollisionShape3D" parent="Geometry/Wing2/@StaticBody3D@398" unique_id=1272084287]
+[node name="@CollisionShape3D@397" type="CollisionShape3D" parent="Geometry/Wing2/@StaticBody3D@398" unique_id=219787229]
 shape = SubResource("BoxShape3D_7aj6x")
 
-[node name="@StaticBody3D@400" type="StaticBody3D" parent="Geometry/Wing2" unique_id=130232269]
+[node name="@StaticBody3D@400" type="StaticBody3D" parent="Geometry/Wing2" unique_id=267430807]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.25, 5.05, 4.2)
 
-[node name="@CollisionShape3D@399" type="CollisionShape3D" parent="Geometry/Wing2/@StaticBody3D@400" unique_id=531998590]
+[node name="@CollisionShape3D@399" type="CollisionShape3D" parent="Geometry/Wing2/@StaticBody3D@400" unique_id=854894166]
 shape = SubResource("BoxShape3D_sjfse")
 
-[node name="@StaticBody3D@402" type="StaticBody3D" parent="Geometry/Wing2" unique_id=111914543]
+[node name="@StaticBody3D@402" type="StaticBody3D" parent="Geometry/Wing2" unique_id=112958365]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 17.45, 5.05, 4.2)
 
-[node name="@CollisionShape3D@401" type="CollisionShape3D" parent="Geometry/Wing2/@StaticBody3D@402" unique_id=401381871]
+[node name="@CollisionShape3D@401" type="CollisionShape3D" parent="Geometry/Wing2/@StaticBody3D@402" unique_id=291020163]
 shape = SubResource("BoxShape3D_rsari")
 
-[node name="@StaticBody3D@404" type="StaticBody3D" parent="Geometry/Wing2" unique_id=606565560]
+[node name="@StaticBody3D@404" type="StaticBody3D" parent="Geometry/Wing2" unique_id=465907053]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.5, 5.05, 4.2)
 
-[node name="@CollisionShape3D@403" type="CollisionShape3D" parent="Geometry/Wing2/@StaticBody3D@404" unique_id=941114778]
+[node name="@CollisionShape3D@403" type="CollisionShape3D" parent="Geometry/Wing2/@StaticBody3D@404" unique_id=884861605]
 shape = SubResource("BoxShape3D_tptuw")
 
-[node name="@StaticBody3D@406" type="StaticBody3D" parent="Geometry/Wing2" unique_id=1007491944]
+[node name="@StaticBody3D@406" type="StaticBody3D" parent="Geometry/Wing2" unique_id=460220551]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10, 1.45, 3.85)
 
-[node name="@CollisionShape3D@405" type="CollisionShape3D" parent="Geometry/Wing2/@StaticBody3D@406" unique_id=1329919151]
+[node name="@CollisionShape3D@405" type="CollisionShape3D" parent="Geometry/Wing2/@StaticBody3D@406" unique_id=17989145]
 shape = SubResource("BoxShape3D_x6p7r")
 
-[node name="@StaticBody3D@408" type="StaticBody3D" parent="Geometry/Wing2" unique_id=109551620]
+[node name="@StaticBody3D@408" type="StaticBody3D" parent="Geometry/Wing2" unique_id=1756679665]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.8, 1.45, 3.85)
 
-[node name="@CollisionShape3D@407" type="CollisionShape3D" parent="Geometry/Wing2/@StaticBody3D@408" unique_id=5843808]
+[node name="@CollisionShape3D@407" type="CollisionShape3D" parent="Geometry/Wing2/@StaticBody3D@408" unique_id=920232469]
 shape = SubResource("BoxShape3D_f1r6g")
 
-[node name="@StaticBody3D@410" type="StaticBody3D" parent="Geometry/Wing2" unique_id=1825253832]
+[node name="@StaticBody3D@410" type="StaticBody3D" parent="Geometry/Wing2" unique_id=1844738602]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 17.4, 1.45, 3.85)
 
-[node name="@CollisionShape3D@409" type="CollisionShape3D" parent="Geometry/Wing2/@StaticBody3D@410" unique_id=17985986]
+[node name="@CollisionShape3D@409" type="CollisionShape3D" parent="Geometry/Wing2/@StaticBody3D@410" unique_id=1821385794]
 shape = SubResource("BoxShape3D_cciqk")
 
-[node name="@StaticBody3D@412" type="StaticBody3D" parent="Geometry/Wing2" unique_id=1264100096]
+[node name="@StaticBody3D@412" type="StaticBody3D" parent="Geometry/Wing2" unique_id=295668487]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.3, 4.8, 3.875)
 
-[node name="@CollisionShape3D@411" type="CollisionShape3D" parent="Geometry/Wing2/@StaticBody3D@412" unique_id=1338413123]
+[node name="@CollisionShape3D@411" type="CollisionShape3D" parent="Geometry/Wing2/@StaticBody3D@412" unique_id=1751105788]
 shape = SubResource("BoxShape3D_swyia")
 
-[node name="@StaticBody3D@414" type="StaticBody3D" parent="Geometry/Wing2" unique_id=182622792]
+[node name="@StaticBody3D@414" type="StaticBody3D" parent="Geometry/Wing2" unique_id=1110401582]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 16.7, 4.8, 3.875)
 
-[node name="@CollisionShape3D@413" type="CollisionShape3D" parent="Geometry/Wing2/@StaticBody3D@414" unique_id=15129455]
+[node name="@CollisionShape3D@413" type="CollisionShape3D" parent="Geometry/Wing2/@StaticBody3D@414" unique_id=1234632774]
 shape = SubResource("BoxShape3D_uc5x1")
 
-[node name="EndWall" type="StaticBody3D" parent="Geometry/Wing2" unique_id=691702811]
+[node name="EndWall" type="StaticBody3D" parent="Geometry/Wing2" unique_id=324772860]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 18.2, 3.2, 0)
 
-[node name="@CollisionShape3D@415" type="CollisionShape3D" parent="Geometry/Wing2/EndWall" unique_id=96834453]
+[node name="@CollisionShape3D@415" type="CollisionShape3D" parent="Geometry/Wing2/EndWall" unique_id=706706845]
 shape = SubResource("BoxShape3D_onkp2")
 
-[node name="DoorFrame" type="StaticBody3D" parent="Geometry/Wing2" unique_id=1758078024]
+[node name="DoorFrame" type="StaticBody3D" parent="Geometry/Wing2" unique_id=185462206]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 17.939999, 1.35, 0)
 
-[node name="@CollisionShape3D@416" type="CollisionShape3D" parent="Geometry/Wing2/DoorFrame" unique_id=1691659402]
+[node name="@CollisionShape3D@416" type="CollisionShape3D" parent="Geometry/Wing2/DoorFrame" unique_id=424033882]
 shape = SubResource("BoxShape3D_o2bbe")
 
-[node name="Stair" type="Node3D" parent="Geometry/Wing2" unique_id=1870107629]
+[node name="Stair" type="Node3D" parent="Geometry/Wing2" unique_id=576283086]
 
-[node name="Step" type="StaticBody3D" parent="Geometry/Wing2/Stair" unique_id=862855806]
+[node name="Step" type="StaticBody3D" parent="Geometry/Wing2/Stair" unique_id=1954641035]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.15, 0.1, 0)
 
-[node name="@CollisionShape3D@419" type="CollisionShape3D" parent="Geometry/Wing2/Stair/Step" unique_id=388313837]
+[node name="@CollisionShape3D@419" type="CollisionShape3D" parent="Geometry/Wing2/Stair/Step" unique_id=271877527]
 shape = SubResource("BoxShape3D_yqm5f")
 
-[node name="@StaticBody3D@421" type="StaticBody3D" parent="Geometry/Wing2/Stair" unique_id=529345644]
+[node name="@StaticBody3D@421" type="StaticBody3D" parent="Geometry/Wing2/Stair" unique_id=343507328]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.450001, 0.2, 0)
 
-[node name="@CollisionShape3D@420" type="CollisionShape3D" parent="Geometry/Wing2/Stair/@StaticBody3D@421" unique_id=138522121]
+[node name="@CollisionShape3D@420" type="CollisionShape3D" parent="Geometry/Wing2/Stair/@StaticBody3D@421" unique_id=1847424285]
 shape = SubResource("BoxShape3D_svt47")
 
-[node name="@StaticBody3D@423" type="StaticBody3D" parent="Geometry/Wing2/Stair" unique_id=1202605720]
+[node name="@StaticBody3D@423" type="StaticBody3D" parent="Geometry/Wing2/Stair" unique_id=1752968812]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.75, 0.3, 0)
 
-[node name="@CollisionShape3D@422" type="CollisionShape3D" parent="Geometry/Wing2/Stair/@StaticBody3D@423" unique_id=620532232]
+[node name="@CollisionShape3D@422" type="CollisionShape3D" parent="Geometry/Wing2/Stair/@StaticBody3D@423" unique_id=349110790]
 shape = SubResource("BoxShape3D_mgtyr")
 
-[node name="@StaticBody3D@425" type="StaticBody3D" parent="Geometry/Wing2/Stair" unique_id=1005099132]
+[node name="@StaticBody3D@425" type="StaticBody3D" parent="Geometry/Wing2/Stair" unique_id=265264772]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.049999, 0.4, 0)
 
-[node name="@CollisionShape3D@424" type="CollisionShape3D" parent="Geometry/Wing2/Stair/@StaticBody3D@425" unique_id=1376836518]
+[node name="@CollisionShape3D@424" type="CollisionShape3D" parent="Geometry/Wing2/Stair/@StaticBody3D@425" unique_id=103450457]
 shape = SubResource("BoxShape3D_n4342")
 
-[node name="@StaticBody3D@427" type="StaticBody3D" parent="Geometry/Wing2/Stair" unique_id=1089485658]
+[node name="@StaticBody3D@427" type="StaticBody3D" parent="Geometry/Wing2/Stair" unique_id=887092572]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.35, 0.5, 0)
 
-[node name="@CollisionShape3D@426" type="CollisionShape3D" parent="Geometry/Wing2/Stair/@StaticBody3D@427" unique_id=756818600]
+[node name="@CollisionShape3D@426" type="CollisionShape3D" parent="Geometry/Wing2/Stair/@StaticBody3D@427" unique_id=6388510]
 shape = SubResource("BoxShape3D_lom4m")
 
-[node name="@StaticBody3D@429" type="StaticBody3D" parent="Geometry/Wing2/Stair" unique_id=1527870852]
+[node name="@StaticBody3D@429" type="StaticBody3D" parent="Geometry/Wing2/Stair" unique_id=717331286]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.65, 0.6, 0)
 
-[node name="@CollisionShape3D@428" type="CollisionShape3D" parent="Geometry/Wing2/Stair/@StaticBody3D@429" unique_id=237064076]
+[node name="@CollisionShape3D@428" type="CollisionShape3D" parent="Geometry/Wing2/Stair/@StaticBody3D@429" unique_id=2034664070]
 shape = SubResource("BoxShape3D_h2maw")
 
-[node name="@StaticBody3D@431" type="StaticBody3D" parent="Geometry/Wing2/Stair" unique_id=364857988]
+[node name="@StaticBody3D@431" type="StaticBody3D" parent="Geometry/Wing2/Stair" unique_id=1825020076]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.950001, 0.7, 0)
 
-[node name="@CollisionShape3D@430" type="CollisionShape3D" parent="Geometry/Wing2/Stair/@StaticBody3D@431" unique_id=664717230]
+[node name="@CollisionShape3D@430" type="CollisionShape3D" parent="Geometry/Wing2/Stair/@StaticBody3D@431" unique_id=385577455]
 shape = SubResource("BoxShape3D_lu8r5")
 
-[node name="@StaticBody3D@433" type="StaticBody3D" parent="Geometry/Wing2/Stair" unique_id=85557744]
+[node name="@StaticBody3D@433" type="StaticBody3D" parent="Geometry/Wing2/Stair" unique_id=506848096]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.25, 0.8, 0)
 
-[node name="@CollisionShape3D@432" type="CollisionShape3D" parent="Geometry/Wing2/Stair/@StaticBody3D@433" unique_id=1539529265]
+[node name="@CollisionShape3D@432" type="CollisionShape3D" parent="Geometry/Wing2/Stair/@StaticBody3D@433" unique_id=261075245]
 shape = SubResource("BoxShape3D_t67gl")
 
-[node name="@StaticBody3D@435" type="StaticBody3D" parent="Geometry/Wing2/Stair" unique_id=676992296]
+[node name="@StaticBody3D@435" type="StaticBody3D" parent="Geometry/Wing2/Stair" unique_id=830761545]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.549999, 0.9, 0)
 
-[node name="@CollisionShape3D@434" type="CollisionShape3D" parent="Geometry/Wing2/Stair/@StaticBody3D@435" unique_id=969383270]
+[node name="@CollisionShape3D@434" type="CollisionShape3D" parent="Geometry/Wing2/Stair/@StaticBody3D@435" unique_id=291600502]
 shape = SubResource("BoxShape3D_jvdhy")
 
-[node name="@StaticBody3D@437" type="StaticBody3D" parent="Geometry/Wing2/Stair" unique_id=33104643]
+[node name="@StaticBody3D@437" type="StaticBody3D" parent="Geometry/Wing2/Stair" unique_id=1271766110]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.85, 1, 0)
 
-[node name="@CollisionShape3D@436" type="CollisionShape3D" parent="Geometry/Wing2/Stair/@StaticBody3D@437" unique_id=1907193432]
+[node name="@CollisionShape3D@436" type="CollisionShape3D" parent="Geometry/Wing2/Stair/@StaticBody3D@437" unique_id=911168565]
 shape = SubResource("BoxShape3D_rhuak")
 
-[node name="@StaticBody3D@439" type="StaticBody3D" parent="Geometry/Wing2/Stair" unique_id=713043794]
+[node name="@StaticBody3D@439" type="StaticBody3D" parent="Geometry/Wing2/Stair" unique_id=1529564864]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11.15, 1.1, 0)
 
-[node name="@CollisionShape3D@438" type="CollisionShape3D" parent="Geometry/Wing2/Stair/@StaticBody3D@439" unique_id=4604028]
+[node name="@CollisionShape3D@438" type="CollisionShape3D" parent="Geometry/Wing2/Stair/@StaticBody3D@439" unique_id=534226061]
 shape = SubResource("BoxShape3D_d0ton")
 
-[node name="@StaticBody3D@441" type="StaticBody3D" parent="Geometry/Wing2/Stair" unique_id=1370682858]
+[node name="@StaticBody3D@441" type="StaticBody3D" parent="Geometry/Wing2/Stair" unique_id=103387248]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11.450001, 1.2, 0)
 
-[node name="@CollisionShape3D@440" type="CollisionShape3D" parent="Geometry/Wing2/Stair/@StaticBody3D@441" unique_id=1411603354]
+[node name="@CollisionShape3D@440" type="CollisionShape3D" parent="Geometry/Wing2/Stair/@StaticBody3D@441" unique_id=1904280634]
 shape = SubResource("BoxShape3D_vt1bc")
 
-[node name="@StaticBody3D@443" type="StaticBody3D" parent="Geometry/Wing2/Stair" unique_id=1660392135]
+[node name="@StaticBody3D@443" type="StaticBody3D" parent="Geometry/Wing2/Stair" unique_id=711020107]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11.75, 1.3, 0)
 
-[node name="@CollisionShape3D@442" type="CollisionShape3D" parent="Geometry/Wing2/Stair/@StaticBody3D@443" unique_id=1887644758]
+[node name="@CollisionShape3D@442" type="CollisionShape3D" parent="Geometry/Wing2/Stair/@StaticBody3D@443" unique_id=7011958]
 shape = SubResource("BoxShape3D_gegai")
 
-[node name="@StaticBody3D@445" type="StaticBody3D" parent="Geometry/Wing2/Stair" unique_id=1712724318]
+[node name="@StaticBody3D@445" type="StaticBody3D" parent="Geometry/Wing2/Stair" unique_id=1548688428]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12.049999, 1.4, 0)
 
-[node name="@CollisionShape3D@444" type="CollisionShape3D" parent="Geometry/Wing2/Stair/@StaticBody3D@445" unique_id=667863456]
+[node name="@CollisionShape3D@444" type="CollisionShape3D" parent="Geometry/Wing2/Stair/@StaticBody3D@445" unique_id=85916509]
 shape = SubResource("BoxShape3D_im2uo")
 
-[node name="@StaticBody3D@447" type="StaticBody3D" parent="Geometry/Wing2/Stair" unique_id=1342383864]
+[node name="@StaticBody3D@447" type="StaticBody3D" parent="Geometry/Wing2/Stair" unique_id=1369852127]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12.35, 1.5, 0)
 
-[node name="@CollisionShape3D@446" type="CollisionShape3D" parent="Geometry/Wing2/Stair/@StaticBody3D@447" unique_id=323870031]
+[node name="@CollisionShape3D@446" type="CollisionShape3D" parent="Geometry/Wing2/Stair/@StaticBody3D@447" unique_id=658232149]
 shape = SubResource("BoxShape3D_ckpv5")
 
-[node name="Ramp" type="StaticBody3D" parent="Geometry/Wing2/Stair" unique_id=1418424319]
+[node name="Ramp" type="StaticBody3D" parent="Geometry/Wing2/Stair" unique_id=1406064203]
 transform = Transform3D(0.83205026, -0.5547002, 0, 0.5547002, 0.83205026, 0, 0, 0, 1, 10.183206, 1.4751924, 0)
 
-[node name="@CollisionShape3D@448" type="CollisionShape3D" parent="Geometry/Wing2/Stair/Ramp" unique_id=1294743201]
+[node name="@CollisionShape3D@448" type="CollisionShape3D" parent="Geometry/Wing2/Stair/Ramp" unique_id=1540036595]
 shape = SubResource("BoxShape3D_b0us8")
 
-[node name="Rail" type="Node3D" parent="Geometry/Wing2" unique_id=1985780728]
+[node name="Rail" type="Node3D" parent="Geometry/Wing2" unique_id=517683844]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.25, 3.2, 0.95)
 
-[node name="RailCollider" type="StaticBody3D" parent="Geometry/Wing2/Rail" unique_id=528920060]
+[node name="RailCollider" type="StaticBody3D" parent="Geometry/Wing2/Rail" unique_id=1392596152]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.525, 0)
 
-[node name="@CollisionShape3D@449" type="CollisionShape3D" parent="Geometry/Wing2/Rail/RailCollider" unique_id=1799345900]
+[node name="@CollisionShape3D@449" type="CollisionShape3D" parent="Geometry/Wing2/Rail/RailCollider" unique_id=950118361]
 shape = SubResource("BoxShape3D_fscvr")
 
-[node name="@Node3D@450" type="Node3D" parent="Geometry/Wing2" unique_id=294660928]
+[node name="@Node3D@450" type="Node3D" parent="Geometry/Wing2" unique_id=1199022202]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.25, 3.2, -0.95)
 
-[node name="RailCollider" type="StaticBody3D" parent="Geometry/Wing2/@Node3D@450" unique_id=1075984696]
+[node name="RailCollider" type="StaticBody3D" parent="Geometry/Wing2/@Node3D@450" unique_id=1517445138]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.525, 0)
 
-[node name="@CollisionShape3D@451" type="CollisionShape3D" parent="Geometry/Wing2/@Node3D@450/RailCollider" unique_id=1395549489]
+[node name="@CollisionShape3D@451" type="CollisionShape3D" parent="Geometry/Wing2/@Node3D@450/RailCollider" unique_id=1952009270]
 shape = SubResource("BoxShape3D_1tp63")
 
-[node name="@Node3D@452" type="Node3D" parent="Geometry/Wing2" unique_id=1411723544]
+[node name="@Node3D@452" type="Node3D" parent="Geometry/Wing2" unique_id=877246444]
 transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 7.95, 3.2, 0)
 
-[node name="RailCollider" type="StaticBody3D" parent="Geometry/Wing2/@Node3D@452" unique_id=23880223]
+[node name="RailCollider" type="StaticBody3D" parent="Geometry/Wing2/@Node3D@452" unique_id=406373312]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.525, 0)
 
-[node name="@CollisionShape3D@453" type="CollisionShape3D" parent="Geometry/Wing2/@Node3D@452/RailCollider" unique_id=725241732]
+[node name="@CollisionShape3D@453" type="CollisionShape3D" parent="Geometry/Wing2/@Node3D@452/RailCollider" unique_id=1188532234]
 shape = SubResource("BoxShape3D_klw4g")
 
-[node name="Wing3" type="Node3D" parent="Geometry" unique_id=1269134425]
+[node name="Wing3" type="Node3D" parent="Geometry" unique_id=411083779]
 transform = Transform3D(1.1924881e-08, 0, -1, 0, 1, 0, 1, 0, 1.1924881e-08, 0, 0, 0)
 
-[node name="Floor" type="StaticBody3D" parent="Geometry/Wing3" unique_id=366743267]
+[node name="Floor" type="StaticBody3D" parent="Geometry/Wing3" unique_id=100662497]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.4, -0.15, 0)
 
-[node name="@CollisionShape3D@468" type="CollisionShape3D" parent="Geometry/Wing3/Floor" unique_id=1988975050]
+[node name="@CollisionShape3D@468" type="CollisionShape3D" parent="Geometry/Wing3/Floor" unique_id=854664458]
 shape = SubResource("BoxShape3D_q1oci")
 
-[node name="Deck" type="StaticBody3D" parent="Geometry/Wing3" unique_id=596025145]
+[node name="Deck" type="StaticBody3D" parent="Geometry/Wing3" unique_id=414601786]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 15.25, 3.0500002, 0)
 
-[node name="@CollisionShape3D@469" type="CollisionShape3D" parent="Geometry/Wing3/Deck" unique_id=1100973824]
+[node name="@CollisionShape3D@469" type="CollisionShape3D" parent="Geometry/Wing3/Deck" unique_id=353104805]
 shape = SubResource("BoxShape3D_2fqw5")
 
-[node name="@StaticBody3D@471" type="StaticBody3D" parent="Geometry/Wing3" unique_id=674168328]
+[node name="@StaticBody3D@471" type="StaticBody3D" parent="Geometry/Wing3" unique_id=1497519160]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.25, 3.0500002, 2.45)
 
-[node name="@CollisionShape3D@470" type="CollisionShape3D" parent="Geometry/Wing3/@StaticBody3D@471" unique_id=187760121]
+[node name="@CollisionShape3D@470" type="CollisionShape3D" parent="Geometry/Wing3/@StaticBody3D@471" unique_id=1365505897]
 shape = SubResource("BoxShape3D_twko3")
 
-[node name="@StaticBody3D@473" type="StaticBody3D" parent="Geometry/Wing3" unique_id=1894029402]
+[node name="@StaticBody3D@473" type="StaticBody3D" parent="Geometry/Wing3" unique_id=375352712]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.25, 3.0500002, -2.45)
 
-[node name="@CollisionShape3D@472" type="CollisionShape3D" parent="Geometry/Wing3/@StaticBody3D@473" unique_id=1070079956]
+[node name="@CollisionShape3D@472" type="CollisionShape3D" parent="Geometry/Wing3/@StaticBody3D@473" unique_id=1701000412]
 shape = SubResource("BoxShape3D_jsl8x")
 
-[node name="Roof" type="StaticBody3D" parent="Geometry/Wing3" unique_id=989312559]
+[node name="Roof" type="StaticBody3D" parent="Geometry/Wing3" unique_id=2134633596]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.2, 6.55, 0)
 
-[node name="@CollisionShape3D@474" type="CollisionShape3D" parent="Geometry/Wing3/Roof" unique_id=215779917]
+[node name="@CollisionShape3D@474" type="CollisionShape3D" parent="Geometry/Wing3/Roof" unique_id=1991366635]
 shape = SubResource("BoxShape3D_anh62")
 
-[node name="SideWall" type="StaticBody3D" parent="Geometry/Wing3" unique_id=708054651]
+[node name="SideWall" type="StaticBody3D" parent="Geometry/Wing3" unique_id=360518474]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.2, 2.15, -4.2)
 
-[node name="@CollisionShape3D@475" type="CollisionShape3D" parent="Geometry/Wing3/SideWall" unique_id=674232994]
+[node name="@CollisionShape3D@475" type="CollisionShape3D" parent="Geometry/Wing3/SideWall" unique_id=651898755]
 shape = SubResource("BoxShape3D_oinaw")
 
-[node name="@StaticBody3D@477" type="StaticBody3D" parent="Geometry/Wing3" unique_id=194701926]
+[node name="@StaticBody3D@477" type="StaticBody3D" parent="Geometry/Wing3" unique_id=1722897275]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.2, 6.1000004, -4.2)
 
-[node name="@CollisionShape3D@476" type="CollisionShape3D" parent="Geometry/Wing3/@StaticBody3D@477" unique_id=916981821]
+[node name="@CollisionShape3D@476" type="CollisionShape3D" parent="Geometry/Wing3/@StaticBody3D@477" unique_id=1346592987]
 shape = SubResource("BoxShape3D_aucu4")
 
-[node name="@StaticBody3D@479" type="StaticBody3D" parent="Geometry/Wing3" unique_id=475542197]
+[node name="@StaticBody3D@479" type="StaticBody3D" parent="Geometry/Wing3" unique_id=1088054325]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.25, 5.05, -4.2)
 
-[node name="@CollisionShape3D@478" type="CollisionShape3D" parent="Geometry/Wing3/@StaticBody3D@479" unique_id=1063921680]
+[node name="@CollisionShape3D@478" type="CollisionShape3D" parent="Geometry/Wing3/@StaticBody3D@479" unique_id=978585539]
 shape = SubResource("BoxShape3D_6pned")
 
-[node name="@StaticBody3D@481" type="StaticBody3D" parent="Geometry/Wing3" unique_id=883011186]
+[node name="@StaticBody3D@481" type="StaticBody3D" parent="Geometry/Wing3" unique_id=1649151955]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 17.45, 5.05, -4.2)
 
-[node name="@CollisionShape3D@480" type="CollisionShape3D" parent="Geometry/Wing3/@StaticBody3D@481" unique_id=648529153]
+[node name="@CollisionShape3D@480" type="CollisionShape3D" parent="Geometry/Wing3/@StaticBody3D@481" unique_id=1815883470]
 shape = SubResource("BoxShape3D_60pxg")
 
-[node name="Glass" type="StaticBody3D" parent="Geometry/Wing3" unique_id=194765785]
+[node name="Glass" type="StaticBody3D" parent="Geometry/Wing3" unique_id=473390318]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.5, 5.05, -4.2)
 
-[node name="@CollisionShape3D@482" type="CollisionShape3D" parent="Geometry/Wing3/Glass" unique_id=1317854994]
+[node name="@CollisionShape3D@482" type="CollisionShape3D" parent="Geometry/Wing3/Glass" unique_id=1870023645]
 shape = SubResource("BoxShape3D_06y1l")
 
-[node name="Rib" type="StaticBody3D" parent="Geometry/Wing3" unique_id=2131626993]
+[node name="Rib" type="StaticBody3D" parent="Geometry/Wing3" unique_id=1585612619]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10, 1.45, -3.85)
 
-[node name="@CollisionShape3D@483" type="CollisionShape3D" parent="Geometry/Wing3/Rib" unique_id=968914229]
+[node name="@CollisionShape3D@483" type="CollisionShape3D" parent="Geometry/Wing3/Rib" unique_id=1550214390]
 shape = SubResource("BoxShape3D_wnbc5")
 
-[node name="@StaticBody3D@485" type="StaticBody3D" parent="Geometry/Wing3" unique_id=708974838]
+[node name="@StaticBody3D@485" type="StaticBody3D" parent="Geometry/Wing3" unique_id=166609846]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.8, 1.45, -3.85)
 
-[node name="@CollisionShape3D@484" type="CollisionShape3D" parent="Geometry/Wing3/@StaticBody3D@485" unique_id=968541841]
+[node name="@CollisionShape3D@484" type="CollisionShape3D" parent="Geometry/Wing3/@StaticBody3D@485" unique_id=733614836]
 shape = SubResource("BoxShape3D_7iw4h")
 
-[node name="@StaticBody3D@487" type="StaticBody3D" parent="Geometry/Wing3" unique_id=1337717024]
+[node name="@StaticBody3D@487" type="StaticBody3D" parent="Geometry/Wing3" unique_id=1016400109]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 17.4, 1.45, -3.85)
 
-[node name="@CollisionShape3D@486" type="CollisionShape3D" parent="Geometry/Wing3/@StaticBody3D@487" unique_id=1527801485]
+[node name="@CollisionShape3D@486" type="CollisionShape3D" parent="Geometry/Wing3/@StaticBody3D@487" unique_id=375930968]
 shape = SubResource("BoxShape3D_ewt5c")
 
-[node name="@StaticBody3D@489" type="StaticBody3D" parent="Geometry/Wing3" unique_id=333332977]
+[node name="@StaticBody3D@489" type="StaticBody3D" parent="Geometry/Wing3" unique_id=1989527987]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.3, 4.8, -3.875)
 
-[node name="@CollisionShape3D@488" type="CollisionShape3D" parent="Geometry/Wing3/@StaticBody3D@489" unique_id=1983162114]
+[node name="@CollisionShape3D@488" type="CollisionShape3D" parent="Geometry/Wing3/@StaticBody3D@489" unique_id=1709179399]
 shape = SubResource("BoxShape3D_4em37")
 
-[node name="@StaticBody3D@491" type="StaticBody3D" parent="Geometry/Wing3" unique_id=1665012534]
+[node name="@StaticBody3D@491" type="StaticBody3D" parent="Geometry/Wing3" unique_id=712608775]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 16.7, 4.8, -3.875)
 
-[node name="@CollisionShape3D@490" type="CollisionShape3D" parent="Geometry/Wing3/@StaticBody3D@491" unique_id=1602020654]
+[node name="@CollisionShape3D@490" type="CollisionShape3D" parent="Geometry/Wing3/@StaticBody3D@491" unique_id=1274518503]
 shape = SubResource("BoxShape3D_b6agw")
 
-[node name="@StaticBody3D@493" type="StaticBody3D" parent="Geometry/Wing3" unique_id=388338222]
+[node name="@StaticBody3D@493" type="StaticBody3D" parent="Geometry/Wing3" unique_id=704108440]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.2, 2.15, 4.2)
 
-[node name="@CollisionShape3D@492" type="CollisionShape3D" parent="Geometry/Wing3/@StaticBody3D@493" unique_id=1907672697]
+[node name="@CollisionShape3D@492" type="CollisionShape3D" parent="Geometry/Wing3/@StaticBody3D@493" unique_id=163614647]
 shape = SubResource("BoxShape3D_dy4q0")
 
-[node name="@StaticBody3D@495" type="StaticBody3D" parent="Geometry/Wing3" unique_id=1220654617]
+[node name="@StaticBody3D@495" type="StaticBody3D" parent="Geometry/Wing3" unique_id=347879569]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.2, 6.1000004, 4.2)
 
-[node name="@CollisionShape3D@494" type="CollisionShape3D" parent="Geometry/Wing3/@StaticBody3D@495" unique_id=635741728]
+[node name="@CollisionShape3D@494" type="CollisionShape3D" parent="Geometry/Wing3/@StaticBody3D@495" unique_id=608538535]
 shape = SubResource("BoxShape3D_418mc")
 
-[node name="@StaticBody3D@497" type="StaticBody3D" parent="Geometry/Wing3" unique_id=1665596559]
+[node name="@StaticBody3D@497" type="StaticBody3D" parent="Geometry/Wing3" unique_id=1557428257]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.25, 5.05, 4.2)
 
-[node name="@CollisionShape3D@496" type="CollisionShape3D" parent="Geometry/Wing3/@StaticBody3D@497" unique_id=564682706]
+[node name="@CollisionShape3D@496" type="CollisionShape3D" parent="Geometry/Wing3/@StaticBody3D@497" unique_id=1961252539]
 shape = SubResource("BoxShape3D_kcvfx")
 
-[node name="@StaticBody3D@499" type="StaticBody3D" parent="Geometry/Wing3" unique_id=1357100152]
+[node name="@StaticBody3D@499" type="StaticBody3D" parent="Geometry/Wing3" unique_id=2051920511]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 17.45, 5.05, 4.2)
 
-[node name="@CollisionShape3D@498" type="CollisionShape3D" parent="Geometry/Wing3/@StaticBody3D@499" unique_id=57483118]
+[node name="@CollisionShape3D@498" type="CollisionShape3D" parent="Geometry/Wing3/@StaticBody3D@499" unique_id=1196383517]
 shape = SubResource("BoxShape3D_dt1ev")
 
-[node name="@StaticBody3D@501" type="StaticBody3D" parent="Geometry/Wing3" unique_id=1046811234]
+[node name="@StaticBody3D@501" type="StaticBody3D" parent="Geometry/Wing3" unique_id=791578520]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.5, 5.05, 4.2)
 
-[node name="@CollisionShape3D@500" type="CollisionShape3D" parent="Geometry/Wing3/@StaticBody3D@501" unique_id=617117417]
+[node name="@CollisionShape3D@500" type="CollisionShape3D" parent="Geometry/Wing3/@StaticBody3D@501" unique_id=811527167]
 shape = SubResource("BoxShape3D_lk0by")
 
-[node name="@StaticBody3D@503" type="StaticBody3D" parent="Geometry/Wing3" unique_id=1809563944]
+[node name="@StaticBody3D@503" type="StaticBody3D" parent="Geometry/Wing3" unique_id=304015540]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10, 1.45, 3.85)
 
-[node name="@CollisionShape3D@502" type="CollisionShape3D" parent="Geometry/Wing3/@StaticBody3D@503" unique_id=452869901]
+[node name="@CollisionShape3D@502" type="CollisionShape3D" parent="Geometry/Wing3/@StaticBody3D@503" unique_id=634408344]
 shape = SubResource("BoxShape3D_k1bui")
 
-[node name="@StaticBody3D@505" type="StaticBody3D" parent="Geometry/Wing3" unique_id=1484412254]
+[node name="@StaticBody3D@505" type="StaticBody3D" parent="Geometry/Wing3" unique_id=1295377515]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.8, 1.45, 3.85)
 
-[node name="@CollisionShape3D@504" type="CollisionShape3D" parent="Geometry/Wing3/@StaticBody3D@505" unique_id=1050751455]
+[node name="@CollisionShape3D@504" type="CollisionShape3D" parent="Geometry/Wing3/@StaticBody3D@505" unique_id=1343809673]
 shape = SubResource("BoxShape3D_1t0o1")
 
-[node name="@StaticBody3D@507" type="StaticBody3D" parent="Geometry/Wing3" unique_id=20804692]
+[node name="@StaticBody3D@507" type="StaticBody3D" parent="Geometry/Wing3" unique_id=1056660467]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 17.4, 1.45, 3.85)
 
-[node name="@CollisionShape3D@506" type="CollisionShape3D" parent="Geometry/Wing3/@StaticBody3D@507" unique_id=1142619013]
+[node name="@CollisionShape3D@506" type="CollisionShape3D" parent="Geometry/Wing3/@StaticBody3D@507" unique_id=220827587]
 shape = SubResource("BoxShape3D_onmr3")
 
-[node name="@StaticBody3D@509" type="StaticBody3D" parent="Geometry/Wing3" unique_id=1630660553]
+[node name="@StaticBody3D@509" type="StaticBody3D" parent="Geometry/Wing3" unique_id=2143422591]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.3, 4.8, 3.875)
 
-[node name="@CollisionShape3D@508" type="CollisionShape3D" parent="Geometry/Wing3/@StaticBody3D@509" unique_id=51075980]
+[node name="@CollisionShape3D@508" type="CollisionShape3D" parent="Geometry/Wing3/@StaticBody3D@509" unique_id=318113850]
 shape = SubResource("BoxShape3D_2wtok")
 
-[node name="@StaticBody3D@511" type="StaticBody3D" parent="Geometry/Wing3" unique_id=250008419]
+[node name="@StaticBody3D@511" type="StaticBody3D" parent="Geometry/Wing3" unique_id=821173154]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 16.7, 4.8, 3.875)
 
-[node name="@CollisionShape3D@510" type="CollisionShape3D" parent="Geometry/Wing3/@StaticBody3D@511" unique_id=1573213990]
+[node name="@CollisionShape3D@510" type="CollisionShape3D" parent="Geometry/Wing3/@StaticBody3D@511" unique_id=1308295450]
 shape = SubResource("BoxShape3D_btelw")
 
-[node name="EndWall" type="StaticBody3D" parent="Geometry/Wing3" unique_id=399976006]
+[node name="EndWall" type="StaticBody3D" parent="Geometry/Wing3" unique_id=1202670423]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 18.2, 3.2, 0)
 
-[node name="@CollisionShape3D@512" type="CollisionShape3D" parent="Geometry/Wing3/EndWall" unique_id=841710290]
+[node name="@CollisionShape3D@512" type="CollisionShape3D" parent="Geometry/Wing3/EndWall" unique_id=66396008]
 shape = SubResource("BoxShape3D_bqpjv")
 
-[node name="DoorFrame" type="StaticBody3D" parent="Geometry/Wing3" unique_id=1775670366]
+[node name="DoorFrame" type="StaticBody3D" parent="Geometry/Wing3" unique_id=1291513009]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 17.939999, 1.35, 0)
 
-[node name="@CollisionShape3D@513" type="CollisionShape3D" parent="Geometry/Wing3/DoorFrame" unique_id=686026812]
+[node name="@CollisionShape3D@513" type="CollisionShape3D" parent="Geometry/Wing3/DoorFrame" unique_id=174507559]
 shape = SubResource("BoxShape3D_wcw25")
 
-[node name="Stair" type="Node3D" parent="Geometry/Wing3" unique_id=136678918]
+[node name="Stair" type="Node3D" parent="Geometry/Wing3" unique_id=712219897]
 
-[node name="Step" type="StaticBody3D" parent="Geometry/Wing3/Stair" unique_id=569034839]
+[node name="Step" type="StaticBody3D" parent="Geometry/Wing3/Stair" unique_id=1163025708]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.15, 0.1, 0)
 
-[node name="@CollisionShape3D@516" type="CollisionShape3D" parent="Geometry/Wing3/Stair/Step" unique_id=1944304708]
+[node name="@CollisionShape3D@516" type="CollisionShape3D" parent="Geometry/Wing3/Stair/Step" unique_id=1601162802]
 shape = SubResource("BoxShape3D_k7wmf")
 
-[node name="@StaticBody3D@518" type="StaticBody3D" parent="Geometry/Wing3/Stair" unique_id=563831426]
+[node name="@StaticBody3D@518" type="StaticBody3D" parent="Geometry/Wing3/Stair" unique_id=1678422685]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.450001, 0.2, 0)
 
-[node name="@CollisionShape3D@517" type="CollisionShape3D" parent="Geometry/Wing3/Stair/@StaticBody3D@518" unique_id=954325607]
+[node name="@CollisionShape3D@517" type="CollisionShape3D" parent="Geometry/Wing3/Stair/@StaticBody3D@518" unique_id=2107288804]
 shape = SubResource("BoxShape3D_xhbgn")
 
-[node name="@StaticBody3D@520" type="StaticBody3D" parent="Geometry/Wing3/Stair" unique_id=169870273]
+[node name="@StaticBody3D@520" type="StaticBody3D" parent="Geometry/Wing3/Stair" unique_id=2057217952]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.75, 0.3, 0)
 
-[node name="@CollisionShape3D@519" type="CollisionShape3D" parent="Geometry/Wing3/Stair/@StaticBody3D@520" unique_id=606379107]
+[node name="@CollisionShape3D@519" type="CollisionShape3D" parent="Geometry/Wing3/Stair/@StaticBody3D@520" unique_id=1085696947]
 shape = SubResource("BoxShape3D_fssd6")
 
-[node name="@StaticBody3D@522" type="StaticBody3D" parent="Geometry/Wing3/Stair" unique_id=1065751838]
+[node name="@StaticBody3D@522" type="StaticBody3D" parent="Geometry/Wing3/Stair" unique_id=1037135007]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.049999, 0.4, 0)
 
-[node name="@CollisionShape3D@521" type="CollisionShape3D" parent="Geometry/Wing3/Stair/@StaticBody3D@522" unique_id=735927676]
+[node name="@CollisionShape3D@521" type="CollisionShape3D" parent="Geometry/Wing3/Stair/@StaticBody3D@522" unique_id=1234364440]
 shape = SubResource("BoxShape3D_yai0n")
 
-[node name="@StaticBody3D@524" type="StaticBody3D" parent="Geometry/Wing3/Stair" unique_id=1561884633]
+[node name="@StaticBody3D@524" type="StaticBody3D" parent="Geometry/Wing3/Stair" unique_id=304246986]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.35, 0.5, 0)
 
-[node name="@CollisionShape3D@523" type="CollisionShape3D" parent="Geometry/Wing3/Stair/@StaticBody3D@524" unique_id=681146162]
+[node name="@CollisionShape3D@523" type="CollisionShape3D" parent="Geometry/Wing3/Stair/@StaticBody3D@524" unique_id=2057735360]
 shape = SubResource("BoxShape3D_l6s0n")
 
-[node name="@StaticBody3D@526" type="StaticBody3D" parent="Geometry/Wing3/Stair" unique_id=608103708]
+[node name="@StaticBody3D@526" type="StaticBody3D" parent="Geometry/Wing3/Stair" unique_id=1935028030]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.65, 0.6, 0)
 
-[node name="@CollisionShape3D@525" type="CollisionShape3D" parent="Geometry/Wing3/Stair/@StaticBody3D@526" unique_id=961005769]
+[node name="@CollisionShape3D@525" type="CollisionShape3D" parent="Geometry/Wing3/Stair/@StaticBody3D@526" unique_id=580397354]
 shape = SubResource("BoxShape3D_1dnad")
 
-[node name="@StaticBody3D@528" type="StaticBody3D" parent="Geometry/Wing3/Stair" unique_id=1903173184]
+[node name="@StaticBody3D@528" type="StaticBody3D" parent="Geometry/Wing3/Stair" unique_id=665884693]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.950001, 0.7, 0)
 
-[node name="@CollisionShape3D@527" type="CollisionShape3D" parent="Geometry/Wing3/Stair/@StaticBody3D@528" unique_id=1047443530]
+[node name="@CollisionShape3D@527" type="CollisionShape3D" parent="Geometry/Wing3/Stair/@StaticBody3D@528" unique_id=1350587788]
 shape = SubResource("BoxShape3D_pugps")
 
-[node name="@StaticBody3D@530" type="StaticBody3D" parent="Geometry/Wing3/Stair" unique_id=1607744350]
+[node name="@StaticBody3D@530" type="StaticBody3D" parent="Geometry/Wing3/Stair" unique_id=2111402830]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.25, 0.8, 0)
 
-[node name="@CollisionShape3D@529" type="CollisionShape3D" parent="Geometry/Wing3/Stair/@StaticBody3D@530" unique_id=1921710574]
+[node name="@CollisionShape3D@529" type="CollisionShape3D" parent="Geometry/Wing3/Stair/@StaticBody3D@530" unique_id=1127498781]
 shape = SubResource("BoxShape3D_3eltf")
 
-[node name="@StaticBody3D@532" type="StaticBody3D" parent="Geometry/Wing3/Stair" unique_id=629873282]
+[node name="@StaticBody3D@532" type="StaticBody3D" parent="Geometry/Wing3/Stair" unique_id=1522366539]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.549999, 0.9, 0)
 
-[node name="@CollisionShape3D@531" type="CollisionShape3D" parent="Geometry/Wing3/Stair/@StaticBody3D@532" unique_id=662476616]
+[node name="@CollisionShape3D@531" type="CollisionShape3D" parent="Geometry/Wing3/Stair/@StaticBody3D@532" unique_id=1211755302]
 shape = SubResource("BoxShape3D_ypng4")
 
-[node name="@StaticBody3D@534" type="StaticBody3D" parent="Geometry/Wing3/Stair" unique_id=318958489]
+[node name="@StaticBody3D@534" type="StaticBody3D" parent="Geometry/Wing3/Stair" unique_id=1880163658]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.85, 1, 0)
 
-[node name="@CollisionShape3D@533" type="CollisionShape3D" parent="Geometry/Wing3/Stair/@StaticBody3D@534" unique_id=1073016372]
+[node name="@CollisionShape3D@533" type="CollisionShape3D" parent="Geometry/Wing3/Stair/@StaticBody3D@534" unique_id=382615515]
 shape = SubResource("BoxShape3D_o7mtj")
 
-[node name="@StaticBody3D@536" type="StaticBody3D" parent="Geometry/Wing3/Stair" unique_id=211822678]
+[node name="@StaticBody3D@536" type="StaticBody3D" parent="Geometry/Wing3/Stair" unique_id=1628868889]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11.15, 1.1, 0)
 
-[node name="@CollisionShape3D@535" type="CollisionShape3D" parent="Geometry/Wing3/Stair/@StaticBody3D@536" unique_id=1061650287]
+[node name="@CollisionShape3D@535" type="CollisionShape3D" parent="Geometry/Wing3/Stair/@StaticBody3D@536" unique_id=1441371322]
 shape = SubResource("BoxShape3D_4bnsw")
 
-[node name="@StaticBody3D@538" type="StaticBody3D" parent="Geometry/Wing3/Stair" unique_id=942110955]
+[node name="@StaticBody3D@538" type="StaticBody3D" parent="Geometry/Wing3/Stair" unique_id=646699879]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11.450001, 1.2, 0)
 
-[node name="@CollisionShape3D@537" type="CollisionShape3D" parent="Geometry/Wing3/Stair/@StaticBody3D@538" unique_id=1455317565]
+[node name="@CollisionShape3D@537" type="CollisionShape3D" parent="Geometry/Wing3/Stair/@StaticBody3D@538" unique_id=341634928]
 shape = SubResource("BoxShape3D_g01jh")
 
-[node name="@StaticBody3D@540" type="StaticBody3D" parent="Geometry/Wing3/Stair" unique_id=178855825]
+[node name="@StaticBody3D@540" type="StaticBody3D" parent="Geometry/Wing3/Stair" unique_id=611152506]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11.75, 1.3, 0)
 
-[node name="@CollisionShape3D@539" type="CollisionShape3D" parent="Geometry/Wing3/Stair/@StaticBody3D@540" unique_id=1250675449]
+[node name="@CollisionShape3D@539" type="CollisionShape3D" parent="Geometry/Wing3/Stair/@StaticBody3D@540" unique_id=404767441]
 shape = SubResource("BoxShape3D_7w47o")
 
-[node name="@StaticBody3D@542" type="StaticBody3D" parent="Geometry/Wing3/Stair" unique_id=246266107]
+[node name="@StaticBody3D@542" type="StaticBody3D" parent="Geometry/Wing3/Stair" unique_id=399484868]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12.049999, 1.4, 0)
 
-[node name="@CollisionShape3D@541" type="CollisionShape3D" parent="Geometry/Wing3/Stair/@StaticBody3D@542" unique_id=471506322]
+[node name="@CollisionShape3D@541" type="CollisionShape3D" parent="Geometry/Wing3/Stair/@StaticBody3D@542" unique_id=137306537]
 shape = SubResource("BoxShape3D_6k6gi")
 
-[node name="@StaticBody3D@544" type="StaticBody3D" parent="Geometry/Wing3/Stair" unique_id=1387141844]
+[node name="@StaticBody3D@544" type="StaticBody3D" parent="Geometry/Wing3/Stair" unique_id=1135260770]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12.35, 1.5, 0)
 
-[node name="@CollisionShape3D@543" type="CollisionShape3D" parent="Geometry/Wing3/Stair/@StaticBody3D@544" unique_id=422369453]
+[node name="@CollisionShape3D@543" type="CollisionShape3D" parent="Geometry/Wing3/Stair/@StaticBody3D@544" unique_id=546203776]
 shape = SubResource("BoxShape3D_o35wa")
 
-[node name="Ramp" type="StaticBody3D" parent="Geometry/Wing3/Stair" unique_id=493656960]
+[node name="Ramp" type="StaticBody3D" parent="Geometry/Wing3/Stair" unique_id=1872073787]
 transform = Transform3D(0.83205026, -0.5547002, 0, 0.5547002, 0.83205026, 0, 0, 0, 1, 10.183206, 1.4751924, 0)
 
-[node name="@CollisionShape3D@545" type="CollisionShape3D" parent="Geometry/Wing3/Stair/Ramp" unique_id=359037741]
+[node name="@CollisionShape3D@545" type="CollisionShape3D" parent="Geometry/Wing3/Stair/Ramp" unique_id=899312066]
 shape = SubResource("BoxShape3D_ylcgv")
 
-[node name="Rail" type="Node3D" parent="Geometry/Wing3" unique_id=1327422104]
+[node name="Rail" type="Node3D" parent="Geometry/Wing3" unique_id=1168972434]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.25, 3.2, 0.95)
 
-[node name="RailCollider" type="StaticBody3D" parent="Geometry/Wing3/Rail" unique_id=1408955779]
+[node name="RailCollider" type="StaticBody3D" parent="Geometry/Wing3/Rail" unique_id=340646913]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.525, 0)
 
-[node name="@CollisionShape3D@546" type="CollisionShape3D" parent="Geometry/Wing3/Rail/RailCollider" unique_id=1047725079]
+[node name="@CollisionShape3D@546" type="CollisionShape3D" parent="Geometry/Wing3/Rail/RailCollider" unique_id=1008161247]
 shape = SubResource("BoxShape3D_dndui")
 
-[node name="@Node3D@547" type="Node3D" parent="Geometry/Wing3" unique_id=1123966079]
+[node name="@Node3D@547" type="Node3D" parent="Geometry/Wing3" unique_id=566440720]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.25, 3.2, -0.95)
 
-[node name="RailCollider" type="StaticBody3D" parent="Geometry/Wing3/@Node3D@547" unique_id=1256939117]
+[node name="RailCollider" type="StaticBody3D" parent="Geometry/Wing3/@Node3D@547" unique_id=885354904]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.525, 0)
 
-[node name="@CollisionShape3D@548" type="CollisionShape3D" parent="Geometry/Wing3/@Node3D@547/RailCollider" unique_id=1201223538]
+[node name="@CollisionShape3D@548" type="CollisionShape3D" parent="Geometry/Wing3/@Node3D@547/RailCollider" unique_id=1366909021]
 shape = SubResource("BoxShape3D_nkvg3")
 
-[node name="@Node3D@549" type="Node3D" parent="Geometry/Wing3" unique_id=1897210245]
+[node name="@Node3D@549" type="Node3D" parent="Geometry/Wing3" unique_id=724841493]
 transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 7.95, 3.2, 0)
 
-[node name="RailCollider" type="StaticBody3D" parent="Geometry/Wing3/@Node3D@549" unique_id=2032488657]
+[node name="RailCollider" type="StaticBody3D" parent="Geometry/Wing3/@Node3D@549" unique_id=2070504000]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.525, 0)
 
-[node name="@CollisionShape3D@550" type="CollisionShape3D" parent="Geometry/Wing3/@Node3D@549/RailCollider" unique_id=1290984329]
+[node name="@CollisionShape3D@550" type="CollisionShape3D" parent="Geometry/Wing3/@Node3D@549/RailCollider" unique_id=141203581]
 shape = SubResource("BoxShape3D_n1gmo")
 
-[node name="Cover" type="Node3D" parent="." unique_id=1691289672]
+[node name="Cover" type="Node3D" parent="." unique_id=29010873]
 
-[node name="Crate" type="StaticBody3D" parent="Cover" unique_id=743864416]
+[node name="Crate" type="StaticBody3D" parent="Cover" unique_id=445158099]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.52, 0.5, -0.52)
 
-[node name="@CollisionShape3D@142" type="CollisionShape3D" parent="Cover/Crate" unique_id=595575719]
+[node name="@CollisionShape3D@142" type="CollisionShape3D" parent="Cover/Crate" unique_id=725018595]
 shape = SubResource("BoxShape3D_br30b")
 
-[node name="@StaticBody3D@144" type="StaticBody3D" parent="Cover" unique_id=634918939]
+[node name="@StaticBody3D@144" type="StaticBody3D" parent="Cover" unique_id=1103676205]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.52, 0.5, 0.52)
 
-[node name="@CollisionShape3D@143" type="CollisionShape3D" parent="Cover/@StaticBody3D@144" unique_id=1698333753]
+[node name="@CollisionShape3D@143" type="CollisionShape3D" parent="Cover/@StaticBody3D@144" unique_id=1793587735]
 shape = SubResource("BoxShape3D_mqyxo")
 
-[node name="@StaticBody3D@146" type="StaticBody3D" parent="Cover" unique_id=325603277]
+[node name="@StaticBody3D@146" type="StaticBody3D" parent="Cover" unique_id=1859936014]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.52, 0.5, -0.52)
 
-[node name="@CollisionShape3D@145" type="CollisionShape3D" parent="Cover/@StaticBody3D@146" unique_id=736049634]
+[node name="@CollisionShape3D@145" type="CollisionShape3D" parent="Cover/@StaticBody3D@146" unique_id=2125802272]
 shape = SubResource("BoxShape3D_ymvyx")
 
-[node name="@StaticBody3D@148" type="StaticBody3D" parent="Cover" unique_id=1583246082]
+[node name="@StaticBody3D@148" type="StaticBody3D" parent="Cover" unique_id=1475218883]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.52, 0.5, 0.52)
 
-[node name="@CollisionShape3D@147" type="CollisionShape3D" parent="Cover/@StaticBody3D@148" unique_id=1273009069]
+[node name="@CollisionShape3D@147" type="CollisionShape3D" parent="Cover/@StaticBody3D@148" unique_id=1595486894]
 shape = SubResource("BoxShape3D_puoyj")
 
-[node name="@StaticBody3D@150" type="StaticBody3D" parent="Cover" unique_id=700631951]
+[node name="@StaticBody3D@150" type="StaticBody3D" parent="Cover" unique_id=921179577]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.52, 1.5, 0)
 
-[node name="@CollisionShape3D@149" type="CollisionShape3D" parent="Cover/@StaticBody3D@150" unique_id=1789314223]
+[node name="@CollisionShape3D@149" type="CollisionShape3D" parent="Cover/@StaticBody3D@150" unique_id=1922304410]
 shape = SubResource("BoxShape3D_lkjf1")
 
-[node name="@StaticBody3D@152" type="StaticBody3D" parent="Cover" unique_id=2113026280]
+[node name="@StaticBody3D@152" type="StaticBody3D" parent="Cover" unique_id=861223203]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.52, 1.5, 0)
 
-[node name="@CollisionShape3D@151" type="CollisionShape3D" parent="Cover/@StaticBody3D@152" unique_id=950048452]
+[node name="@CollisionShape3D@151" type="CollisionShape3D" parent="Cover/@StaticBody3D@152" unique_id=764431573]
 shape = SubResource("BoxShape3D_sepnb")
 
-[node name="@StaticBody3D@154" type="StaticBody3D" parent="Cover" unique_id=823538103]
+[node name="@StaticBody3D@154" type="StaticBody3D" parent="Cover" unique_id=1395193332]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.475, 3.9)
 
-[node name="@CollisionShape3D@153" type="CollisionShape3D" parent="Cover/@StaticBody3D@154" unique_id=1096892566]
+[node name="@CollisionShape3D@153" type="CollisionShape3D" parent="Cover/@StaticBody3D@154" unique_id=740173098]
 shape = SubResource("BoxShape3D_upp7a")
 
-[node name="@StaticBody3D@156" type="StaticBody3D" parent="Cover" unique_id=1294028749]
+[node name="@StaticBody3D@156" type="StaticBody3D" parent="Cover" unique_id=44046089]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6.75, 0.625, 4.9)
 
-[node name="@CollisionShape3D@155" type="CollisionShape3D" parent="Cover/@StaticBody3D@156" unique_id=454290952]
+[node name="@CollisionShape3D@155" type="CollisionShape3D" parent="Cover/@StaticBody3D@156" unique_id=2056334582]
 shape = SubResource("BoxShape3D_gw2mq")
 
-[node name="@StaticBody3D@158" type="StaticBody3D" parent="Cover" unique_id=1286762548]
+[node name="@StaticBody3D@158" type="StaticBody3D" parent="Cover" unique_id=1412392494]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6.4, 3.7, 6.2)
 
-[node name="@CollisionShape3D@157" type="CollisionShape3D" parent="Cover/@StaticBody3D@158" unique_id=793058834]
+[node name="@CollisionShape3D@157" type="CollisionShape3D" parent="Cover/@StaticBody3D@158" unique_id=1486850862]
 shape = SubResource("BoxShape3D_n8iml")
 
-[node name="@StaticBody3D@160" type="StaticBody3D" parent="Cover" unique_id=1759917901]
+[node name="@StaticBody3D@160" type="StaticBody3D" parent="Cover" unique_id=403650691]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 3.9, 0.475, -1.7047442e-07)
 
-[node name="@CollisionShape3D@159" type="CollisionShape3D" parent="Cover/@StaticBody3D@160" unique_id=1691466076]
+[node name="@CollisionShape3D@159" type="CollisionShape3D" parent="Cover/@StaticBody3D@160" unique_id=1311467980]
 shape = SubResource("BoxShape3D_laeer")
 
-[node name="@StaticBody3D@162" type="StaticBody3D" parent="Cover" unique_id=560892892]
+[node name="@StaticBody3D@162" type="StaticBody3D" parent="Cover" unique_id=1516195033]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 4.8999996, 0.625, -6.75)
 
-[node name="@CollisionShape3D@161" type="CollisionShape3D" parent="Cover/@StaticBody3D@162" unique_id=1680211765]
+[node name="@CollisionShape3D@161" type="CollisionShape3D" parent="Cover/@StaticBody3D@162" unique_id=1227098219]
 shape = SubResource("BoxShape3D_5riq6")
 
-[node name="@StaticBody3D@164" type="StaticBody3D" parent="Cover" unique_id=1392742616]
+[node name="@StaticBody3D@164" type="StaticBody3D" parent="Cover" unique_id=129499938]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 6.1999993, 3.7, -6.4000006)
 
-[node name="@CollisionShape3D@163" type="CollisionShape3D" parent="Cover/@StaticBody3D@164" unique_id=954436857]
+[node name="@CollisionShape3D@163" type="CollisionShape3D" parent="Cover/@StaticBody3D@164" unique_id=1343856249]
 shape = SubResource("BoxShape3D_e4tyt")
 
-[node name="@StaticBody3D@166" type="StaticBody3D" parent="Cover" unique_id=166852134]
+[node name="@StaticBody3D@166" type="StaticBody3D" parent="Cover" unique_id=704577127]
 transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, -3.4094884e-07, 0.475, -3.9)
 
-[node name="@CollisionShape3D@165" type="CollisionShape3D" parent="Cover/@StaticBody3D@166" unique_id=229353179]
+[node name="@CollisionShape3D@165" type="CollisionShape3D" parent="Cover/@StaticBody3D@166" unique_id=335768968]
 shape = SubResource("BoxShape3D_3340n")
 
-[node name="@StaticBody3D@168" type="StaticBody3D" parent="Cover" unique_id=1259457294]
+[node name="@StaticBody3D@168" type="StaticBody3D" parent="Cover" unique_id=1231769221]
 transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, -6.7500005, 0.625, -4.8999996)
 
-[node name="@CollisionShape3D@167" type="CollisionShape3D" parent="Cover/@StaticBody3D@168" unique_id=829388223]
+[node name="@CollisionShape3D@167" type="CollisionShape3D" parent="Cover/@StaticBody3D@168" unique_id=861295853]
 shape = SubResource("BoxShape3D_1g5a4")
 
-[node name="@StaticBody3D@170" type="StaticBody3D" parent="Cover" unique_id=1678337373]
+[node name="@StaticBody3D@170" type="StaticBody3D" parent="Cover" unique_id=897122593]
 transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, -6.4000006, 3.7, -6.1999993)
 
-[node name="@CollisionShape3D@169" type="CollisionShape3D" parent="Cover/@StaticBody3D@170" unique_id=177329265]
+[node name="@CollisionShape3D@169" type="CollisionShape3D" parent="Cover/@StaticBody3D@170" unique_id=2085072838]
 shape = SubResource("BoxShape3D_8lovw")
 
-[node name="@StaticBody3D@172" type="StaticBody3D" parent="Cover" unique_id=840485007]
+[node name="@StaticBody3D@172" type="StaticBody3D" parent="Cover" unique_id=1231573851]
 transform = Transform3D(1.1924881e-08, 0, -1, 0, 1, 0, 1, 0, 1.1924881e-08, -3.9, 0.475, 4.6507036e-08)
 
-[node name="@CollisionShape3D@171" type="CollisionShape3D" parent="Cover/@StaticBody3D@172" unique_id=590719315]
+[node name="@CollisionShape3D@171" type="CollisionShape3D" parent="Cover/@StaticBody3D@172" unique_id=204947882]
 shape = SubResource("BoxShape3D_gj8y7")
 
-[node name="@StaticBody3D@174" type="StaticBody3D" parent="Cover" unique_id=2054021254]
+[node name="@StaticBody3D@174" type="StaticBody3D" parent="Cover" unique_id=986493580]
 transform = Transform3D(1.1924881e-08, 0, -1, 0, 1, 0, 1, 0, 1.1924881e-08, -4.9, 0.625, 6.75)
 
-[node name="@CollisionShape3D@173" type="CollisionShape3D" parent="Cover/@StaticBody3D@174" unique_id=637039517]
+[node name="@CollisionShape3D@173" type="CollisionShape3D" parent="Cover/@StaticBody3D@174" unique_id=1971361562]
 shape = SubResource("BoxShape3D_77gr3")
 
-[node name="@StaticBody3D@176" type="StaticBody3D" parent="Cover" unique_id=1989478154]
+[node name="@StaticBody3D@176" type="StaticBody3D" parent="Cover" unique_id=1121217649]
 transform = Transform3D(1.1924881e-08, 0, -1, 0, 1, 0, 1, 0, 1.1924881e-08, -6.2, 3.7, 6.4)
 
-[node name="@CollisionShape3D@175" type="CollisionShape3D" parent="Cover/@StaticBody3D@176" unique_id=184740569]
+[node name="@CollisionShape3D@175" type="CollisionShape3D" parent="Cover/@StaticBody3D@176" unique_id=1675810422]
 shape = SubResource("BoxShape3D_icn2v")
 
-[node name="@StaticBody3D@263" type="StaticBody3D" parent="Cover" unique_id=1013789752]
+[node name="@StaticBody3D@263" type="StaticBody3D" parent="Cover" unique_id=841838699]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 15.4, 0.6, 2.9)
 
-[node name="@CollisionShape3D@262" type="CollisionShape3D" parent="Cover/@StaticBody3D@263" unique_id=108346981]
+[node name="@CollisionShape3D@262" type="CollisionShape3D" parent="Cover/@StaticBody3D@263" unique_id=165956424]
 shape = SubResource("BoxShape3D_qxsbx")
 
-[node name="@StaticBody3D@265" type="StaticBody3D" parent="Cover" unique_id=1991965537]
+[node name="@StaticBody3D@265" type="StaticBody3D" parent="Cover" unique_id=1825220778]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 16.9, 0.5, -3.2)
 
-[node name="@CollisionShape3D@264" type="CollisionShape3D" parent="Cover/@StaticBody3D@265" unique_id=1404428764]
+[node name="@CollisionShape3D@264" type="CollisionShape3D" parent="Cover/@StaticBody3D@265" unique_id=802871994]
 shape = SubResource("BoxShape3D_psutb")
 
-[node name="@StaticBody3D@267" type="StaticBody3D" parent="Cover" unique_id=1775197141]
+[node name="@StaticBody3D@267" type="StaticBody3D" parent="Cover" unique_id=1989425363]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14, 0.45, -2.6)
 
-[node name="@CollisionShape3D@266" type="CollisionShape3D" parent="Cover/@StaticBody3D@267" unique_id=1531025993]
+[node name="@CollisionShape3D@266" type="CollisionShape3D" parent="Cover/@StaticBody3D@267" unique_id=2023703712]
 shape = SubResource("BoxShape3D_djp0x")
 
-[node name="@StaticBody3D@269" type="StaticBody3D" parent="Cover" unique_id=1517958952]
+[node name="@StaticBody3D@269" type="StaticBody3D" parent="Cover" unique_id=461752228]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 16.6, 1.65, 3.15)
 
-[node name="@CollisionShape3D@268" type="CollisionShape3D" parent="Cover/@StaticBody3D@269" unique_id=466262613]
+[node name="@CollisionShape3D@268" type="CollisionShape3D" parent="Cover/@StaticBody3D@269" unique_id=170064431]
 shape = SubResource("BoxShape3D_juowh")
 
-[node name="@StaticBody3D@271" type="StaticBody3D" parent="Cover" unique_id=1901588806]
+[node name="@StaticBody3D@271" type="StaticBody3D" parent="Cover" unique_id=1668597606]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 15.8, 3.7, 2.6)
 
-[node name="@CollisionShape3D@270" type="CollisionShape3D" parent="Cover/@StaticBody3D@271" unique_id=608268053]
+[node name="@CollisionShape3D@270" type="CollisionShape3D" parent="Cover/@StaticBody3D@271" unique_id=40298187]
 shape = SubResource("BoxShape3D_iw8k1")
 
-[node name="@StaticBody3D@273" type="StaticBody3D" parent="Cover" unique_id=1916517282]
+[node name="@StaticBody3D@273" type="StaticBody3D" parent="Cover" unique_id=1221505072]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14.2, 3.65, -2.8)
 
-[node name="@CollisionShape3D@272" type="CollisionShape3D" parent="Cover/@StaticBody3D@273" unique_id=817735250]
+[node name="@CollisionShape3D@272" type="CollisionShape3D" parent="Cover/@StaticBody3D@273" unique_id=1494618958]
 shape = SubResource("BoxShape3D_j7g8q")
 
-[node name="@StaticBody3D@360" type="StaticBody3D" parent="Cover" unique_id=1831149591]
+[node name="@StaticBody3D@360" type="StaticBody3D" parent="Cover" unique_id=521887103]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 2.8999994, 0.6, -15.4)
 
-[node name="@CollisionShape3D@359" type="CollisionShape3D" parent="Cover/@StaticBody3D@360" unique_id=151100060]
+[node name="@CollisionShape3D@359" type="CollisionShape3D" parent="Cover/@StaticBody3D@360" unique_id=1582043560]
 shape = SubResource("BoxShape3D_8xwxm")
 
-[node name="@StaticBody3D@362" type="StaticBody3D" parent="Cover" unique_id=559122402]
+[node name="@StaticBody3D@362" type="StaticBody3D" parent="Cover" unique_id=895637]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -3.2000008, 0.5, -16.9)
 
-[node name="@CollisionShape3D@361" type="CollisionShape3D" parent="Cover/@StaticBody3D@362" unique_id=1794029473]
+[node name="@CollisionShape3D@361" type="CollisionShape3D" parent="Cover/@StaticBody3D@362" unique_id=1089713233]
 shape = SubResource("BoxShape3D_4um72")
 
-[node name="@StaticBody3D@364" type="StaticBody3D" parent="Cover" unique_id=925099108]
+[node name="@StaticBody3D@364" type="StaticBody3D" parent="Cover" unique_id=655791767]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -2.6000006, 0.45, -14)
 
-[node name="@CollisionShape3D@363" type="CollisionShape3D" parent="Cover/@StaticBody3D@364" unique_id=2134228270]
+[node name="@CollisionShape3D@363" type="CollisionShape3D" parent="Cover/@StaticBody3D@364" unique_id=1987107098]
 shape = SubResource("BoxShape3D_hakb7")
 
-[node name="@StaticBody3D@366" type="StaticBody3D" parent="Cover" unique_id=1314674753]
+[node name="@StaticBody3D@366" type="StaticBody3D" parent="Cover" unique_id=273964823]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 3.1499994, 1.65, -16.6)
 
-[node name="@CollisionShape3D@365" type="CollisionShape3D" parent="Cover/@StaticBody3D@366" unique_id=2060777760]
+[node name="@CollisionShape3D@365" type="CollisionShape3D" parent="Cover/@StaticBody3D@366" unique_id=849227939]
 shape = SubResource("BoxShape3D_7twop")
 
-[node name="@StaticBody3D@368" type="StaticBody3D" parent="Cover" unique_id=1161675225]
+[node name="@StaticBody3D@368" type="StaticBody3D" parent="Cover" unique_id=489070219]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 2.5999992, 3.7, -15.8)
 
-[node name="@CollisionShape3D@367" type="CollisionShape3D" parent="Cover/@StaticBody3D@368" unique_id=224086546]
+[node name="@CollisionShape3D@367" type="CollisionShape3D" parent="Cover/@StaticBody3D@368" unique_id=482604708]
 shape = SubResource("BoxShape3D_ov66t")
 
-[node name="@StaticBody3D@370" type="StaticBody3D" parent="Cover" unique_id=1065366244]
+[node name="@StaticBody3D@370" type="StaticBody3D" parent="Cover" unique_id=1705332309]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -2.8000007, 3.65, -14.2)
 
-[node name="@CollisionShape3D@369" type="CollisionShape3D" parent="Cover/@StaticBody3D@370" unique_id=122427364]
+[node name="@CollisionShape3D@369" type="CollisionShape3D" parent="Cover/@StaticBody3D@370" unique_id=1063342516]
 shape = SubResource("BoxShape3D_ns315")
 
-[node name="@StaticBody3D@457" type="StaticBody3D" parent="Cover" unique_id=129073717]
+[node name="@StaticBody3D@457" type="StaticBody3D" parent="Cover" unique_id=479199285]
 transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, -15.4, 0.6, -2.8999987)
 
-[node name="@CollisionShape3D@456" type="CollisionShape3D" parent="Cover/@StaticBody3D@457" unique_id=1538137296]
+[node name="@CollisionShape3D@456" type="CollisionShape3D" parent="Cover/@StaticBody3D@457" unique_id=327638132]
 shape = SubResource("BoxShape3D_midsn")
 
-[node name="@StaticBody3D@459" type="StaticBody3D" parent="Cover" unique_id=1385784527]
+[node name="@StaticBody3D@459" type="StaticBody3D" parent="Cover" unique_id=841596695]
 transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, -16.9, 0.5, 3.2000015)
 
-[node name="@CollisionShape3D@458" type="CollisionShape3D" parent="Cover/@StaticBody3D@459" unique_id=461185954]
+[node name="@CollisionShape3D@458" type="CollisionShape3D" parent="Cover/@StaticBody3D@459" unique_id=1503222557]
 shape = SubResource("BoxShape3D_xf5sr")
 
-[node name="@StaticBody3D@461" type="StaticBody3D" parent="Cover" unique_id=1768424580]
+[node name="@StaticBody3D@461" type="StaticBody3D" parent="Cover" unique_id=2081255191]
 transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, -14, 0.45, 2.600001)
 
-[node name="@CollisionShape3D@460" type="CollisionShape3D" parent="Cover/@StaticBody3D@461" unique_id=836771474]
+[node name="@CollisionShape3D@460" type="CollisionShape3D" parent="Cover/@StaticBody3D@461" unique_id=1625298689]
 shape = SubResource("BoxShape3D_i4r5l")
 
-[node name="@StaticBody3D@463" type="StaticBody3D" parent="Cover" unique_id=632258330]
+[node name="@StaticBody3D@463" type="StaticBody3D" parent="Cover" unique_id=149058565]
 transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, -16.6, 1.65, -3.1499987)
 
-[node name="@CollisionShape3D@462" type="CollisionShape3D" parent="Cover/@StaticBody3D@463" unique_id=577326567]
+[node name="@CollisionShape3D@462" type="CollisionShape3D" parent="Cover/@StaticBody3D@463" unique_id=225998827]
 shape = SubResource("BoxShape3D_8l7t4")
 
-[node name="@StaticBody3D@465" type="StaticBody3D" parent="Cover" unique_id=1059232510]
+[node name="@StaticBody3D@465" type="StaticBody3D" parent="Cover" unique_id=1774490040]
 transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, -15.8, 3.7, -2.5999985)
 
-[node name="@CollisionShape3D@464" type="CollisionShape3D" parent="Cover/@StaticBody3D@465" unique_id=739664685]
+[node name="@CollisionShape3D@464" type="CollisionShape3D" parent="Cover/@StaticBody3D@465" unique_id=549531438]
 shape = SubResource("BoxShape3D_csqp2")
 
-[node name="@StaticBody3D@467" type="StaticBody3D" parent="Cover" unique_id=434837191]
+[node name="@StaticBody3D@467" type="StaticBody3D" parent="Cover" unique_id=41884134]
 transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, -14.2, 3.65, 2.8000011)
 
-[node name="@CollisionShape3D@466" type="CollisionShape3D" parent="Cover/@StaticBody3D@467" unique_id=1690617778]
+[node name="@CollisionShape3D@466" type="CollisionShape3D" parent="Cover/@StaticBody3D@467" unique_id=587090974]
 shape = SubResource("BoxShape3D_mnsqw")
 
-[node name="@StaticBody3D@554" type="StaticBody3D" parent="Cover" unique_id=1757271689]
+[node name="@StaticBody3D@554" type="StaticBody3D" parent="Cover" unique_id=1431022569]
 transform = Transform3D(1.1924881e-08, 0, -1, 0, 1, 0, 1, 0, 1.1924881e-08, -2.8999999, 0.6, 15.4)
 
-[node name="@CollisionShape3D@553" type="CollisionShape3D" parent="Cover/@StaticBody3D@554" unique_id=1482567139]
+[node name="@CollisionShape3D@553" type="CollisionShape3D" parent="Cover/@StaticBody3D@554" unique_id=680910304]
 shape = SubResource("BoxShape3D_p3xka")
 
-[node name="@StaticBody3D@556" type="StaticBody3D" parent="Cover" unique_id=379959159]
+[node name="@StaticBody3D@556" type="StaticBody3D" parent="Cover" unique_id=1944666472]
 transform = Transform3D(1.1924881e-08, 0, -1, 0, 1, 0, 1, 0, 1.1924881e-08, 3.2000003, 0.5, 16.9)
 
-[node name="@CollisionShape3D@555" type="CollisionShape3D" parent="Cover/@StaticBody3D@556" unique_id=1759975681]
+[node name="@CollisionShape3D@555" type="CollisionShape3D" parent="Cover/@StaticBody3D@556" unique_id=2084132852]
 shape = SubResource("BoxShape3D_hh2tb")
 
-[node name="@StaticBody3D@558" type="StaticBody3D" parent="Cover" unique_id=1179240112]
+[node name="@StaticBody3D@558" type="StaticBody3D" parent="Cover" unique_id=1242650035]
 transform = Transform3D(1.1924881e-08, 0, -1, 0, 1, 0, 1, 0, 1.1924881e-08, 2.6000001, 0.45, 14)
 
-[node name="@CollisionShape3D@557" type="CollisionShape3D" parent="Cover/@StaticBody3D@558" unique_id=1660561633]
+[node name="@CollisionShape3D@557" type="CollisionShape3D" parent="Cover/@StaticBody3D@558" unique_id=582595233]
 shape = SubResource("BoxShape3D_3hn2v")
 
-[node name="@StaticBody3D@560" type="StaticBody3D" parent="Cover" unique_id=803462246]
+[node name="@StaticBody3D@560" type="StaticBody3D" parent="Cover" unique_id=745113297]
 transform = Transform3D(1.1924881e-08, 0, -1, 0, 1, 0, 1, 0, 1.1924881e-08, -3.1499999, 1.65, 16.6)
 
-[node name="@CollisionShape3D@559" type="CollisionShape3D" parent="Cover/@StaticBody3D@560" unique_id=1609536084]
+[node name="@CollisionShape3D@559" type="CollisionShape3D" parent="Cover/@StaticBody3D@560" unique_id=1823743238]
 shape = SubResource("BoxShape3D_ryigh")
 
-[node name="@StaticBody3D@562" type="StaticBody3D" parent="Cover" unique_id=1280170313]
+[node name="@StaticBody3D@562" type="StaticBody3D" parent="Cover" unique_id=603788335]
 transform = Transform3D(1.1924881e-08, 0, -1, 0, 1, 0, 1, 0, 1.1924881e-08, -2.5999997, 3.7, 15.8)
 
-[node name="@CollisionShape3D@561" type="CollisionShape3D" parent="Cover/@StaticBody3D@562" unique_id=1950287788]
+[node name="@CollisionShape3D@561" type="CollisionShape3D" parent="Cover/@StaticBody3D@562" unique_id=1884908947]
 shape = SubResource("BoxShape3D_2abjr")
 
-[node name="@StaticBody3D@564" type="StaticBody3D" parent="Cover" unique_id=278626667]
+[node name="@StaticBody3D@564" type="StaticBody3D" parent="Cover" unique_id=995273594]
 transform = Transform3D(1.1924881e-08, 0, -1, 0, 1, 0, 1, 0, 1.1924881e-08, 2.8000002, 3.65, 14.2)
 
-[node name="@CollisionShape3D@563" type="CollisionShape3D" parent="Cover/@StaticBody3D@564" unique_id=2089330614]
+[node name="@CollisionShape3D@563" type="CollisionShape3D" parent="Cover/@StaticBody3D@564" unique_id=1102012672]
 shape = SubResource("BoxShape3D_2m47m")
 
-[node name="Glass" type="Node3D" parent="." unique_id=1176244156]
+[node name="Glass" type="Node3D" parent="." unique_id=771223493]
 
-[node name="Skylight" type="StaticBody3D" parent="Glass" unique_id=1927925682]
+[node name="Skylight" type="StaticBody3D" parent="Glass" unique_id=930927634]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 8.25, 0)
 
-[node name="@CollisionShape3D@135" type="CollisionShape3D" parent="Glass/Skylight" unique_id=1395519445]
+[node name="@CollisionShape3D@135" type="CollisionShape3D" parent="Glass/Skylight" unique_id=19452897]
 shape = SubResource("BoxShape3D_1w6vl")
 
-[node name="Lights" type="Node3D" parent="." unique_id=504130182]
+[node name="Lights" type="Node3D" parent="." unique_id=266539786]
 
-[node name="@OmniLight3D@136" type="OmniLight3D" parent="Lights" unique_id=1029348407]
+[node name="@OmniLight3D@136" type="OmniLight3D" parent="Lights" unique_id=1504085119]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6.75, 2.55, 6.75)
 light_color = Color(1, 0.9019608, 0.8235294, 1)
-light_energy = 1.5
-omni_range = 7.5
-omni_attenuation = 1.3
+light_energy = 1.875
+omni_range = 9.0
 
-[node name="@OmniLight3D@137" type="OmniLight3D" parent="Lights" unique_id=292385299]
+[node name="@OmniLight3D@137" type="OmniLight3D" parent="Lights" unique_id=779404177]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6.7499995, 2.55, -6.7500005)
 light_color = Color(1, 0.9019608, 0.8235294, 1)
-light_energy = 1.5
-omni_range = 7.5
-omni_attenuation = 1.3
+light_energy = 1.875
+omni_range = 9.0
 
-[node name="@OmniLight3D@138" type="OmniLight3D" parent="Lights" unique_id=627879074]
+[node name="@OmniLight3D@138" type="OmniLight3D" parent="Lights" unique_id=391252950]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.7500005, 2.55, -6.7499995)
 light_color = Color(1, 0.9019608, 0.8235294, 1)
-light_energy = 1.5
-omni_range = 7.5
-omni_attenuation = 1.3
+light_energy = 1.875
+omni_range = 9.0
 
-[node name="@OmniLight3D@139" type="OmniLight3D" parent="Lights" unique_id=635572928]
+[node name="@OmniLight3D@139" type="OmniLight3D" parent="Lights" unique_id=1516189116]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.75, 2.55, 6.75)
 light_color = Color(1, 0.9019608, 0.8235294, 1)
-light_energy = 1.5
-omni_range = 7.5
-omni_attenuation = 1.3
+light_energy = 1.875
+omni_range = 9.0
 
-[node name="@OmniLight3D@140" type="OmniLight3D" parent="Lights" unique_id=97175307]
+[node name="@OmniLight3D@140" type="OmniLight3D" parent="Lights" unique_id=1264482176]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 6.8, 0)
 light_color = Color(0.9529412, 0.9372549, 0.9098039, 1)
-light_energy = 3.2
-omni_range = 17.0
-omni_attenuation = 1.3
+light_energy = 4.0
+omni_range = 20.4
 
-[node name="@OmniLight3D@141" type="OmniLight3D" parent="Lights" unique_id=1307094926]
+[node name="@OmniLight3D@141" type="OmniLight3D" parent="Lights" unique_id=2102398575]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3, 0)
 light_color = Color(1, 0.8509804, 0.7490196, 1)
-light_energy = 0.9
-omni_range = 9.0
-omni_attenuation = 1.3
+light_energy = 1.125
+omni_range = 10.8
 
-[node name="@OmniLight3D@223" type="OmniLight3D" parent="Lights" unique_id=1031115164]
+[node name="@OmniLight3D@223" type="OmniLight3D" parent="Lights" unique_id=685926475]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 17.1, 1.6, 0)
 light_color = Color(1, 0.5411765, 0.2901961, 1)
-light_energy = 0.9
-omni_range = 4.5
-omni_attenuation = 1.3
+light_energy = 1.125
+omni_range = 5.4
 
-[node name="@OmniLight3D@224" type="OmniLight3D" parent="Lights" unique_id=320123406]
+[node name="@OmniLight3D@224" type="OmniLight3D" parent="Lights" unique_id=558593609]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 17.1, 4.9, 0)
 light_color = Color(1, 0.5411765, 0.2901961, 1)
-light_energy = 0.7
-omni_range = 4.0
-omni_attenuation = 1.3
+light_energy = 0.875
+omni_range = 4.8
 
-[node name="@OmniLight3D@260" type="OmniLight3D" parent="Lights" unique_id=1863422371]
+[node name="@OmniLight3D@260" type="OmniLight3D" parent="Lights" unique_id=2085299449]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.5, 2.4, 0)
 light_color = Color(1, 0.9019608, 0.8235294, 1)
-light_energy = 1.5
-omni_range = 8.5
-omni_attenuation = 1.3
+light_energy = 1.875
+omni_range = 10.2
 
-[node name="@OmniLight3D@261" type="OmniLight3D" parent="Lights" unique_id=1503016761]
+[node name="@OmniLight3D@261" type="OmniLight3D" parent="Lights" unique_id=1826103479]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.5, 5.9, 0)
 light_color = Color(1, 0.9019608, 0.8235294, 1)
-light_energy = 1.4
-omni_range = 8.5
-omni_attenuation = 1.3
+light_energy = 1.75
+omni_range = 10.2
 
-[node name="@OmniLight3D@320" type="OmniLight3D" parent="Lights" unique_id=1685419015]
+[node name="@OmniLight3D@320" type="OmniLight3D" parent="Lights" unique_id=1090313271]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7.4746475e-07, 1.6, -17.1)
 light_color = Color(1, 0.5411765, 0.2901961, 1)
-light_energy = 0.9
-omni_range = 4.5
-omni_attenuation = 1.3
+light_energy = 1.125
+omni_range = 5.4
 
-[node name="@OmniLight3D@321" type="OmniLight3D" parent="Lights" unique_id=1847310215]
+[node name="@OmniLight3D@321" type="OmniLight3D" parent="Lights" unique_id=987856654]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7.4746475e-07, 4.9, -17.1)
 light_color = Color(1, 0.5411765, 0.2901961, 1)
-light_energy = 0.7
-omni_range = 4.0
-omni_attenuation = 1.3
+light_energy = 0.875
+omni_range = 4.8
 
-[node name="@OmniLight3D@357" type="OmniLight3D" parent="Lights" unique_id=1052454789]
+[node name="@OmniLight3D@357" type="OmniLight3D" parent="Lights" unique_id=1450545894]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.9010375e-07, 2.4, -13.5)
 light_color = Color(1, 0.9019608, 0.8235294, 1)
-light_energy = 1.5
-omni_range = 8.5
-omni_attenuation = 1.3
+light_energy = 1.875
+omni_range = 10.2
 
-[node name="@OmniLight3D@358" type="OmniLight3D" parent="Lights" unique_id=277689472]
+[node name="@OmniLight3D@358" type="OmniLight3D" parent="Lights" unique_id=489412555]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.9010375e-07, 5.9, -13.5)
 light_color = Color(1, 0.9019608, 0.8235294, 1)
-light_energy = 1.4
-omni_range = 8.5
-omni_attenuation = 1.3
+light_energy = 1.75
+omni_range = 10.2
 
-[node name="@OmniLight3D@417" type="OmniLight3D" parent="Lights" unique_id=1359587920]
+[node name="@OmniLight3D@417" type="OmniLight3D" parent="Lights" unique_id=2069820859]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -17.1, 1.6, 1.4949295e-06)
 light_color = Color(1, 0.5411765, 0.2901961, 1)
-light_energy = 0.9
-omni_range = 4.5
-omni_attenuation = 1.3
+light_energy = 1.125
+omni_range = 5.4
 
-[node name="@OmniLight3D@418" type="OmniLight3D" parent="Lights" unique_id=1823753112]
+[node name="@OmniLight3D@418" type="OmniLight3D" parent="Lights" unique_id=1624633558]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -17.1, 4.9, 1.4949295e-06)
 light_color = Color(1, 0.5411765, 0.2901961, 1)
-light_energy = 0.7
-omni_range = 4.0
-omni_attenuation = 1.3
+light_energy = 0.875
+omni_range = 4.8
 
-[node name="@OmniLight3D@454" type="OmniLight3D" parent="Lights" unique_id=860677292]
+[node name="@OmniLight3D@454" type="OmniLight3D" parent="Lights" unique_id=1452241512]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -13.5, 2.4, 1.1802075e-06)
 light_color = Color(1, 0.9019608, 0.8235294, 1)
-light_energy = 1.5
-omni_range = 8.5
-omni_attenuation = 1.3
+light_energy = 1.875
+omni_range = 10.2
 
-[node name="@OmniLight3D@455" type="OmniLight3D" parent="Lights" unique_id=1763378210]
+[node name="@OmniLight3D@455" type="OmniLight3D" parent="Lights" unique_id=631173142]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -13.5, 5.9, 1.1802075e-06)
 light_color = Color(1, 0.9019608, 0.8235294, 1)
-light_energy = 1.4
-omni_range = 8.5
-omni_attenuation = 1.3
+light_energy = 1.75
+omni_range = 10.2
 
-[node name="@OmniLight3D@514" type="OmniLight3D" parent="Lights" unique_id=1065684660]
+[node name="@OmniLight3D@514" type="OmniLight3D" parent="Lights" unique_id=1040297579]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.0391546e-07, 1.6, 17.1)
 light_color = Color(1, 0.5411765, 0.2901961, 1)
-light_energy = 0.9
-omni_range = 4.5
-omni_attenuation = 1.3
+light_energy = 1.125
+omni_range = 5.4
 
-[node name="@OmniLight3D@515" type="OmniLight3D" parent="Lights" unique_id=157587621]
+[node name="@OmniLight3D@515" type="OmniLight3D" parent="Lights" unique_id=1634432838]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.0391546e-07, 4.9, 17.1)
 light_color = Color(1, 0.5411765, 0.2901961, 1)
-light_energy = 0.7
-omni_range = 4.0
-omni_attenuation = 1.3
+light_energy = 0.875
+omni_range = 4.8
 
-[node name="@OmniLight3D@551" type="OmniLight3D" parent="Lights" unique_id=1657607414]
+[node name="@OmniLight3D@551" type="OmniLight3D" parent="Lights" unique_id=179267506]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.6098589e-07, 2.4, 13.5)
 light_color = Color(1, 0.9019608, 0.8235294, 1)
-light_energy = 1.5
-omni_range = 8.5
-omni_attenuation = 1.3
+light_energy = 1.875
+omni_range = 10.2
 
-[node name="@OmniLight3D@552" type="OmniLight3D" parent="Lights" unique_id=1782924493]
+[node name="@OmniLight3D@552" type="OmniLight3D" parent="Lights" unique_id=34756401]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.6098589e-07, 5.9, 13.5)
 light_color = Color(1, 0.9019608, 0.8235294, 1)
-light_energy = 1.4
-omni_range = 8.5
-omni_attenuation = 1.3
+light_energy = 1.75
+omni_range = 10.2
 
-[node name="Space" type="Node3D" parent="." unique_id=33818529]
+[node name="Space" type="Node3D" parent="." unique_id=1361299569]
 
-[node name="Planet" type="MeshInstance3D" parent="Space" unique_id=850894722]
+[node name="Planet" type="MeshInstance3D" parent="Space" unique_id=1003989592]
 transform = Transform3D(0.7316876, 0.10266237, 0.6738647, 0.18662454, 0.9206478, -0.3428978, -0.6555948, 0.3766538, 0.6544673, 248.69733, -200.56236, -240.67485)
 cast_shadow = 0
 mesh = SubResource("SphereMesh_d2ecf")
 
-[node name="Atmosphere" type="MeshInstance3D" parent="Space" unique_id=1404131922]
+[node name="Atmosphere" type="MeshInstance3D" parent="Space" unique_id=407069077]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 248.69733, -200.56236, -240.67485)
 cast_shadow = 0
 mesh = SubResource("SphereMesh_4rqar")
 
-[node name="Asteroid" type="MeshInstance3D" parent="Space" unique_id=508045837]
+[node name="Asteroid" type="MeshInstance3D" parent="Space" unique_id=501875286]
 transform = Transform3D(-2.1601028, 0.13336518, -0.21957825, 0.499292, -0.36683246, -0.8277221, -0.3237894, -1.455388, 0.18850727, -10.103831, 28.050386, 59.065895)
 cast_shadow = 0
 mesh = SubResource("SphereMesh_qsop2")
 
-[node name="@MeshInstance3D@565" type="MeshInstance3D" parent="Space" unique_id=1437393174]
+[node name="@MeshInstance3D@565" type="MeshInstance3D" parent="Space" unique_id=1533543834]
 transform = Transform3D(1.1681361, -0.5813957, -1.0428921, -0.44272017, -1.4882115, 0.4202115, -1.2235429, -0.016581409, -1.147713, -61.199745, 8.412119, -8.274393)
 cast_shadow = 0
 mesh = SubResource("SphereMesh_2ul08")
 
-[node name="@MeshInstance3D@566" type="MeshInstance3D" parent="Space" unique_id=2065603116]
+[node name="@MeshInstance3D@566" type="MeshInstance3D" parent="Space" unique_id=574689520]
 transform = Transform3D(2.2383301, -0.4393923, 0.29481664, -1.1209695, -0.94497997, 0.5568735, 0.06419601, -1.1805817, -0.55546725, -24.095842, 16.523876, 42.56216)
 cast_shadow = 0
 mesh = SubResource("SphereMesh_dbsia")
 
-[node name="@MeshInstance3D@567" type="MeshInstance3D" parent="Space" unique_id=82002801]
+[node name="@MeshInstance3D@567" type="MeshInstance3D" parent="Space" unique_id=193189012]
 transform = Transform3D(0.6341591, 0.21610655, 1.8836048, 1.4501722, -0.40525004, -0.5808352, 0.4970349, 0.90664953, -0.7085901, -14.431916, 11.927207, -33.836334)
 cast_shadow = 0
 mesh = SubResource("SphereMesh_8youp")
 
-[node name="@MeshInstance3D@568" type="MeshInstance3D" parent="Space" unique_id=996082300]
+[node name="@MeshInstance3D@568" type="MeshInstance3D" parent="Space" unique_id=124012377]
 transform = Transform3D(0.16184053, -0.7537988, -0.628897, -0.5171163, 0.14915003, -2.058182, 1.071032, 0.18591703, -0.8987017, -22.44377, 7.955121, 36.6235)
 cast_shadow = 0
 mesh = SubResource("SphereMesh_bkh1k")
 
-[node name="@MeshInstance3D@569" type="MeshInstance3D" parent="Space" unique_id=265470938]
+[node name="@MeshInstance3D@569" type="MeshInstance3D" parent="Space" unique_id=374727892]
 transform = Transform3D(0.21702284, 1.4141698, -0.28924218, 0.29680672, 0.09260939, 2.1321495, 0.94919056, -0.3522941, -0.60057914, -56.18228, 31.911613, -47.10048)
 cast_shadow = 0
 mesh = SubResource("SphereMesh_nd14n")
 
-[node name="@MeshInstance3D@570" type="MeshInstance3D" parent="Space" unique_id=2070284108]
+[node name="@MeshInstance3D@570" type="MeshInstance3D" parent="Space" unique_id=1583811883]
 transform = Transform3D(0.043704927, -0.43172893, -0.9288385, 2.2733455, 0.06605638, -0.027744675, 0.18466064, -0.7110356, 0.5613977, -39.94225, 26.34566, -52.845528)
 cast_shadow = 0
 mesh = SubResource("SphereMesh_n414b")
 
-[node name="@MeshInstance3D@571" type="MeshInstance3D" parent="Space" unique_id=514607202]
+[node name="@MeshInstance3D@571" type="MeshInstance3D" parent="Space" unique_id=1335520808]
 transform = Transform3D(-0.27946848, -0.6504282, 0.13164867, 0.40638822, -0.11178016, -0.86720043, 2.166349, -0.0629391, 0.17966251, 39.138676, 42.5423, -11.267527)
 cast_shadow = 0
 mesh = SubResource("SphereMesh_lwfx3")
 
-[node name="@MeshInstance3D@572" type="MeshInstance3D" parent="Space" unique_id=508854736]
+[node name="@MeshInstance3D@572" type="MeshInstance3D" parent="Space" unique_id=132161008]
 transform = Transform3D(-0.77430767, -1.5997417, -0.16262114, 0.79540133, -0.004059585, -1.4028757, 2.1448722, -0.57600784, 0.46153346, 62.054897, 21.201134, 42.103477)
 cast_shadow = 0
 mesh = SubResource("SphereMesh_yq8ma")
 
-[node name="@MeshInstance3D@573" type="MeshInstance3D" parent="Space" unique_id=1375035139]
+[node name="@MeshInstance3D@573" type="MeshInstance3D" parent="Space" unique_id=114550588]
 transform = Transform3D(1.2939768, -0.3100553, 0.05917928, -0.013367088, 0.11918037, 0.84881574, -0.56327224, -0.7151027, 0.115806215, 44.14339, 29.044764, -16.115885)
 cast_shadow = 0
 mesh = SubResource("SphereMesh_j3h2i")
 
-[node name="@MeshInstance3D@574" type="MeshInstance3D" parent="Space" unique_id=115514729]
+[node name="@MeshInstance3D@574" type="MeshInstance3D" parent="Space" unique_id=937946445]
 transform = Transform3D(0.51685816, -0.83371353, 0.9663339, -0.31137243, -1.0530092, -0.91985685, 0.7048711, 0.1461737, -1.1149211, 13.074718, 9.439721, 36.52758)
 cast_shadow = 0
 mesh = SubResource("SphereMesh_jlmgf")
 
-[node name="@MeshInstance3D@575" type="MeshInstance3D" parent="Space" unique_id=1438691476]
+[node name="@MeshInstance3D@575" type="MeshInstance3D" parent="Space" unique_id=419774302]
 transform = Transform3D(1.1784979, -0.82908905, 0.02157666, -0.10227662, -0.070804745, 1.0712601, -0.93300056, -1.0394828, -0.09017876, -53.26751, -2.74883, -48.588192)
 cast_shadow = 0
 mesh = SubResource("SphereMesh_pnk51")
 
-[node name="@MeshInstance3D@576" type="MeshInstance3D" parent="Space" unique_id=1572566969]
+[node name="@MeshInstance3D@576" type="MeshInstance3D" parent="Space" unique_id=75469536]
 transform = Transform3D(0.3898767, -0.074661046, -1.9084121, -0.32190877, -1.2426939, 0.00461966, -1.4220791, 0.26083323, -0.5242554, 3.835552, 33.96144, -54.498978)
 cast_shadow = 0
 mesh = SubResource("SphereMesh_rhfrh")
 
-[node name="@MeshInstance3D@577" type="MeshInstance3D" parent="Space" unique_id=1033380602]
+[node name="@MeshInstance3D@577" type="MeshInstance3D" parent="Space" unique_id=1587180350]
 transform = Transform3D(-0.54704595, 0.60874087, -1.0489846, -0.43077913, 0.24123918, 2.0739133, 1.0049531, 0.43477648, 0.31798086, -57.063606, -4.9469104, -55.055206)
 cast_shadow = 0
 mesh = SubResource("SphereMesh_884kc")
 
-[node name="SpawnPoints" type="Node3D" parent="." unique_id=388294662]
+[node name="SpawnPoints" type="Node3D" parent="." unique_id=1327973888]
 
-[node name="Spawn0" type="Marker3D" parent="SpawnPoints" unique_id=319846515 groups=["spawn_points"]]
+[node name="Spawn0" type="Marker3D" parent="SpawnPoints" unique_id=1581621109 groups=["spawn_points"]]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 16.2, 0.03, -1.6)
 
-[node name="Spawn1" type="Marker3D" parent="SpawnPoints" unique_id=2111084114 groups=["spawn_points"]]
+[node name="Spawn1" type="Marker3D" parent="SpawnPoints" unique_id=1544023043 groups=["spawn_points"]]
 transform = Transform3D(1.1924881e-08, 0, -1, 0, 1, 0, 1, 0, 1.1924881e-08, -16.2, 0.03, 1.6000015)
 
-[node name="Spawn2" type="Marker3D" parent="SpawnPoints" unique_id=2117131951 groups=["spawn_points"]]
+[node name="Spawn2" type="Marker3D" parent="SpawnPoints" unique_id=1490914802 groups=["spawn_points"]]
 transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, -1.6000007, 0.03, -16.2)
 
-[node name="Spawn3" type="Marker3D" parent="SpawnPoints" unique_id=248168757 groups=["spawn_points"]]
+[node name="Spawn3" type="Marker3D" parent="SpawnPoints" unique_id=1906314679 groups=["spawn_points"]]
 transform = Transform3D(1, 0, 1.7484555e-07, 0, 1, 0, -1.7484555e-07, 0, 1, 1.6000003, 0.03, 16.2)
 
-[node name="Spawn4" type="Marker3D" parent="SpawnPoints" unique_id=1090458102 groups=["spawn_points"]]
+[node name="Spawn4" type="Marker3D" parent="SpawnPoints" unique_id=2114599148 groups=["spawn_points"]]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 16.8, 3.23, -0.8)
 
-[node name="Spawn5" type="Marker3D" parent="SpawnPoints" unique_id=1237302297 groups=["spawn_points"]]
+[node name="Spawn5" type="Marker3D" parent="SpawnPoints" unique_id=421072930 groups=["spawn_points"]]
 transform = Transform3D(1.1924881e-08, 0, -1, 0, 1, 0, 1, 0, 1.1924881e-08, -16.8, 3.23, 0.8000015)
 
-[node name="Spawn6" type="Marker3D" parent="SpawnPoints" unique_id=1500295477 groups=["spawn_points"]]
+[node name="Spawn6" type="Marker3D" parent="SpawnPoints" unique_id=1827029657 groups=["spawn_points"]]
 transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, -0.8000007, 3.23, -16.8)
 
-[node name="Spawn7" type="Marker3D" parent="SpawnPoints" unique_id=953266932 groups=["spawn_points"]]
+[node name="Spawn7" type="Marker3D" parent="SpawnPoints" unique_id=719054899 groups=["spawn_points"]]
 transform = Transform3D(1, 0, 1.7484555e-07, 0, 1, 0, -1.7484555e-07, 0, 1, 0.8000002, 3.23, 16.8)
 
-[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=506691565]
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=1236522140]
 environment = SubResource("Environment_ybcfj")
 
-[node name="StarLight" type="DirectionalLight3D" parent="." unique_id=2019350944]
+[node name="StarLight" type="DirectionalLight3D" parent="." unique_id=468295392]
 transform = Transform3D(-0.6277525, 0.2743735, -0.7284546, 0, 0.9358201, 0.35247803, 0.77841306, 0.22126895, -0.5874634, 0, 0, 0)
 light_color = Color(1, 0.9098039, 0.8156863, 1)
-light_energy = 0.75
+light_energy = 0.95
 shadow_enabled = true
+shadow_opacity = 0.75
+shadow_blur = 2.5
 directional_shadow_max_distance = 60.0
 
-[node name="MenuCamera" type="Camera3D" parent="." unique_id=296415782]
+[node name="MenuCamera" type="Camera3D" parent="." unique_id=1288764048]
 transform = Transform3D(0.7525767, 0.19253018, -0.62973046, 0, 0.95630383, 0.29237485, 0.6585046, -0.2200345, 0.719692, -6.9, 5.1, 7.1)
 fov = 70.0
 
-[node name="Visuals" type="Node3D" parent="." unique_id=1881249104 instance=ExtResource("7_1lxpb")]
+[node name="Visuals" type="Node3D" parent="." unique_id=1981752335 instance=ExtResource("7_1lxpb")]

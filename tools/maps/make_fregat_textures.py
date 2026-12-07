@@ -81,7 +81,7 @@ for i, y in enumerate((0, 256)):
         x0 = (j * 256 + (0 if i == 0 else 256)) % N
         m = (yy >= y) & (yy < y + 256) & (((xx - x0) % N) < 256)
         plate[m] = rng.uniform(-0.03, 0.03)
-alb = 0.86 + plate + (n1 - 0.5) * 0.10 + (n2 - 0.5) * 0.04 - (1 - h) * 0.45
+alb = 0.92 + plate * 0.6 + (n1 - 0.5) * 0.05 + (n2 - 0.5) * 0.02 - (1 - h) * 0.22
 save("hull", alb, h * 0.6 + n2 * 0.02, 3.0)
 
 # floor: 1 m tiles with bolts and wear
@@ -92,7 +92,7 @@ for i in range(2):
     for j in range(2):
         plate[i * 256:(i + 1) * 256, j * 256:(j + 1) * 256] = rng.uniform(-0.04, 0.04)
 wear = noise(8) * noise(32, 2)
-alb = 0.82 + plate + (n1 - 0.5) * 0.14 + (wear - 0.25) * 0.12 - (1 - np.minimum(h, 1)) * 0.5
+alb = 0.9 + plate * 0.6 + (n1 - 0.5) * 0.06 + (wear - 0.25) * 0.05 - (1 - np.minimum(h, 1)) * 0.25
 save("floor", alb, np.minimum(h, 1.15) * 0.6 + n2 * 0.03, 3.0)
 
 # crate: panel border and cross ribs, 1 m repeat
@@ -102,7 +102,7 @@ for k in (0, 256):
     b = np.minimum(np.minimum((xx - k) % 256, 255 - (xx - k) % 256), np.minimum(yy % 256, 255 - yy % 256))
     h = np.where(b < 18, 1.0, h)
     h = np.where((b >= 18) & (b < 21), 0.6, h)
-alb = 0.9 + (n1 - 0.5) * 0.12 - (1 - h) * 0.3 + (h - 0.8) * 0.25
+alb = 0.92 + (n1 - 0.5) * 0.06 - (1 - h) * 0.15 + (h - 0.8) * 0.15
 save("crate", alb, h + n2 * 0.02, 4.0)
 
 # plain metal: subtle brushed noise, for trims, rails and pillars
