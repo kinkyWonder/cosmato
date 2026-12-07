@@ -66,6 +66,7 @@ jobs:
           python3 tools/check_server_rooms.py --godot "$GODOT_BIN"
           python3 tools/check_medkits_network.py
           python3 tools/check_loadouts_network.py
+          "$GODOT_BIN" --headless --path . --script res://tools/verify_avatars.gd
           "$GODOT_BIN" --headless --path . --script res://tools/optic_checks.gd
           "$GODOT_BIN" --headless --path . --script res://tools/optic_checks.gd -- --touch-preview
           "$GODOT_BIN" --headless --path . --script res://tools/touch_interaction_checks.gd -- --touch-preview
