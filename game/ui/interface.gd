@@ -15,6 +15,7 @@ signal touch_settings_changed(look_sensitivity: float, button_scale: float, opac
 signal audio_changed(master: float, effects: float)
 signal third_person_changed(enabled: bool)
 signal nickname_submitted(text: String)
+signal theme_changed(theme_id: String)
 
 const LanDiscovery := preload("res://game/network/lan_discovery.gd")
 const Catalog := preload("res://game/items/item_catalog.gd")
@@ -27,6 +28,7 @@ const Models := preload("res://game/player/models.gd")
 const AmmoGauge := preload("res://game/ui/ammo_gauge.gd")
 const ItemIcon := preload("res://game/ui/item_icon.gd")
 const TouchControls := preload("res://game/ui/touch_controls.gd")
+const MobileTheme := preload("res://game/ui/mobile_theme.gd")
 const BodyStatus := preload("res://game/ui/body_status.gd")
 const RoomSound := preload("res://game/audio/room_sound.gd")
 const Profile := preload("res://game/session/profile.gd")
@@ -107,6 +109,10 @@ var nickname_edit: LineEdit
 var nickname_status: Label
 var address_rows: VBoxContainer
 var menu_name: Label
+var cards: Array[VBoxContainer] = []
+var mobile_theme := MobileTheme.DEFAULT_THEME
+var theme_buttons: Dictionary[String, Button] = {}
+var preview_view: SubViewportContainer
 
 
 func _ready() -> void:
@@ -138,7 +144,14 @@ func enable_touch() -> void:
 		return
 	touch = TouchControls.new()
 	touch.hotbar = hotbar
+	touch.status_panel = body_status
+	body_status.expanded_scale = 0.58
+	body_status.list_width = 210.0
+	body_status.set_expanded(body_status.expanded)
 	hud.add_child(touch)
+	for button: Button in theme_buttons.values():
+		button.get_parent().show()
+	set_mobile_theme(mobile_theme)
 	touch_category.show()
 	direct_address.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_URL
 	chat_view.entry.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_DEFAULT
@@ -264,9 +277,11 @@ func _fit_layout() -> void:
 	var needed := 24.0 + float(menu_columns.get_theme_constant("separation"))
 	for child in menu_columns.get_children():
 		needed += (child as Control).get_combined_minimum_size().x
-	var stack := width < needed
+	var stack := width < needed or touch != null
 	if menu_columns.vertical != stack:
 		menu_columns.vertical = stack
+	if touch:
+		_fit_mobile_menus()
 	for center in scroll_centers:
 		_fit_center(center)
 	_fit_hud()
@@ -298,7 +313,7 @@ func _fit_hud() -> void:
 		hotbar.offset_bottom = hotbar.offset_top + SLOT_SIZE
 	hotbar.offset_left = middle - view.x * 0.5 - width / 2.0
 	hotbar.offset_right = hotbar.offset_left + width
-	chat_view.position = safe.position + Vector2(20, 20)
+	_place_status()
 	_place_magazines()
 
 
@@ -413,6 +428,7 @@ func _build_menu() -> void:
 
 func _build_preview(parent: Container) -> void:
 	var view := SubViewportContainer.new()
+	preview_view = view
 	view.custom_minimum_size = Vector2(340, 300)
 	view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	view.stretch = true
@@ -482,12 +498,49 @@ func _build_hud() -> void:
 # The body panel takes the top-left corner; the chat starts right below it.
 func _place_status() -> void:
 	var corner := status_corner()
+	if touch and body_status.expanded:
+		# On narrow phones the slots sit at the top; open the panel below them.
+		var hot := Rect2(hotbar.position, hotbar.size)
+		if Rect2(corner, body_status.size).intersects(hot.grow(6.0)):
+			corner.y = hot.end.y + 10.0
 	body_status.position = corner
 	chat_view.position = Vector2(corner.x, corner.y + body_status.size.y + 10.0)
 
 
 func status_corner() -> Vector2:
+	if touch:
+		return touch.safe_rect().position + Vector2(20, 20)
 	return Vector2(20, 20)
+
+
+# Phones: menus fill the safe area, cards take the safe width up to a
+# comfortable maximum, and the pilot preview shrinks to leave room.
+func _fit_mobile_menus() -> void:
+	var safe := touch.safe_rect()
+	for layer in [main_menu, overlay, settings_layer, loading_layer]:
+		layer.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		layer.position = safe.position
+		layer.size = safe.size
+	var width := clampf(safe.size.x - 2.0 * MobileTheme.CARD_MARGIN - 32.0, 280.0, 640.0)
+	for column in cards:
+		column.custom_minimum_size.x = width
+	if preview_view:
+		preview_view.custom_minimum_size = Vector2(minf(width, 340.0), clampf(safe.size.y * 0.28, 140.0, 260.0))
+	for center in scroll_centers:
+		_fit_center(center)
+
+
+func set_mobile_theme(theme_id: String) -> void:
+	mobile_theme = theme_id if MobileTheme.valid(theme_id) else MobileTheme.DEFAULT_THEME
+	for id: String in theme_buttons:
+		theme_buttons[id].set_pressed_no_signal(id == mobile_theme)
+	if not touch:
+		return
+	var colors := MobileTheme.theme_of(mobile_theme)
+	for layer in [main_menu, overlay, settings_layer, loading_layer]:
+		MobileTheme.apply(layer, colors)
+	chat_view.set_meta("mobile_skip", true)
+	_fit_layout()
 
 
 func set_body_expanded(value: bool) -> void:
@@ -641,6 +694,20 @@ func _build_settings() -> void:
 		slider.value_changed.connect(func(_value: float):
 			_show_touch_values()
 			touch_settings_changed.emit(touch_look_slider.value, touch_scale_slider.value, touch_opacity_slider.value))
+	_label(touch_card, "Цветовая тема", 16, MUTED)
+	var themes := HFlowContainer.new()
+	themes.add_theme_constant_override("h_separation", 10)
+	themes.add_theme_constant_override("v_separation", 10)
+	touch_card.add_child(themes)
+	for entry: Dictionary in MobileTheme.THEMES:
+		var choice := _button(themes, entry.name)
+		choice.toggle_mode = true
+		choice.custom_minimum_size.x = 150
+		var id: String = entry.id
+		choice.pressed.connect(func():
+			set_mobile_theme(id)
+			theme_changed.emit(id))
+		theme_buttons[id] = choice
 	_label(touch_card, "Левый палец — джойстик движения, правая часть экрана — обзор.\nБег, присед и прицел включаются и выключаются касанием.", 14, MUTED).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_button(touch_card, "Назад").pressed.connect(_show_settings_categories)
 
@@ -1017,6 +1084,7 @@ func _layer() -> Control:
 func _shade(parent: Control, color: Color) -> void:
 	var shade := ColorRect.new()
 	shade.color = color
+	shade.set_meta("shade", "overlay" if color.a < 0.99 else "solid")
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -1028,8 +1096,11 @@ func _card(parent: Container, width: float) -> VBoxContainer:
 	for side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
 		style.set_content_margin(side, 25.0)
 	panel.add_theme_stylebox_override("panel", style)
+	panel.set_meta("card", true)
 	parent.add_child(panel)
 	var column := VBoxContainer.new()
+	column.set_meta("card_column", true)
+	cards.append(column)
 	column.custom_minimum_size.x = width
 	column.add_theme_constant_override("separation", 11)
 	panel.add_child(column)
@@ -1041,6 +1112,7 @@ func _label(parent: Container, value: String, size: int, color := TEXT) -> Label
 	label.text = value
 	label.add_theme_font_size_override("font_size", size)
 	label.add_theme_color_override("font_color", color)
+	label.set_meta("role", "accent" if color == ACCENT else "muted" if color == MUTED else "text")
 	parent.add_child(label)
 	return label
 
@@ -1066,6 +1138,7 @@ func _button(parent: Container, value: String, primary := false) -> Button:
 	button.add_theme_stylebox_override("focus", _style(Color.TRANSPARENT, ACCENT))
 	button.add_theme_stylebox_override("disabled", _style(PANEL, BORDER))
 	button.pressed.connect(func(): RoomSound.ui_click())
+	button.set_meta("primary", primary)
 	parent.add_child(button)
 	return button
 

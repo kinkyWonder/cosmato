@@ -49,6 +49,7 @@ var effects_volume := 1.0
 var third_person := false
 var body_expanded := false
 var nickname := ""
+var mobile_theme := "ocean"
 var loading := false
 var prewarm: Prewarm
 
@@ -78,6 +79,7 @@ func _ready() -> void:
 	ui.audio_changed.connect(_set_audio)
 	ui.third_person_changed.connect(_set_third_person)
 	ui.nickname_submitted.connect(_set_nickname)
+	ui.theme_changed.connect(_set_mobile_theme)
 	ui.chat_view.submitted.connect(_send_chat)
 	ui.touch_settings_changed.connect(_set_touch_settings)
 	if ui.touch:
@@ -459,12 +461,16 @@ func _load_settings() -> void:
 		var panel: Variant = settings.get_value("hud", "body_expanded", false)
 		body_expanded = panel is bool and panel
 		nickname = Profile.sanitize(str(settings.get_value("profile", "nickname", "")))
+		# Configs before the mobile themes have no touch/theme key; use the default.
+		mobile_theme = str(settings.get_value("touch", "theme", mobile_theme))
 	controls.load_bindings(settings)
 	RoomSound.set_volumes(master_volume, effects_volume)
 	ui.set_audio(master_volume, effects_volume)
 	ui.set_third_person(third_person)
 	ui.set_body_expanded(body_expanded)
 	ui.set_nickname(nickname)
+	ui.set_mobile_theme(mobile_theme)
+	mobile_theme = ui.mobile_theme
 	ui.refresh_bindings()
 	ui.set_sensitivity(sensitivity)
 	ui.set_fov(field_of_view)
@@ -513,6 +519,12 @@ func _set_nickname(text: String) -> bool:
 	settings.set_value("profile", "nickname", nickname)
 	_save_settings()
 	return true
+
+
+func _set_mobile_theme(theme_id: String) -> void:
+	mobile_theme = ui.mobile_theme
+	settings.set_value("touch", "theme", mobile_theme)
+	_save_settings()
 
 
 func _set_third_person(enabled: bool) -> void:

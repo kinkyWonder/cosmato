@@ -35,6 +35,9 @@ const SHAPES := [
 ]
 
 var expanded := false
+# Touch screens use a tighter expanded panel so it stays clear of the buttons.
+var expanded_scale := EXPANDED_SCALE
+var list_width := LIST_WIDTH
 var mask := 0
 var severity := PackedFloat32Array()
 var wounds := PackedInt32Array()
@@ -65,9 +68,9 @@ func set_expanded(value: bool) -> void:
 
 
 func _fit() -> void:
-	var scale_value := EXPANDED_SCALE if expanded else COMPACT_SCALE
+	var scale_value := expanded_scale if expanded else COMPACT_SCALE
 	var figure := BASE * scale_value
-	var width := figure.x + PAD * 2.0 + (LIST_WIDTH if expanded else 0.0)
+	var width := figure.x + PAD * 2.0 + (list_width if expanded else 0.0)
 	var height := figure.y + PAD * 3.0 + BAR_HEIGHT + (14.0 if expanded else 0.0)
 	custom_minimum_size = Vector2(width, height)
 	size = custom_minimum_size
@@ -169,7 +172,7 @@ func report() -> PackedStringArray:
 
 
 func _draw() -> void:
-	var scale_value := EXPANDED_SCALE if expanded else COMPACT_SCALE
+	var scale_value := expanded_scale if expanded else COMPACT_SCALE
 	var figure := BASE * scale_value
 	var back := Rect2(Vector2.ZERO, size)
 	draw_rect(back, Color(0.07, 0.08, 0.09, 0.42 if expanded else 0.28), true)
@@ -205,7 +208,7 @@ func _draw() -> void:
 	var x := PAD * 2.0 + figure.x
 	var y := PAD + 12.0
 	for line in report():
-		draw_string(font, Vector2(x, y), line, HORIZONTAL_ALIGNMENT_LEFT, LIST_WIDTH - PAD, 13, Color(1, 1, 1, 0.9))
+		draw_string(font, Vector2(x, y), line, HORIZONTAL_ALIGNMENT_LEFT, list_width - PAD, 13, Color(1, 1, 1, 0.9))
 		y += 17.0
 		if y > size.y - 4.0:
 			break

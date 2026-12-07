@@ -23,32 +23,35 @@ const MARGIN := 14.0
 const STICK_RADIUS := 70.0
 const STICK_DEADZONE := 0.12
 const TOP_ROW := 88.0
+const ICON_DIR := "res://assets/ui/touch_icons/"
 
 enum Mode { HOLD, TOGGLE, TAP }
 enum Corner { BOTTOM_RIGHT, BOTTOM_LEFT, TOP_RIGHT }
 
 # Offsets are measured from a corner of the safe area at button scale 1.
 const BUTTONS := [
-	{"id": "fire", "action": "inventory_throw", "text": "Огонь", "mode": Mode.HOLD,
+	{"id": "fire", "icon": "fire", "action": "inventory_throw", "text": "Огонь", "mode": Mode.HOLD,
 		"corner": Corner.BOTTOM_RIGHT, "at": Vector2(-104, -128), "radius": 54.0},
-	{"id": "aim", "action": "weapon_aim", "text": "Прицел", "mode": Mode.TOGGLE,
+	{"id": "aim", "icon": "aim", "action": "weapon_aim", "text": "Прицел", "mode": Mode.TOGGLE,
 		"corner": Corner.BOTTOM_RIGHT, "at": Vector2(-104, -262), "radius": 38.0},
-	{"id": "reload", "action": "weapon_reload", "text": "Перезар.", "mode": Mode.HOLD,
+	{"id": "reload", "icon": "reload", "action": "weapon_reload", "text": "Перезар.", "mode": Mode.HOLD,
 		"corner": Corner.BOTTOM_RIGHT, "at": Vector2(-214, -230), "radius": 32.0},
-	{"id": "jump", "action": "jump", "text": "Прыжок", "mode": Mode.HOLD,
+	{"id": "jump", "icon": "jump", "action": "jump", "text": "Прыжок", "mode": Mode.HOLD,
 		"corner": Corner.BOTTOM_RIGHT, "at": Vector2(-228, -82), "radius": 40.0},
-	{"id": "pickup", "action": "inventory_pickup", "text": "Взять", "mode": Mode.HOLD,
+	{"id": "pickup", "icon": "pickup", "action": "inventory_pickup", "text": "Взять", "mode": Mode.HOLD,
 		"corner": Corner.BOTTOM_RIGHT, "at": Vector2(-318, -172), "radius": 31.0},
-	{"id": "crouch", "action": "crouch", "text": "Присесть", "mode": Mode.TOGGLE,
+	{"id": "crouch", "icon": "crouch", "action": "crouch", "text": "Присесть", "mode": Mode.TOGGLE,
 		"corner": Corner.BOTTOM_RIGHT, "at": Vector2(-344, -62), "radius": 32.0},
-	{"id": "drop", "action": "inventory_drop", "text": "Сбросить", "mode": Mode.HOLD,
+	{"id": "drop", "icon": "drop", "action": "inventory_drop", "text": "Сбросить", "mode": Mode.HOLD,
 		"corner": Corner.BOTTOM_RIGHT, "at": Vector2(-212, -336), "radius": 28.0},
-	{"id": "sprint", "action": "sprint", "text": "Бег", "mode": Mode.TOGGLE,
+	{"id": "sprint", "icon": "sprint", "action": "sprint", "text": "Бег", "mode": Mode.TOGGLE,
 		"corner": Corner.BOTTOM_LEFT, "at": Vector2(64, -292), "radius": 32.0},
-	{"id": "pause", "action": "game_pause", "text": "II", "mode": Mode.TAP,
+	{"id": "pause", "icon": "pause", "action": "game_pause", "text": "II", "mode": Mode.TAP,
 		"corner": Corner.TOP_RIGHT, "at": Vector2(-38, 38), "radius": 26.0},
-	{"id": "chat", "action": "chat_open", "text": "Чат", "mode": Mode.TAP,
+	{"id": "chat", "icon": "chat", "action": "chat_open", "text": "Чат", "mode": Mode.TAP,
 		"corner": Corner.TOP_RIGHT, "at": Vector2(-104, 38), "radius": 26.0},
+	{"id": "view", "icon": "view", "action": "camera_toggle", "text": "Вид", "mode": Mode.TAP,
+		"corner": Corner.TOP_RIGHT, "at": Vector2(-170, 38), "radius": 26.0},
 ]
 
 var playing := false
@@ -57,6 +60,10 @@ var opacity := DEFAULT_OPACITY
 var button_scale := DEFAULT_SCALE
 var hotbar: Control
 var fire_text := "Огонь"
+var fire_icon := "fire"
+var icons: Dictionary[String, Texture2D] = {}
+# The body panel in the top-left corner: a tap there opens or closes it.
+var status_panel: Control
 # Replaces the display safe area when set (headless layout checks).
 var safe_override := Rect2()
 
@@ -72,6 +79,10 @@ var look_finger := -1
 
 
 func _ready() -> void:
+	for name in ["fire", "throw", "action", "aim", "reload", "jump", "pickup", "crouch", "drop", "sprint", "pause", "chat", "close", "view"]:
+		var texture := load(ICON_DIR + name + ".svg") as Texture2D
+		if texture:
+			icons[name] = texture
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	resized.connect(layout)
@@ -97,9 +108,15 @@ func set_state(is_playing: bool, is_chat: bool) -> void:
 
 func set_item(kind: int) -> void:
 	match kind:
-		Catalog.Kind.PISTOL: fire_text = "Огонь"
-		Catalog.Kind.DYNAMITE: fire_text = "Бросок"
-		_: fire_text = "Действие"
+		Catalog.Kind.PISTOL:
+			fire_text = "Огонь"
+			fire_icon = "fire"
+		Catalog.Kind.DYNAMITE:
+			fire_text = "Бросок"
+			fire_icon = "throw"
+		_:
+			fire_text = "Действие"
+			fire_icon = "action"
 	queue_redraw()
 
 
@@ -207,6 +224,19 @@ func slot_at(point: Vector2) -> int:
 	return -1
 
 
+func _status_rect() -> Rect2:
+	var origin := get_global_transform().affine_inverse() * status_panel.global_position
+	return Rect2(origin, status_panel.size).grow(8.0)
+
+
+func icon_name(id: String) -> String:
+	if id == "fire":
+		return fire_icon
+	if id == "chat" and chat_mode:
+		return "close"
+	return str(_button(id).get("icon", ""))
+
+
 func _button_enabled(id: String) -> bool:
 	if chat_mode:
 		return id == "chat"
@@ -236,6 +266,10 @@ func _touch_began(index: int, point: Vector2) -> bool:
 		return true
 	if not playing:
 		return false
+	if status_panel and status_panel.is_visible_in_tree() and _status_rect().has_point(point):
+		Controls.touch_action("body_status", true)
+		Controls.touch_action("body_status", false)
+		return true
 	var slot := slot_at(point)
 	if slot >= 0:
 		var action := "inventory_slot_%d" % (slot + 1)
@@ -355,9 +389,14 @@ func _draw() -> void:
 		var lit := is_lit(id)
 		draw_circle(center, radius, Color(ACCENT if lit else INK, opacity * (0.85 if lit else 0.5)))
 		draw_arc(center, radius, 0.0, TAU, 40, Color(TEXT, opacity * 0.8), 2.0, true)
+		var color := Color(INK if lit else TEXT, minf(1.0, opacity + 0.3))
+		var icon: Texture2D = icons.get(icon_name(id))
+		if icon:
+			var side := radius * 1.08
+			draw_texture_rect(icon, Rect2(center - Vector2(side, side) * 0.5, Vector2(side, side)), false, color)
+			continue
 		var text: String = fire_text if id == "fire" else (("Закрыть" if chat_mode else "Чат") if id == "chat" else button.text)
 		var font_size := int(clampf(radius * 0.36, 10.0, 18.0))
 		var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size).x
-		var color := Color(INK if lit else TEXT, minf(1.0, opacity + 0.3))
 		draw_string(font, center + Vector2(-width * 0.5, font_size * 0.35), text,
 			HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
