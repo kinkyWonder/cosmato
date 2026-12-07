@@ -475,6 +475,8 @@ func _make_player(data: Dictionary) -> Node:
 	player.arena_spawn_at = player.position
 	player.arena_spawn_yaw = player.rotation.y
 	player.set_multiplayer_authority(data.peer_id)
+	if ui.touch and int(data.peer_id) == multiplayer.get_unique_id():
+		player.roll_started.connect(ui.touch.consume_crouch_toggle)
 	return player
 
 

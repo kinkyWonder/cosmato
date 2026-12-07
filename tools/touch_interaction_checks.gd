@@ -4,6 +4,8 @@ const Main := preload("res://game/session/main.tscn")
 const Player := preload("res://game/player/player.gd")
 const Catalog := preload("res://game/items/item_catalog.gd")
 const Limbs := preload("res://game/player/pilot_limbs.gd")
+const Move := preload("res://game/player/pilot_traversal.gd")
+const Controls := preload("res://game/ui/room_controls.gd")
 const Drop := preload("res://game/items/dropped_item.gd")
 
 var failures := 0
@@ -22,6 +24,13 @@ func expect(condition: bool, message: String) -> void:
 func frames(count: int) -> void:
 	for tick in range(count):
 		await physics_frame
+
+
+func touch_tap(touch: Control, button: String, finger: int) -> void:
+	touch._touch_began(finger, touch.centers[button])
+	await frames(2)
+	touch._touch_ended(finger)
+	await frames(2)
 
 
 func aim(player: Player, at: Vector3) -> void:
@@ -128,6 +137,22 @@ func run() -> void:
 	expect(not host.carrying_pilot, "releasing interaction lets go")
 	expect(not touch.centers.has("pickup") and not touch.centers.has("reload"), "legacy duplicate buttons removed")
 	expect(touch.centers.sprint.x > touch.stick_home.x, "sprint moved to the right of joystick centre")
+
+	aim(host, Vector3(9, 1.56, 4))
+	Controls.touch_move = Vector2(0, -1.0)
+	await touch_tap(touch, "sprint", 20)
+	await touch_tap(touch, "crouch", 21)
+	expect(host.traversal == Move.Mode.ROLL and not touch.latched.has("crouch"), "phone roll consumes crouch toggle")
+	Controls.touch_move = Vector2.ZERO
+	await touch_tap(touch, "sprint", 20)
+	await frames(48)
+	await touch_tap(touch, "jump", 22)
+	await touch_tap(touch, "jump", 22)
+	await frames(55)
+	expect(host.traversal == Move.Mode.DOWN, "double-tapping the phone jump button dives")
+	await touch_tap(touch, "jump", 22)
+	await frames(52)
+	expect(host.traversal == Move.Mode.NONE, "jump touch gets up again")
 
 	await create_timer(0.65).timeout
 	game._leave_room()

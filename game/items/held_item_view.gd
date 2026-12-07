@@ -3,6 +3,8 @@ extends Node3D
 const Catalog := preload("res://game/items/item_catalog.gd")
 const Models := preload("res://game/player/models.gd")
 const Motion := preload("res://game/items/item_motion.gd")
+const Traversal := preload("res://game/player/pilot_traversal.gd")
+const Limbs := preload("res://game/player/pilot_limbs.gd")
 
 var item: Node3D
 var kind := Catalog.Kind.NONE
@@ -35,6 +37,7 @@ func present(next_kind: int, pose: Transform3D, hand: int, two_hands: bool, visi
 	visible = visible_item and kind != Catalog.Kind.NONE and hand >= 0
 	if not visible:
 		return
+	item.visible = true
 	item.transform = pose
 	if kind == Catalog.Kind.DYNAMITE:
 		Motion.show_held_charge(item, phase, age)
@@ -85,3 +88,36 @@ func _fit(mesh: MeshInstance3D, a: Vector3, b: Vector3, length: float) -> void:
 func _hide_shadows(root: Node3D) -> void:
 	for child in root.find_children("*", "MeshInstance3D", true, false):
 		child.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+func present_traversal(mode: int, age: float, mask: int) -> void:
+	visible = true
+	if item:
+		item.visible = false
+	var t := Traversal.clock(mode, age)
+	for side in range(2):
+		var sign := side * 2.0 - 1.0
+		var spread := 0.22
+		var wrist := Vector3(sign * spread, -0.27, -0.40)
+		match mode:
+			Traversal.Mode.ROLL:
+				wrist = Vector3(sign * (0.25 - sin(t * PI) * 0.08), -0.47 + sin(t * PI) * 0.23, -0.26 - sin(t * PI) * 0.12)
+			Traversal.Mode.DIVE:
+				wrist = Vector3(sign * 0.24, lerpf(-0.49, -0.22, smoothstep(0.0, 0.8, t)), lerpf(-0.26, -0.52, smoothstep(0.0, 0.8, t)))
+			Traversal.Mode.SETTLE:
+				wrist = Vector3(sign * 0.24, -0.22 - 0.055 * sin(t * PI), lerpf(-0.52, -0.40, smoothstep(0.0, 1.0, t)))
+			Traversal.Mode.DOWN:
+				wrist.y += sin(age * 2.4) * 0.006
+			Traversal.Mode.RISE:
+				var push := smoothstep(0.0, 0.43, t)
+				wrist = Vector3(sign * (spread + 0.04 * push), lerpf(-0.27, -0.52, push), lerpf(-0.40, -0.26, push))
+		var loss := Limbs.loss(mask, side)
+		charge_grips[side].visible = false
+		sleeves[side].visible = loss != Limbs.Loss.WHOLE
+		forearms[side].visible = loss <= Limbs.Loss.TIP
+		hands[side].visible = loss == Limbs.Loss.INTACT
+		var shoulder := Vector3(sign * 0.25, -0.41, 0.02)
+		var elbow := Motion.elbow_at(shoulder, wrist, Vector3(sign * 0.65, -1.0, 0.1), 0.265, 0.26)
+		_fit(sleeves[side], shoulder, elbow, 0.26)
+		_fit(forearms[side], elbow, wrist, 0.25)
+		hands[side].position = wrist

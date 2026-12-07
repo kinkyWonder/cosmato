@@ -1,6 +1,9 @@
 extends SceneTree
 
 const Lan := preload("res://game/network/lan_discovery.gd")
+const Move := preload("res://game/player/pilot_traversal.gd")
+const Maps := preload("res://game/maps/map_catalog.gd")
+const Player := preload("res://game/player/player.gd")
 const Catalog := preload("res://game/items/item_catalog.gd")
 
 var failures := 0
@@ -24,12 +27,25 @@ func wait_for(check: Callable, seconds := 7.0) -> bool:
 	return false
 
 
+func jump() -> void:
+	Input.action_press("jump")
+	for tick in range(3):
+		await physics_frame
+	Input.action_release("jump")
+	for tick in range(3):
+		await physics_frame
+
+
 func run() -> void:
 	var game: Node = load("res://game/session/main.tscn").instantiate()
 	root.add_child(game)
 	await process_frame
 	var args := OS.get_cmdline_user_args()
-	var map_id := "fregat_f" if args.has("--fregat_f") else "fregat_h"
+	var map_id := "fregat_har"
+	for key: String in Maps.PATHS:
+		if args.has("--" + key):
+			map_id = key
+			break
 	var ui: Node = game.get_node("Interface")
 	if args.has("--host"):
 		ui.host_button.pressed.emit()
@@ -80,6 +96,19 @@ func run() -> void:
 		print("ROOM_FULL")
 		# Keep the server running longer than the overflow client's join
 		# timeout, so server exit cannot be mistaken for rejection.
+		if map_id == "cafeteria_har":
+			var actor: Player = game.local_player
+			expect(await wait_for(actor.is_on_floor, 2.0), "host settles on map floor")
+			await jump()
+			await jump()
+			expect(await wait_for(func() -> bool: return actor.traversal == Move.Mode.DOWN, 2.0), "host enters prone")
+			expect(await wait_for(func() -> bool:
+				for buddy: Player in game.players.get_children():
+					if buddy != actor and buddy.traversal == Move.Mode.DOWN:
+						return true
+				return false, 4.0), "host receives guest's dive and hold")
+			await jump()
+			expect(await wait_for(func() -> bool: return actor.traversal == Move.Mode.NONE, 2.0), "host stands")
 		await create_timer(11.0).timeout
 	else:
 		if args.has("--full"):
@@ -100,6 +129,23 @@ func run() -> void:
 			expect(game.arena.room == game.room, "guest UI and arena agree")
 			print("GUEST_READY")
 			expect(await wait_for(func() -> bool: return game.players.get_child_count() == 3), "guest sees three players")
+			if map_id == "cafeteria_har":
+				var actor: Player = game.local_player
+				var host: Player
+				for buddy: Player in game.players.get_children():
+					if buddy.get_multiplayer_authority() == 1:
+						host = buddy
+						break
+				expect(host != null and await wait_for(func() -> bool:
+					return host.traversal == Move.Mode.DOWN and host.pose.hips.global_position.y - host.global_position.y < 0.3,
+					3.0), "guest sees host lying down and animated")
+				if not args.has("--direct"):
+					expect(await wait_for(actor.is_on_floor, 2.0), "guest settles on map floor")
+					await jump()
+					await jump()
+					expect(await wait_for(func() -> bool: return actor.traversal == Move.Mode.DOWN, 2.0), "guest enters prone")
+				expect(host != null and await wait_for(func() -> bool: return host.traversal == Move.Mode.NONE, 5.0),
+					"guest sees host stand")
 			await create_timer(11.3).timeout
 	game._leave_room()
 	expect(game.map_id == "arena" and game.room == game.default_room and game.menu_camera.is_current(),

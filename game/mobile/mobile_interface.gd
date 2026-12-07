@@ -263,27 +263,36 @@ func _refresh_editor() -> void:
 
 
 func _show_editor(draft: Dictionary) -> void:
-	var current := layout_overrides
-	set_layout({})
-	var safe := touch.safe_rect().grow(-4.0)
-	var shapes := {}
 	var icons := {}
-	shapes.stick = Rect2(touch.stick_home - Vector2.ONE * touch.stick_radius(), Vector2.ONE * touch.stick_radius() * 2.0)
 	for id: String in touch.centers:
-		var radius: float = touch.radii[id]
-		shapes[id] = Rect2(touch.centers[id] - Vector2.ONE * radius, Vector2.ONE * radius * 2.0)
 		var texture: Texture2D = touch.icons.get(touch.icon_name(id))
 		if texture:
 			icons[id] = texture
+	editor.begin(touch.safe_rect(), _sample_editor_layout({}), icons, draft, _sample_editor_layout, touch.opacity)
+
+
+func _sample_editor_layout(value: Dictionary) -> Dictionary:
+	# Both preview and gameplay go through the same safe-area layout. This
+	# temporary snapshot is restored before the engine draws or saves anything.
+	var current := layout_overrides
+	set_layout(value)
+	var safe := touch.safe_rect()
+	var shapes := {
+		"stick": Rect2(touch.stick_home - Vector2.ONE * touch.stick_radius(), Vector2.ONE * touch.stick_radius() * 2.0),
+	}
+	for id: String in touch.centers:
+		var radius: float = touch.radii[id]
+		shapes[id] = Rect2(touch.centers[id] - Vector2.ONE * radius, Vector2.ONE * radius * 2.0)
 	var widgets := _widgets()
 	for id: String in widgets:
 		var node: Control = widgets[id]
-		var rect := Rect2(node.position, node.size)
+		var transform := node.get_global_transform_with_canvas()
+		var rect := Rect2(transform.origin, transform * node.size - transform.origin)
 		if id == "magazines" and rect.size.x < 10.0:
 			rect = Rect2(safe.end.x - 78.0, touch.top_row_bottom(), 50.0, 50.0)
 		shapes[id] = rect
 	set_layout(current)
-	editor.begin(safe, shapes, icons, draft)
+	return shapes
 
 
 # Lift the focused text field above the on-screen keyboard.

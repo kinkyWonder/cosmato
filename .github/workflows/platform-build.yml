@@ -57,10 +57,12 @@ jobs:
       - name: Import and check both layouts, hit registration and round rules
         run: python3 tools/dev.py check --hit-diagnostics --round-rules
 
-      - name: Check frigate map collisions and spawns
+      - name: Check maps, server rooms and mobile controls
         run: |
           "$GODOT_BIN" --headless --path . --fixed-fps 60 --script res://tools/maps/check_fregat.gd
           "$GODOT_BIN" --headless --path . --fixed-fps 60 --script res://tools/maps/check_fregat_f.gd
+          "$GODOT_BIN" --headless --path . --fixed-fps 60 --script res://tools/maps/check_cafeteria.gd
+          "$GODOT_BIN" --headless --path . --fixed-fps 60 --script res://tools/maps/check_catalog.gd
           python3 tools/check_server_rooms.py --godot "$GODOT_BIN"
           "$GODOT_BIN" --headless --path . --script res://tools/touch_interaction_checks.gd -- --touch-preview
           "$GODOT_BIN" --headless --path . --script res://tools/touch_layout_checks.gd -- --touch-preview

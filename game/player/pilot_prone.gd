@@ -49,7 +49,7 @@ static func frame(base: Transform3D, rest: Array[Transform3D], mask: int, raise:
 		var arm: int = Limbs.FIRST[side]
 		var shoulder := torso * rest[arm].origin
 		var sign := -1.0 if side == 0 else 1.0
-		var elbow_target := Vector3(shoulder.x, 0.105, shoulder.z) + forward * 0.05 - right * sign * 0.02
+		var elbow_target := Vector3(shoulder.x, base.origin.y + 0.105, shoulder.z) + forward * 0.05 - right * sign * 0.02
 		var upper_direction := (elbow_target - shoulder).normalized()
 		var elbow := shoulder + upper_direction * UPPER_ARM
 		var along := (forward * 0.93 - right * sign * 0.33)

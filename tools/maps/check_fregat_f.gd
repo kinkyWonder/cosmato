@@ -22,9 +22,9 @@ func ray(space: PhysicsDirectSpaceState3D, from: Vector3, to: Vector3) -> Dictio
 
 
 func run() -> void:
-	var map := Maps.instantiate("fregat_f")
+	var map := Maps.instantiate("fregat_fab")
 	if map == null:
-		push_error("Cannot load fregat_f")
+		push_error("Cannot load fregat_fab")
 		quit(1)
 		return
 	root.add_child(map)
@@ -35,7 +35,7 @@ func run() -> void:
 	var capsule := CapsuleShape3D.new()
 	capsule.radius = Pilot.CAPSULE_RADIUS
 	capsule.height = Pilot.STANDING_HEIGHT
-	for slot in range(Maps.CAPACITIES.fregat_f):
+	for slot in range(Maps.CAPACITIES.fregat_fab):
 		var spawn: Transform3D = map.spawn_transform(slot)
 		var feet := spawn.origin
 		var footing := ray(space, feet + Vector3.UP * 0.1, feet - Vector3.UP * 0.15)
@@ -90,5 +90,5 @@ func run() -> void:
 		expect(local.x < 7.3 and absf(local.y) < 0.12, "stairs %d return to lower floor at %s" % [wing, local])
 		walker.queue_free()
 
-	print("fregat_f: %d PASS / %d FAIL" % [checks - failures, failures])
+	print("fregat_fab: %d PASS / %d FAIL" % [checks - failures, failures])
 	quit(1 if failures else 0)

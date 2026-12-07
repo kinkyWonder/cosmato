@@ -354,6 +354,12 @@ func _touch_ended(index: int) -> bool:
 	return false
 
 
+func consume_crouch_toggle() -> void:
+	if latched.erase("crouch"):
+		Controls.touch_action("crouch", false)
+		queue_redraw()
+
+
 func _press_button(index: int, id: String) -> void:
 	var button := _button(id)
 	match int(button.mode):

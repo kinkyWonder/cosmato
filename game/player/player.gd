@@ -1,5 +1,7 @@
 extends CharacterBody3D
 
+signal roll_started
+
 const Models := preload("res://game/player/models.gd")
 const Punctures := preload("res://game/player/pilot_punctures.gd")
 const Catalog := preload("res://game/items/item_catalog.gd")
@@ -12,6 +14,7 @@ const Limbs := preload("res://game/player/pilot_limbs.gd")
 const Controls := preload("res://game/ui/room_controls.gd")
 const Vision := preload("res://game/player/pilot_vision.gd")
 const Damage := preload("res://game/player/pilot_damage.gd")
+const Traversal := preload("res://game/player/pilot_traversal.gd")
 const Prone := preload("res://game/player/pilot_prone.gd")
 const RoomSound := preload("res://game/audio/room_sound.gd")
 const Profile := preload("res://game/session/profile.gd")
@@ -66,6 +69,7 @@ const AIM_REACH := 60.0
 @export var net_sprinting := false
 @export var net_crouched := false
 @export var net_pose_tick := 0
+@export var net_traversal := Vector2.ZERO
 # Chosen by the owning peer; every view cleans it with Profile.sanitize.
 @export var net_nickname := ""
 
@@ -111,6 +115,11 @@ var held_serial := -1
 var held_aim := false
 var held_magazine := Catalog.MAG_LOADED | Catalog.MAG_HAD
 var prone_raise := 0.0
+var traversal := Traversal.Mode.NONE
+var traversal_age := 0.0
+var traversal_facing := 0.0
+var traversal_stride := Vector3.ZERO
+var controlled_jump := false
 var sight_weight := 0.0
 var lower_weight := 0.0
 var pistol_age := 10.0
@@ -210,7 +219,10 @@ func turn_view(turn: Vector2) -> void:
 	if input_enabled and not critical:
 		look_yaw = wrapf(look_yaw - turn.x, -PI, PI)
 		look_pitch = clampf(look_pitch - turn.y, -MAX_PITCH, MAX_PITCH)
-		if posture == Posture.PRONE:
+		if traversal in [Traversal.Mode.DOWN, Traversal.Mode.RISE]:
+			look_yaw = wrapf(traversal_facing + clampf(angle_difference(traversal_facing, look_yaw), -1.15, 1.15), -PI, PI)
+			look_pitch = clampf(look_pitch, -0.65, 0.75)
+		elif posture == Posture.PRONE:
 			look_yaw = wrapf(body_heading + clampf(angle_difference(body_heading, look_yaw), -Prone.MAX_TURN, Prone.MAX_TURN), -PI, PI)
 			look_pitch = clampf(look_pitch, Prone.PITCH_DOWN, Prone.PITCH_UP)
 		elif posture != Posture.UPRIGHT:
@@ -222,6 +234,7 @@ func _physics_process(delta: float) -> void:
 	if not is_multiplayer_authority():
 		if posture == Posture.UPRIGHT and net_life == arena_life and net_body_epoch == body_epoch:
 			_set_crouched(net_crouched)
+			_sync_traversal(delta)
 		return
 
 	net_pose_tick = Engine.get_physics_frames()
@@ -235,8 +248,34 @@ func _physics_process(delta: float) -> void:
 	previous_position = global_position
 	rotation.y = look_yaw
 	var grounded := is_on_floor()
+	if grounded:
+		controlled_jump = false
 	var legs := Limbs.full_legs(limb_mask)
 	var control := input_enabled and not critical
+	var jump_press := control and Input.is_action_just_pressed("jump")
+	if traversal != Traversal.Mode.NONE:
+		if critical or legs != 2 or carrying_pilot:
+			_set_traversal(Traversal.Mode.NONE)
+		else:
+			_step_traversal(delta, jump_press)
+			return
+	var moving := Controls.movement()
+	if control and legs == 2 and not carrying_pilot:
+		if grounded and Controls.held("sprint") and Input.is_action_just_pressed("crouch") and not moving.is_zero_approx():
+			var dir := (basis * Vector3(moving.x, 0, moving.y)).normalized()
+			traversal_stride = dir
+			traversal_facing = atan2(-dir.x, -dir.z)
+			_set_traversal(Traversal.Mode.ROLL)
+			_step_traversal(delta, false)
+			return
+		elif not grounded and controlled_jump and jump_press:
+			traversal_facing = look_yaw
+			traversal_stride = -basis.z
+			controlled_jump = false
+			velocity.y = minf(velocity.y, 0.25)
+			_set_traversal(Traversal.Mode.DIVE)
+			_step_traversal(delta, false)
+			return
 	var wants_crouch := control and legs == 2 and Controls.held("crouch")
 	if wants_crouch or (crouched and not _has_standing_clearance()):
 		_set_crouched(true)
@@ -259,7 +298,7 @@ func _physics_process(delta: float) -> void:
 	var horizontal := Vector2(velocity.x, velocity.z) - applied_drift
 	var target := Vector2(move_direction.x, move_direction.z) * target_speed
 
-	var jumping := grounded and control and not carrying_pilot and legs == 2 and not crouched and Input.is_action_just_pressed("jump")
+	var jumping := grounded and control and not carrying_pilot and legs == 2 and not crouched and jump_press
 	horizontal = _steer(horizontal, target, sprinting, grounded and not jumping, delta)
 	blast_drift = blast_drift.move_toward(Vector2.ZERO, (13.0 if grounded else 4.2) * delta)
 	applied_drift = blast_drift
@@ -267,6 +306,7 @@ func _physics_process(delta: float) -> void:
 	velocity.z = horizontal.y + applied_drift.y
 
 	if jumping:
+		controlled_jump = true
 		velocity.y = JUMP_SPEED
 	elif not grounded:
 		velocity.y -= GRAVITY * delta
@@ -293,6 +333,102 @@ func _physics_process(delta: float) -> void:
 	net_bank = lerpf(net_bank, bank if net_grounded else 0.0, 1.0 - exp(-27.0 * delta))
 	if input_enabled and not grounded and net_grounded and impact_speed > 2.5:
 		landing_impulse = clampf(impact_speed * 0.0105, 0.03, 0.085)
+
+
+func _set_traversal(mode: int) -> void:
+	if traversal == mode:
+		return
+	traversal = mode as Traversal.Mode
+	traversal_age = 0.0
+	if is_multiplayer_authority():
+		net_traversal = Vector2(mode, 0.0)
+		if mode == Traversal.Mode.NONE:
+			camera_return = 0.91
+		elif mode == Traversal.Mode.ROLL:
+			roll_started.emit()
+	_set_stance()
+
+
+func _sync_traversal(delta: float) -> void:
+	if not net_traversal.is_finite():
+		_set_traversal(Traversal.Mode.NONE)
+		return
+	var mode := clampi(roundi(net_traversal.x), Traversal.Mode.NONE, Traversal.Mode.RISE)
+	var age := clampf(net_traversal.y, 0.0, 60.0)
+	if traversal != mode:
+		_set_traversal(mode)
+		traversal_age = age
+	elif mode != Traversal.Mode.NONE:
+		traversal_age = minf(traversal_age + delta, age + 0.055)
+	traversal_facing = net_body_yaw
+
+
+func _step_traversal(delta: float, jump_press: bool) -> void:
+	traversal_age = minf(traversal_age + delta, 60.0)
+	var speed := 0.0
+	match traversal:
+		Traversal.Mode.ROLL:
+			var progress := Traversal.clock(traversal, traversal_age)
+			speed = lerpf(5.2, 0.45, smoothstep(0.25, 0.98, progress))
+		Traversal.Mode.DIVE:
+			speed = lerpf(4.0, 2.45, Traversal.clock(traversal, traversal_age))
+		Traversal.Mode.SETTLE:
+			speed = 2.45 * (1.0 - smoothstep(0.0, Traversal.SETTLE_TIME, traversal_age))
+		Traversal.Mode.DOWN:
+			if jump_press and is_on_floor() and _has_standing_clearance():
+				_set_traversal(Traversal.Mode.RISE)
+		Traversal.Mode.RISE:
+			pass
+	_set_stance()
+	blast_drift = blast_drift.move_toward(Vector2.ZERO, 12.0 * delta)
+	applied_drift = blast_drift
+	velocity.x = traversal_stride.x * speed + applied_drift.x
+	velocity.z = traversal_stride.z * speed + applied_drift.y
+	velocity.y = minf(velocity.y, 0.0) - GRAVITY * delta if traversal != Traversal.Mode.DIVE else velocity.y - GRAVITY * delta
+	move_and_slide()
+	var landed := is_on_floor()
+	match traversal:
+		Traversal.Mode.ROLL:
+			if traversal_age >= Traversal.ROLL_TIME:
+				if _has_standing_clearance():
+					_set_traversal(Traversal.Mode.NONE)
+				else:
+					_set_traversal(Traversal.Mode.DOWN)
+		Traversal.Mode.DIVE:
+			# A second press just before touchdown still shows the dive before impact.
+			if landed and traversal_age >= Traversal.DIVE_POSE_TIME:
+				_set_traversal(Traversal.Mode.SETTLE)
+		Traversal.Mode.SETTLE:
+			if traversal_age >= Traversal.SETTLE_TIME:
+				_set_traversal(Traversal.Mode.DOWN)
+		Traversal.Mode.RISE:
+			if not _has_standing_clearance():
+				_set_traversal(Traversal.Mode.DOWN)
+			elif traversal_age >= Traversal.RISE_TIME:
+				_set_traversal(Traversal.Mode.NONE)
+	net_traversal = Vector2(traversal, traversal_age)
+	net_position = position
+	net_yaw = look_yaw
+	net_pitch = look_pitch
+	net_body_yaw = traversal_facing
+	net_motion = get_real_velocity()
+	net_speed = Vector2(net_motion.x, net_motion.z).length()
+	net_sprinting = false
+	net_grounded = landed
+	net_vertical_speed = net_motion.y if not landed else 0.0
+	net_bank = 0.0
+
+
+func _show_traversal() -> void:
+	var base := Transform3D(Basis(Vector3.UP, traversal_facing), global_position)
+	var rest := pose.frame() if traversal == Traversal.Mode.ROLL else Traversal.rest_frame(base, pose.rest, false)
+	var tuck := Traversal.rest_frame(base, pose.rest, true)
+	var frame := Traversal.frame(traversal, traversal_age, base, pose.rest, limb_mask, rest, tuck)
+	var turn := Vector2(clampf(angle_difference(traversal_facing, net_yaw), -0.75, 0.75),
+		clampf(net_pitch, -0.35, 0.48))
+	if traversal == Traversal.Mode.ROLL:
+		turn *= 0.15
+	pose.apply_frame(frame, turn)
 
 
 # Turning on the elbows: the body follows the view once it leaves a comfortable range.
@@ -365,9 +501,13 @@ func _process(delta: float) -> void:
 	if is_multiplayer_authority():
 		pose.update_pose(delta, net_body_yaw, rotation.y, look_pitch, net_speed, net_grounded,
 			net_vertical_speed, net_bank, stagger, crouched)
+		if traversal != Traversal.Mode.NONE:
+			_show_traversal()
 		_update_camera(delta)
 	else:
 		_update_remote_model(delta)
+		if traversal != Traversal.Mode.NONE:
+			_show_traversal()
 	_update_held(delta)
 	_update_wounds()
 
@@ -410,8 +550,21 @@ func _update_camera(delta: float) -> void:
 	var target_position := camera_origin + Vector3.UP * height + sideways + shock_offset
 	var target_rotation := Vector3(view_pitch - landing_dip * 0.43 + throw_recoil * 0.025 + stagger.x * 0.45,
 		view_yaw + shot_turn.x, roll + stagger.y * 0.44) + Vector3(shot_turn.y, 0, pistol_twist * kick * 0.013) + blast_feedback.rotation_kick + _point_camera_kick()
+	if traversal != Traversal.Mode.NONE:
+		var stunt := Traversal.camera_values(traversal, traversal_age)
+		if traversal == Traversal.Mode.RISE and crouched:
+			stunt.x -= CROUCH_DROP * Traversal.clock(traversal, traversal_age)
+		var heading := Vector3.FORWARD.rotated(Vector3.UP, traversal_facing)
+		var offset := heading * clampf((1.57 - stunt.x) * 0.12, 0.0, 0.16)
+		# Keep the optics inside the collision envelope even beside walls.
+		var eye_offset := offset + Vector3.UP * stunt.x
+		var wall := get_world_3d().direct_space_state.intersect_ray(
+			PhysicsRayQueryParameters3D.create(camera_origin + Vector3.UP * 0.17, camera_origin + eye_offset, 1))
+		target_position = camera_origin + eye_offset if wall.is_empty() else wall.position + wall.normal * 0.048
+		target_rotation.x = clampf(view_pitch + stunt.y, -0.95, 0.8)
+		target_rotation.z = stunt.z
 	camera_return *= exp(-12.0 * delta)
-	var blend := 1.0 - camera_return
+	var blend := (1.0 - exp(-27.0 * delta)) if traversal != Traversal.Mode.NONE else 1.0 - camera_return
 	view_xform.origin = view_xform.origin.lerp(target_position, blend)
 	view_xform.basis = view_xform.basis.slerp(Basis.from_euler(target_rotation), blend).orthonormalized()
 	_place_camera(delta)
@@ -529,6 +682,9 @@ func _update_held(delta: float) -> void:
 	if held_view:
 		# First-person hands only; in third person the body model shows the item.
 		var first_person := not third_person and boom_weight < 0.5
+		if first_person and traversal != Traversal.Mode.NONE:
+			held_view.present_traversal(traversal, traversal_age, limb_mask)
+			return
 		held_view.present(held_kind, _sway_hands(view, delta), hand, has_two_hands(), show_item and first_person, held_phase, held_age, kick, held_magazine)
 
 
@@ -545,7 +701,7 @@ func set_critical(headshot: bool, age: float) -> void:
 
 
 func can_use_items() -> bool:
-	if critical or carrying_pilot:
+	if critical or carrying_pilot or traversal != Traversal.Mode.NONE:
 		return false
 	if posture == Posture.PRONE:
 		return Prone.gun_hand(limb_mask) >= 0
@@ -579,6 +735,8 @@ func set_body_phase(epoch: int, mode: int, frame: Array[Transform3D], at: Vector
 	if epoch < body_epoch:
 		return
 	displayed_pose_tick = 0.0
+	controlled_jump = false
+	_set_traversal(Traversal.Mode.NONE)
 	if mode == Posture.UPRIGHT:
 		posture = mode
 		physical_frame.clear()
@@ -744,6 +902,13 @@ func shot_eye() -> Vector3:
 func _set_stance() -> void:
 	var shape := collider.shape as CapsuleShape3D
 	var height := STANDING_HEIGHT - stance_drop()
+	shape.radius = CAPSULE_RADIUS
+	if traversal != Traversal.Mode.NONE:
+		shape.radius = 0.24
+		match traversal:
+			Traversal.Mode.ROLL: height = 0.68
+			Traversal.Mode.RISE: height = lerpf(0.58, height, smoothstep(0.20, 1.0, Traversal.clock(traversal, traversal_age)))
+			_: height = 0.58
 	shape.height = height
 	collider.position.y = height * 0.5
 	collider.set_deferred("disabled", posture != Posture.UPRIGHT)
@@ -764,6 +929,7 @@ func _has_standing_clearance() -> bool:
 	var query := PhysicsShapeQueryParameters3D.new()
 	query.shape = standing_clearance
 	query.collision_mask = collision_mask
+	query.exclude = [get_rid()]
 	# Lift the test capsule slightly to avoid treating floor contact as an obstruction.
 	query.transform.origin = global_position + Vector3.UP * (standing_clearance.height * 0.5 + safe_margin * 2.0)
 	return get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
@@ -803,6 +969,8 @@ func apply_arena_state(mask: int, life: int, held: bool) -> void:
 		arena_life = life
 		displayed_pose_tick = 0.0
 		posture = Posture.UPRIGHT
+		controlled_jump = false
+		_set_traversal(Traversal.Mode.NONE)
 		pose.support_locked = false
 		prone_raise = 0.0
 		body_epoch = 0

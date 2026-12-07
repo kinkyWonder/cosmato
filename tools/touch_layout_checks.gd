@@ -42,6 +42,29 @@ func run() -> void:
 	var editor: Control = mobile.editor
 	var region: Rect2 = editor.preview_region()
 	expect(editor.visible and region.has_area(), "real editor opens")
+	expect(editor.canvas.size.is_equal_approx(root.get_visible_rect().size), "preview fills the viewport, not a nested card")
+	expect(region.is_equal_approx(touch.safe_rect()), "fullscreen preview uses the same safe area as gameplay")
+	expect(region.encloses(editor.toolbar.get_rect()), "editor controls are inside the safe area")
+	expect(editor.preview_bounds("fire").get_center().is_equal_approx(fire_default), "default preview uses real fire coordinates")
+	editor.size_toggle.pressed.emit()
+	expect(editor.size_tools.visible, "size control opens in-screen")
+	await process_frame
+	expect(region.encloses(editor.toolbar.get_rect()), "size controls remain in the safe area")
+	editor.preview_toggle.pressed.emit()
+	await process_frame
+	expect(editor.grip_mode and not editor.size_tools.visible and not editor.edit_tools.visible
+		and editor.toolbar.size.x < 185.0, "grip mode leaves only a small return button")
+	expect(not editor.toolbar.get_rect().intersects(editor.preview_bounds("score")), "return control clears the score")
+	expect(editor._press(20, editor.preview_bounds("stick").get_center())
+		and editor._press(21, editor.preview_bounds("fire").get_center()), "grip preview accepts two simulated fingers")
+	expect(editor.grip_elements.get(20) == "stick" and editor.grip_elements.get(21) == "fire",
+		"grip check hits the correct elements at actual gameplay positions")
+	editor._release(20)
+	editor._release(21)
+	expect(editor.draft.is_empty(), "grip preview never rearranges the draft")
+	editor.preview_toggle.pressed.emit()
+	await process_frame
+	expect(not editor.grip_mode and editor.edit_tools.visible, "return leaves grip mode")
 	expect(editor.defaults.size() == Layout.LABELS.size(), "all HUD controls and widgets are selectable")
 	var fire_center: Vector2 = editor.preview_bounds("fire").get_center()
 	expect(editor.begin_move(3, fire_center), "touch drag begins")
@@ -53,10 +76,19 @@ func run() -> void:
 	editor.draft.hotbar = {"at": Vector2(0.35, 0.76), "size": 0.80}
 	editor.draft.reticle = {"at": Vector2(0.30, 0.60), "size": 1.35}
 	editor.draft.score = {"at": Vector2(0.35, 0.38), "size": 1.20}
+	editor._refresh_geometry()
+	var sampled_fire: Rect2 = editor.preview_bounds("fire")
+	var sampled_hotbar: Rect2 = editor.preview_bounds("hotbar")
 	editor.save()
 	await process_frame
 	expect(not editor.visible and not fire_default.is_equal_approx(touch.centers.fire), "commit applies resized and moved fire")
 	expect(touch.centers.interact.is_equal_approx(interact_default), "interact does not move when fire is edited")
+	expect(sampled_fire.get_center().is_equal_approx(touch.centers.fire)
+		and is_equal_approx(sampled_fire.size.x * 0.5, touch.radii.fire), "custom attack geometry matches gameplay")
+	var hot_transform: Transform2D = game.ui.hotbar.get_global_transform_with_canvas()
+	expect(sampled_hotbar.position.is_equal_approx(hot_transform.origin)
+		and sampled_hotbar.size.is_equal_approx(hot_transform * game.ui.hotbar.size - hot_transform.origin),
+		"dependent slot geometry matches gameplay")
 	expect(is_equal_approx(game.ui.hotbar.scale.x, 0.80), "slot bar scales independently")
 	expect(is_equal_approx(game.ui.score_panel.scale.x, 1.20), "score scales independently")
 	expect(not mobile.layout_overrides.reticle.has("at"), "reticle stays centrally aligned")
@@ -97,6 +129,8 @@ func run() -> void:
 		"invalid entries ignored")
 	mobile.open_editor()
 	await process_frame
+	expect(editor.preview_region().is_equal_approx(safe), "cutout stays visible without shrinking the preview")
+	expect(editor.preview_bounds("fire").is_equal_approx(used), "cutout preview matches resized edge control")
 	editor.reset_draft()
 	editor.save()
 	expect(mobile.layout_overrides.is_empty(), "reset and save restores default controls")
