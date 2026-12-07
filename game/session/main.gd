@@ -9,10 +9,7 @@ const Controls := preload("res://game/ui/room_controls.gd")
 const SETTINGS_PATH := "user://settings.cfg"
 const PORT := 7000
 const JOIN_TIMEOUT := 9.0
-const TouchControls := preload("res://game/ui/touch_controls.gd")
-# A drag across the full screen height turns the view by this many radians
-# at the default touch sensitivity.
-const TOUCH_LOOK_RANGE := 2.6
+const MobileSettings := preload("res://game/mobile/mobile_settings.gd")
 const RoomSound := preload("res://game/audio/room_sound.gd")
 const Prewarm := preload("res://game/session/effect_prewarm.gd")
 const Profile := preload("res://game/session/profile.gd")
@@ -36,9 +33,8 @@ var settings := ConfigFile.new()
 var controls := Controls.new()
 var sensitivity := Player.DEFAULT_SENSITIVITY
 var field_of_view := Player.DEFAULT_FOV
-var touch_sensitivity := Player.DEFAULT_SENSITIVITY
-var touch_scale := TouchControls.DEFAULT_SCALE
-var touch_opacity := TouchControls.DEFAULT_OPACITY
+# Phone settings; stored on PC too so a shared config keeps them.
+var mobile := MobileSettings.new()
 var join_remaining := 0.0
 var guest_color := 0
 var guest_ears := false
@@ -49,7 +45,6 @@ var effects_volume := 1.0
 var third_person := false
 var body_expanded := false
 var nickname := ""
-var mobile_theme := "ocean"
 var loading := false
 var prewarm: Prewarm
 
@@ -101,12 +96,12 @@ func _connect_touch() -> void:
 	if not ui.touch.look_dragged.is_connected(_touch_look):
 		ui.touch.look_dragged.connect(_touch_look)
 		ui.touch.chat_close_requested.connect(_set_chat_open.bind(false))
-	ui.set_touch_settings(touch_sensitivity, touch_scale, touch_opacity)
+	ui.set_touch_settings(mobile.look, mobile.button_scale, mobile.opacity)
 
 
-func _touch_look(turn: Vector2) -> void:
+func _touch_look(drag: Vector2) -> void:
 	if is_instance_valid(local_player):
-		local_player.turn_view(turn * TOUCH_LOOK_RANGE * (touch_sensitivity / Player.DEFAULT_SENSITIVITY))
+		local_player.turn_view(mobile.look_turn(drag))
 
 
 func _notification(what: int) -> void:
@@ -449,10 +444,7 @@ func _load_settings() -> void:
 		var fov: Variant = settings.get_value("video", "field_of_view", Player.DEFAULT_FOV)
 		if (fov is float or fov is int) and is_finite(float(fov)):
 			field_of_view = clampf(roundf(float(fov)), Player.MIN_FOV, Player.MAX_FOV)
-		# Configs before the Android port have no touch section; use defaults.
-		touch_sensitivity = _stored_float("touch", "look_sensitivity", touch_sensitivity, 0.5, 6.0)
-		touch_scale = _stored_float("touch", "button_scale", touch_scale, TouchControls.MIN_SCALE, TouchControls.MAX_SCALE)
-		touch_opacity = _stored_float("touch", "opacity", touch_opacity, 0.15, 1.0)
+		mobile.load_from(settings)
 		# Configs before v0.15.0-alpha.5 have no audio or view keys; use defaults.
 		master_volume = _stored_float("audio", "master_volume", 1.0, 0.0, 1.0)
 		effects_volume = _stored_float("audio", "effects_volume", 1.0, 0.0, 1.0)
@@ -461,20 +453,18 @@ func _load_settings() -> void:
 		var panel: Variant = settings.get_value("hud", "body_expanded", false)
 		body_expanded = panel is bool and panel
 		nickname = Profile.sanitize(str(settings.get_value("profile", "nickname", "")))
-		# Configs before the mobile themes have no touch/theme key; use the default.
-		mobile_theme = str(settings.get_value("touch", "theme", mobile_theme))
 	controls.load_bindings(settings)
 	RoomSound.set_volumes(master_volume, effects_volume)
 	ui.set_audio(master_volume, effects_volume)
 	ui.set_third_person(third_person)
 	ui.set_body_expanded(body_expanded)
 	ui.set_nickname(nickname)
-	ui.set_mobile_theme(mobile_theme)
-	mobile_theme = ui.mobile_theme
+	ui.set_mobile_theme(mobile.theme)
+	mobile.theme = ui.mobile_theme
 	ui.refresh_bindings()
 	ui.set_sensitivity(sensitivity)
 	ui.set_fov(field_of_view)
-	ui.set_touch_settings(touch_sensitivity, touch_scale, touch_opacity)
+	ui.set_touch_settings(mobile.look, mobile.button_scale, mobile.opacity)
 
 
 func _stored_float(section: String, key: String, fallback: float, low: float, high: float) -> float:
@@ -485,15 +475,11 @@ func _stored_float(section: String, key: String, fallback: float, low: float, hi
 
 
 func _set_touch_settings(look: float, button_scale: float, opacity: float) -> void:
-	touch_sensitivity = clampf(look, 0.5, 6.0)
-	touch_scale = clampf(button_scale, TouchControls.MIN_SCALE, TouchControls.MAX_SCALE)
-	touch_opacity = clampf(opacity, 0.15, 1.0)
+	mobile.set_values(look, button_scale, opacity)
 	if ui.touch:
-		ui.touch.configure(touch_scale, touch_opacity)
+		ui.touch.configure(mobile.button_scale, mobile.opacity)
 		ui._fit_hud()
-	settings.set_value("touch", "look_sensitivity", snappedf(touch_sensitivity, 0.1))
-	settings.set_value("touch", "button_scale", snappedf(touch_scale, 0.05))
-	settings.set_value("touch", "opacity", snappedf(touch_opacity, 0.05))
+	mobile.store(settings)
 	_save_settings()
 
 
@@ -521,9 +507,9 @@ func _set_nickname(text: String) -> bool:
 	return true
 
 
-func _set_mobile_theme(theme_id: String) -> void:
-	mobile_theme = ui.mobile_theme
-	settings.set_value("touch", "theme", mobile_theme)
+func _set_mobile_theme(_theme_id: String) -> void:
+	mobile.theme = ui.mobile_theme
+	mobile.store(settings)
 	_save_settings()
 
 
