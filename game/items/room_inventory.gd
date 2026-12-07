@@ -493,15 +493,22 @@ func _fire(peer_id: int, pilot: Player, state: Dictionary, look: Vector2, shot_i
 		return
 	entry.ammo = int(entry.ammo) - 1
 	_send_slots(peer_id)
-	var spread := 0.024 if state.aim else 0.048
-	var direction := -basis.z
-	if kind == Catalog.Kind.AUTOMATIC:
-		var scatter := RandomNumberGenerator.new()
-		scatter.seed = shot_id * 65537 + peer_id
-		direction = (direction + basis.x * scatter.randf_range(-spread, spread)
-			+ basis.y * scatter.randf_range(-spread, spread)).normalized()
+	var direction := shot_direction(basis, kind, state.aim, shot_id, peer_id)
 	var hit: Dictionary = arena.fire_point(pilot, eye, muzzle, direction, _profile(kind), shot_id, pose_tick)
 	pistol_report.rpc(peer_id, pilot.arena_life, shot_id, hit.muzzle, hit.direction, true, hit.surface, kind, hit.end)
+
+
+# Shared deterministic direction for the current host tuning. Hip fire
+# keeps the previous envelope; only the automatic's sights tighten it.
+static func shot_direction(basis: Basis, kind: int, aimed: bool, shot_id: int, peer_id: int) -> Vector3:
+	var direction := -basis.z
+	if kind != Catalog.Kind.AUTOMATIC:
+		return direction
+	var spread := 0.015 if aimed else 0.048
+	var scatter := RandomNumberGenerator.new()
+	scatter.seed = shot_id * 65537 + peer_id
+	return (direction + basis.x * scatter.randf_range(-spread, spread)
+		+ basis.y * scatter.randf_range(-spread, spread)).normalized()
 
 
 static func _fire_basis(look: Vector2) -> Basis:
@@ -532,7 +539,7 @@ func pistol_report(peer_id: int, life: int, shot_id: int, muzzle: Vector3, direc
 			"reused_local_cue": predicted, "wall": surface.get("position")})
 	if not predicted:
 		if pilot and pilot.arena_life == life and fired:
-			pilot.pistol_kick(0.95 if kind == Catalog.Kind.AUTOMATIC else 0.0)
+			pilot.pistol_kick(Catalog.AUTOMATIC_CAMERA_KICK if kind == Catalog.Kind.AUTOMATIC else 0.0)
 		_shot_cues(pilot, muzzle, direction, fired, kind)
 	if fired:
 		FX.tracer(arena.effects, muzzle, end)
@@ -583,7 +590,7 @@ func _predict_shot(shot_id: int, look: Vector2) -> void:
 	predicted_cooldown = Catalog.fire_interval(kind)
 	predicted_shots[shot_id] = {"time": Time.get_ticks_msec(), "fired": fired, "item": item_id, "life": pilot.arena_life}
 	if fired:
-		pilot.pistol_kick(0.95 if kind == Catalog.Kind.AUTOMATIC else 0.0)
+		pilot.pistol_kick(Catalog.AUTOMATIC_CAMERA_KICK if kind == Catalog.Kind.AUTOMATIC else 0.0)
 	_shot_cues(pilot, muzzle_at(pilot, basis, pilot.held_aim), -basis.z, fired, kind)
 
 

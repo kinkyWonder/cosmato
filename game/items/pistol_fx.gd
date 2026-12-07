@@ -28,26 +28,43 @@ static func tracer(parent: Node3D, from: Vector3, to: Vector3, reflected := fals
 	if DisplayServer.get_name() == "headless":
 		return
 	var distance := from.distance_to(to)
-	if distance < 0.1:
+	if distance < 0.10:
 		return
-	var length := minf(distance, 1.2 if reflected else 2.1)
-	var end := to - from.direction_to(to) * (minf(0.7, (distance - length) * 0.6) if not reflected else 0.0)
 	var direction := from.direction_to(to)
+	# The bright core reads on dim or busy maps; the translucent outer
+	# stroke adds contrast without a light per shot or bloom dependency.
+	var length := minf(distance, 1.65 if reflected else 4.0)
+	var end := to - direction * (minf(0.32, (distance - length) * 0.5) if not reflected else 0.0)
 	var line := MeshInstance3D.new()
-	var shape := BoxMesh.new()
-	shape.size = Vector3(0.010, 0.010, length)
-	line.mesh = shape
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.albedo_color = Color(1.0, 0.76, 0.43, 0.38 if reflected else 0.22)
-	line.material_override = material
-	line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	line.name = "Tracer"
+	var core := _tracer_mesh(line, length, 0.025 if reflected else 0.033,
+		Color(1.0, 0.78, 0.44, 0.58) if reflected else Color(1.0, 0.87, 0.61, 0.85))
+	var halo := MeshInstance3D.new()
+	halo.name = "Halo"
+	var soft := _tracer_mesh(halo, maxf(0.1, length * 0.94), 0.043 if reflected else 0.067,
+		Color(1.0, 0.42, 0.1, 0.12) if reflected else Color(1.0, 0.53, 0.15, 0.24))
+	line.add_child(halo)
 	parent.add_child(line)
 	var up := Vector3.RIGHT if absf(direction.dot(Vector3.UP)) > 0.94 else Vector3.UP
 	line.global_transform = Transform3D(Basis.looking_at(direction, up), end - direction * length * 0.5)
-	line.create_tween().tween_property(material, "albedo_color:a", 0.0, 0.072).finished.connect(line.queue_free)
+	var lifetime := 0.092 if reflected else 0.132
+	var fade := line.create_tween().set_parallel(true)
+	fade.tween_property(core, "albedo_color:a", 0.0, lifetime).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	fade.tween_property(soft, "albedo_color:a", 0.0, lifetime * 0.85)
+	fade.finished.connect(line.queue_free)
 
+
+static func _tracer_mesh(node: MeshInstance3D, length: float, width: float, color: Color) -> StandardMaterial3D:
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(width, width, length)
+	node.mesh = mesh
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.albedo_color = color
+	node.material_override = material
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return material
 
 static func surface(parent: Node3D, at: Vector3, normal: Vector3) -> void:
 	if DisplayServer.get_name() == "headless":
