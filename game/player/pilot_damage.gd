@@ -22,6 +22,8 @@ const STUMP_BLEED := [0.0, 1.2, 1.7, 2.3]
 const VISION_ONSET := 8.0
 const VISION_SCALE := 95.0
 const VISION_LIMIT := 0.82
+# Display scale of the blood bar: about two thirds left when vision is half dark.
+const BLOOD_DISPLAY_SCALE := 240.0
 
 var life := -1
 var damage := PackedFloat32Array()
@@ -41,6 +43,27 @@ func reset(next_life: int) -> void:
 	critical = false
 	critical_left = 0.0
 	respawn_sent = false
+
+
+func damaged() -> bool:
+	for value in damage:
+		if value > 0.001:
+			return true
+	return false
+
+
+# Severity of every part in hundredths of its toughness, for the body panel.
+func encoded_severity() -> PackedByteArray:
+	var bytes := PackedByteArray()
+	bytes.resize(Limbs.PART_COUNT)
+	for part in range(mini(damage.size(), Limbs.PART_COUNT)):
+		bytes[part] = clampi(roundi(severity(part) * 100.0), 0, 255)
+	return bytes
+
+
+# Share of blood the pilot still has, for display only.
+static func blood_level(loss: float) -> float:
+	return clampf(exp(-maxf(0.0, loss) / BLOOD_DISPLAY_SCALE), 0.0, 1.0)
 
 
 func add(part: int, amount: float) -> float:

@@ -1,6 +1,6 @@
 extends CanvasLayer
 
-const ArenaFx := preload("res://game/arena/arena_fx.gd")
+const RoomSound := preload("res://game/audio/room_sound.gd")
 const Vision := preload("res://game/arena/concussion.gdshader")
 const BASE_VISION_SECONDS := 4.0
 # A strong concussion distorts the view harder and up to this long.
@@ -16,7 +16,6 @@ var overlay := ColorRect.new()
 var material := ShaderMaterial.new()
 var pulses: Array[Dictionary] = []
 var reflections: Array[Dictionary] = []
-var reflection_audio: Array[AudioStreamPlayer3D] = []
 
 
 func _ready() -> void:
@@ -69,10 +68,6 @@ func advance(delta: float) -> void:
 func clear() -> void:
 	pulses.clear()
 	reflections.clear()
-	for source in reflection_audio:
-		source.stop()
-		source.queue_free()
-	reflection_audio.clear()
 	_update_visuals()
 
 
@@ -80,21 +75,7 @@ func _play_reflection(echo: Dictionary) -> void:
 	var power := float(echo.power)
 	pulses.append({"age": 0.0, "power": power * 0.45, "duration": 0.22 + power * 0.9,
 		"shake": 0.18, "direct": false})
-	if DisplayServer.get_name() == "headless":
-		return
-	var sound := AudioStreamPlayer3D.new()
-	sound.top_level = true
-	sound.stream = ArenaFx.echo_sound()
-	sound.volume_db = linear_to_db(maxf(0.001, float(echo.power) * 0.38))
-	sound.max_distance = 36.0
-	sound.unit_size = 12.0
-	add_child(sound)
-	sound.global_position = echo.point
-	reflection_audio.append(sound)
-	sound.finished.connect(func():
-		reflection_audio.erase(sound)
-		sound.queue_free())
-	sound.play()
+	RoomSound.play("blast_echo", echo.point, linear_to_db(maxf(0.001, power * 0.7)))
 
 
 func _update_visuals() -> void:

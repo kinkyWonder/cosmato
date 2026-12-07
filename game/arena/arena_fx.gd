@@ -6,8 +6,6 @@ const Ragdoll := preload("res://game/player/pilot_ragdoll.gd")
 const Wave := preload("res://game/arena/blast_wave.gd")
 const WaveShell := preload("res://game/arena/shock_shell.gdshader")
 const RED := Color("#ce3f48")
-static var blast_sample: AudioStreamWAV
-static var echo_sample: AudioStreamWAV
 
 
 static func explosion(parent: Node3D, at: Vector3, radius: float) -> void:
@@ -44,14 +42,6 @@ static func explosion(parent: Node3D, at: Vector3, radius: float) -> void:
 		cue.tween_callback(_wall_dust.bind(effect, contact.point, contact.normal, contact.strength))
 	_particles(effect, Vector3.ZERO, Color("#ffad55"), 58, 0.84, Vector3.UP, 165, 4.0, 14.0, 0.047)
 	_particles(effect, Vector3.ZERO, Color("#756e69"), 23, 1.65, Vector3.UP, 82, 1.3, 5.1, 0.19)
-	if DisplayServer.get_name() != "headless":
-		var audio := AudioStreamPlayer3D.new()
-		audio.stream = _blast_sound()
-		audio.max_distance = 42.0
-		audio.unit_size = 8.0
-		audio.volume_db = -3.0
-		effect.add_child(audio)
-		audio.play()
 	_remove_later(effect, 2.45)
 
 
@@ -122,25 +112,6 @@ static func _wall_dust(parent: Node3D, at: Vector3, normal: Vector3, strength: f
 	_remove_later(trace, 1.05)
 
 
-static func echo_sound() -> AudioStreamWAV:
-	if echo_sample:
-		return echo_sample
-	var dry := _blast_sound()
-	var input := dry.data
-	var bytes := PackedByteArray()
-	bytes.resize(16000 * 2)
-	var low := 0.0
-	for i in range(16000):
-		low = lerpf(low, float(input.decode_s16(i * 2)), 0.028)
-		var tail := exp(-float(i) / 11500.0)
-		bytes.encode_s16(i * 2, int(low * tail * 0.75))
-	echo_sample = AudioStreamWAV.new()
-	echo_sample.format = AudioStreamWAV.FORMAT_16_BITS
-	echo_sample.mix_rate = dry.mix_rate
-	echo_sample.data = bytes
-	return echo_sample
-
-
 static func _ring(parent: Node3D, y: float, color := Color("#ffca83be")) -> MeshInstance3D:
 	var mesh := TorusMesh.new()
 	mesh.inner_radius = 0.93
@@ -204,27 +175,3 @@ static func _remove_later(node: Node, seconds: float) -> void:
 	var tween := node.create_tween()
 	tween.tween_interval(seconds)
 	tween.tween_callback(node.queue_free)
-
-
-static func _blast_sound() -> AudioStreamWAV:
-	if blast_sample:
-		return blast_sample
-	var sample := AudioStreamWAV.new()
-	sample.mix_rate = 22050
-	sample.format = AudioStreamWAV.FORMAT_16_BITS
-	var bytes := PackedByteArray()
-	bytes.resize(28000 * 2)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 22519
-	var low := 0.0
-	for i in range(28000):
-		var t := float(i) / sample.mix_rate
-		var noise := rng.randf_range(-1.0, 1.0)
-		low = lerpf(low, noise, 0.033)
-		var pulse := sin(TAU * (64.0 * t - 18.0 * t * t)) * exp(-8.8 * t) * 0.63
-		var snap := noise * exp(-36.0 * t) * 0.34
-		var tail := low * exp(-4.3 * t) * 0.52
-		bytes.encode_s16(i * 2, int(clampf(pulse + snap + tail, -0.96, 0.96) * 32767))
-	sample.data = bytes
-	blast_sample = sample
-	return sample

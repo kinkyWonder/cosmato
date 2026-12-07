@@ -18,6 +18,8 @@ const ACTIONS := {
 	"inventory_throw": "Действие с предметом",
 	"weapon_aim": "Прицелиться",
 	"weapon_reload": "Перезарядить",
+	"camera_toggle": "Вид от 3-го лица",
+	"body_status": "Состояние тела",
 	"chat_open": "Открыть чат",
 	"game_pause": "Пауза",
 }

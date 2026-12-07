@@ -13,6 +13,7 @@ const Controls := preload("res://game/ui/room_controls.gd")
 const Vision := preload("res://game/player/pilot_vision.gd")
 const Damage := preload("res://game/player/pilot_damage.gd")
 const Prone := preload("res://game/player/pilot_prone.gd")
+const RoomSound := preload("res://game/audio/room_sound.gd")
 enum Posture { UPRIGHT, RAGDOLL, RECOVERING, PRONE }
 const WALK_SPEED := 3.4
 const SPRINT_SPEED := 5.8
@@ -44,6 +45,11 @@ const TURN_DURATION := 0.24
 const TURN_SPEED := 4.2
 const TURN_RATE := deg_to_rad(385.0)
 const TURN_BRAKING := 11.0
+# Third-person camera: over the right shoulder, closer while aiming.
+const BOOM_OFFSET := Vector3(0.48, 0.16, 2.35)
+const BOOM_AIM_OFFSET := Vector3(0.52, 0.06, 1.30)
+const BOOM_RADIUS := 0.2
+const AIM_REACH := 60.0
 
 @export var net_position := Vector3.ZERO
 @export var net_yaw := 0.0
@@ -107,6 +113,20 @@ var punctures := Punctures.new()
 var impact_age := 2.0
 var impact_turn := Vector3.ZERO
 var wound_emitters: Dictionary[int, Node3D] = {}
+# Damage per body part from the host, as a share of the part's toughness.
+var part_severity := PackedFloat32Array()
+var third_person := false
+var boom_weight := 0.0
+var boom_length := 0.0
+# First-person view before the third-person boom is applied.
+var view_xform := Transform3D.IDENTITY
+var model: Node3D
+var stride_before := 0.0
+var was_grounded := true
+var airborne_low := 0.0
+var cue_age := 0.0
+var hurt_cooldown := 0.0
+var breath: AudioStreamPlayer3D
 @onready var collider: CollisionShape3D = $Collider
 
 var look_yaw := 0.0
@@ -127,7 +147,7 @@ var display_bank := 0.0
 
 
 func _ready() -> void:
-	var model := Models.build(color_id, ears_enabled)
+	model = Models.build(color_id, ears_enabled)
 	add_child(model)
 	add_child(punctures)
 	var local := is_multiplayer_authority()
@@ -150,6 +170,7 @@ func _ready() -> void:
 	add_child(camera)
 	camera.global_position = global_position + Vector3.UP * EYE_HEIGHT
 	camera.global_rotation.y = view_yaw
+	view_xform = camera.global_transform
 	camera.make_current()
 	held_view = HeldView.new()
 	camera.add_child(held_view)
@@ -159,6 +180,11 @@ func _ready() -> void:
 	add_child(blast_feedback)
 	vision = Vision.new()
 	add_child(vision)
+
+
+func _exit_tree() -> void:
+	if breath:
+		breath.stop()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -308,6 +334,7 @@ func _follow_head(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
+	_sound_cues(delta)
 	impact_age += delta
 	if critical:
 		critical_age += delta
@@ -365,8 +392,9 @@ func _update_camera(delta: float) -> void:
 		view_yaw + shot_turn.x, roll + stagger.y * 0.44) + Vector3(shot_turn.y, 0, pistol_twist * kick * 0.013) + blast_feedback.rotation_kick + _point_camera_kick()
 	camera_return *= exp(-12.0 * delta)
 	var blend := 1.0 - camera_return
-	camera.global_position = camera.global_position.lerp(target_position, blend)
-	camera.global_basis = camera.global_basis.slerp(Basis.from_euler(target_rotation), blend).orthonormalized()
+	view_xform.origin = view_xform.origin.lerp(target_position, blend)
+	view_xform.basis = view_xform.basis.slerp(Basis.from_euler(target_rotation), blend).orthonormalized()
+	_place_camera(delta)
 
 
 # Vertical FOV for the current sight blend: aiming narrows the chosen angle by 9°.
@@ -405,6 +433,7 @@ func present_item(data: Dictionary) -> void:
 		return
 	if int(data.serial) != held_serial:
 		held_age = data.age
+		cue_age = held_age
 	held_serial = data.serial
 	held_kind = data.kind
 	held_phase = data.phase
@@ -447,7 +476,9 @@ func pistol_kick() -> void:
 
 
 func _update_held(delta: float) -> void:
+	cue_age = held_age
 	held_age += delta
+	_item_cues()
 	pistol_age += delta
 	var kick := ItemMotion.kick_at(pistol_age)
 	var hand := firing_hand()
@@ -460,7 +491,9 @@ func _update_held(delta: float) -> void:
 	var weight := Catalog.carry_weight(held_phase, held_age)
 	pose.present_item(held_kind, view, hand, show_item, weight, held_phase, held_age, kick, held_magazine)
 	if held_view:
-		held_view.present(held_kind, view, hand, has_two_hands(), show_item, held_phase, held_age, kick, held_magazine)
+		# First-person hands only; in third person the body model shows the item.
+		var first_person := not third_person and boom_weight < 0.5
+		held_view.present(held_kind, view, hand, has_two_hands(), show_item and first_person, held_phase, held_age, kick, held_magazine)
 
 
 
@@ -607,9 +640,10 @@ func _display_physical_pose(delta: float) -> void:
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
 	if not hit.is_empty():
 		eye = hit.position + hit.normal * 0.045
-	camera.global_position = camera.global_position.lerp(eye + desired * blast_feedback.displacement, blend)
+	view_xform.origin = view_xform.origin.lerp(eye + desired * blast_feedback.displacement, blend)
 	var camera_basis := desired * Basis.from_euler(blast_feedback.rotation_kick + _point_camera_kick())
-	camera.global_basis = camera.global_basis.slerp(camera_basis, blend).orthonormalized()
+	view_xform.basis = view_xform.basis.slerp(camera_basis, blend).orthonormalized()
+	_place_camera(delta)
 
 
 func _display_prone(delta: float) -> void:
@@ -646,8 +680,9 @@ func _display_prone(delta: float) -> void:
 	if not hit.is_empty():
 		eye = hit.position + hit.normal * 0.045
 	var view := Basis.from_euler(Vector3(pitch + shot_turn.y, yaw + shot_turn.x, pistol_twist * kick * 0.013))
-	camera.global_position = camera.global_position.lerp(eye + view * blast_feedback.displacement, blend)
-	camera.global_basis = camera.global_basis.slerp(view * Basis.from_euler(blast_feedback.rotation_kick + _point_camera_kick()), blend).orthonormalized()
+	view_xform.origin = view_xform.origin.lerp(eye + view * blast_feedback.displacement, blend)
+	view_xform.basis = view_xform.basis.slerp(view * Basis.from_euler(blast_feedback.rotation_kick + _point_camera_kick()), blend).orthonormalized()
+	_place_camera(delta)
 
 
 # Where the eyes are for aiming: the helmet when lying on the elbows, the
@@ -742,6 +777,7 @@ func apply_arena_state(mask: int, life: int, held: bool) -> void:
 		impact_age = 2.0
 		impact_turn = Vector3.ZERO
 		punctures.clear()
+		part_severity = PackedFloat32Array()
 		blood_loss = 0.0
 		critical = false
 		critical_age = -1.0
@@ -781,6 +817,8 @@ func apply_arena_state(mask: int, life: int, held: bool) -> void:
 			blast_feedback.clear()
 			camera.global_position = global_position + Vector3.UP * EYE_HEIGHT
 			camera.global_rotation = Vector3(0.0, view_yaw, 0.0)
+			view_xform = camera.global_transform
+			boom_length = 0.0
 			camera.fov = base_fov
 	_set_stance()
 	pose.set_loadout(mask, held and posture == Posture.UPRIGHT)
@@ -792,3 +830,194 @@ func arena_position() -> Vector3:
 	if posture != Posture.UPRIGHT and not physical_frame.is_empty():
 		return physical_frame[Limbs.Part.PELVIS].origin
 	return global_position if is_multiplayer_authority() or net_life != arena_life or net_body_epoch != body_epoch else net_position
+
+
+
+# --- third-person view ---
+
+func set_third_person(enabled: bool) -> void:
+	third_person = enabled
+	_update_visibility()
+
+
+func _update_visibility() -> void:
+	if not camera:
+		return
+	# The own body shows once the camera is clear of the helmet.
+	model.visible = third_person and boom_length > 0.55
+
+
+func _place_camera(delta: float) -> void:
+	boom_weight = lerpf(boom_weight, 1.0 if third_person else 0.0, 1.0 - exp(-11.0 * delta))
+	if not third_person and boom_weight < 0.002:
+		boom_weight = 0.0
+	if boom_weight <= 0.0:
+		boom_length = 0.0
+		camera.global_transform = view_xform
+		_update_visibility()
+		return
+	var offset := view_xform.basis * BOOM_OFFSET.lerp(BOOM_AIM_OFFSET, sight_weight)
+	var wanted := offset.length() * boom_weight
+	var free := _boom_room(view_xform.origin, offset.normalized() * wanted)
+	# Pull in at once when a wall is in the way, ease back out afterwards.
+	if free < boom_length:
+		boom_length = free
+	else:
+		boom_length = lerpf(boom_length, free, 1.0 - exp(-7.0 * delta))
+	camera.global_transform = Transform3D(view_xform.basis, view_xform.origin + offset.normalized() * boom_length)
+	_update_visibility()
+
+
+func _boom_room(origin: Vector3, motion: Vector3) -> float:
+	if motion.length_squared() < 0.0001:
+		return 0.0
+	var sphere := SphereShape3D.new()
+	sphere.radius = BOOM_RADIUS
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = sphere
+	query.collision_mask = 1
+	query.transform.origin = origin
+	query.motion = motion
+	var space := get_world_3d().direct_space_state
+	if not space.intersect_shape(query, 1).is_empty():
+		return 0.0
+	return motion.length() * space.cast_motion(query)[0]
+
+
+# Direction the shot and pickups follow, as yaw and pitch. In third person it
+# points from the pilot's eyes at whatever the crosshair covers, so the host
+# still traces the shot from the eyes and it lands under the crosshair.
+func aim_look() -> Vector2:
+	var look := Vector2(view_yaw + shot_turn.x, view_pitch + shot_turn.y)
+	if not camera or boom_length < 0.3:
+		return look
+	var point := crosshair_point()
+	var eye := shot_eye()
+	if eye.distance_to(point) < 0.9:
+		return look
+	var direction := eye.direction_to(point)
+	return Vector2(atan2(-direction.x, -direction.z), asin(clampf(direction.y, -1.0, 1.0)))
+
+
+func crosshair_point() -> Vector3:
+	var from := camera.global_position
+	var forward := -camera.global_basis.z
+	# Walls and other pilots' capsules, never the own one.
+	var ray := PhysicsRayQueryParameters3D.create(from, from + forward * AIM_REACH, 3, [get_rid()])
+	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+	return hit.position if not hit.is_empty() else from + forward * AIM_REACH
+
+
+# Start and direction of the pickup ray.
+func interaction_ray() -> Array:
+	if boom_length < 0.3:
+		return [camera.global_position, -camera.global_basis.z]
+	var eye := shot_eye()
+	return [eye, eye.direction_to(crosshair_point())]
+
+
+# --- body state ---
+
+func set_part_severity(bytes: PackedByteArray) -> void:
+	if bytes.is_empty():
+		return
+	var values := PackedFloat32Array()
+	for value in bytes:
+		values.append(float(value) / 100.0)
+	part_severity = values
+
+
+func severity_of(part: int) -> float:
+	return part_severity[part] if part < part_severity.size() else 0.0
+
+
+func wounds_on(part: int) -> int:
+	var total := 0
+	for entry: Dictionary in punctures.entries.values():
+		if int(entry.part) == part:
+			total += 1
+	return total
+
+
+# --- sound cues: derived from the replicated state on every peer ---
+
+func hurt_sound() -> void:
+	if hurt_cooldown > 0.0 or critical:
+		return
+	hurt_cooldown = 0.7
+	if randf() < 0.8:
+		RoomSound.play("pain", pose.head.global_position + Vector3.UP * 0.12)
+
+
+func _sound_cues(delta: float) -> void:
+	hurt_cooldown = maxf(0.0, hurt_cooldown - delta)
+	_breathing()
+	if posture != Posture.UPRIGHT or net_life != arena_life:
+		stride_before = pose.stride_phase
+		was_grounded = true
+		return
+	var grounded := net_grounded
+	var vertical := net_vertical_speed
+	if was_grounded and not grounded and vertical > 1.0:
+		RoomSound.play("jump", global_position + Vector3.UP * 0.2)
+	if not grounded:
+		airborne_low = minf(airborne_low, vertical)
+	elif not was_grounded:
+		if airborne_low < -2.2:
+			RoomSound.play("land", global_position, linear_to_db(clampf(-airborne_low / 6.0, 0.35, 1.4)))
+		airborne_low = 0.0
+	was_grounded = grounded
+	# A footfall each time the stride passes a contact (0 and half a cycle).
+	var phase := pose.stride_phase
+	var speed := net_speed
+	var stepped := false
+	if grounded and speed > 0.35 and pose.stride_amount > 0.08:
+		var half_before := floori(stride_before / PI)
+		var half_now := floori(phase / PI)
+		stepped = half_before != half_now
+	if stepped:
+		var cue := "step_walk"
+		if net_crouched or Limbs.full_legs(limb_mask) == 0:
+			cue = "step_crouch"
+		elif net_sprinting or speed > 4.4:
+			cue = "step_run"
+		var foot := pose.boots[floori(phase / PI) % 2]
+		var at: Vector3 = foot.global_position if foot.visible else global_position
+		RoomSound.play(cue, at, linear_to_db(clampf(speed / WALK_SPEED, 0.45, 1.2)))
+	stride_before = phase
+
+
+func _item_cues() -> void:
+	if held_kind != Catalog.Kind.PISTOL:
+		return
+	var at := shot_eye() - Vector3.UP * 0.32
+	match held_phase:
+		Catalog.Phase.RELOAD:
+			_cue_at(0.24, "mag_release", at)
+			if held_magazine & Catalog.MAG_HAD:
+				_cue_at(Catalog.RELOAD_EJECT, "mag_eject", at)
+			_cue_at(Catalog.RELOAD_INSERT - 0.08, "mag_insert", at)
+			_cue_at(Catalog.RELOAD_TIME - 0.26, "slide_rack", at)
+		Catalog.Phase.DRAW:
+			_cue_at(0.04, "pickup", at, -8.0)
+
+
+func _cue_at(moment: float, cue: String, at: Vector3, gain := 0.0) -> void:
+	if cue_age < moment and held_age >= moment:
+		RoomSound.play(cue, at, gain)
+
+
+# Heavy breathing once blood loss darkens the view, louder near the end.
+func _breathing() -> void:
+	var dim := Damage.vision_dim(blood_loss)
+	var level := 0.0 if critical else smoothstep(0.08, 0.6, dim)
+	if level <= 0.01:
+		if breath and breath.playing:
+			breath.stop()
+		return
+	if not breath:
+		breath = RoomSound.loop(self, "breath")
+		breath.position = Vector3.UP * 1.55
+	breath.volume_db = -20.0 + 14.0 * level
+	if not breath.playing:
+		breath.play()

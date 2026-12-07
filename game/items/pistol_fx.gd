@@ -1,8 +1,6 @@
 extends RefCounted
 
 const Models := preload("res://game/player/models.gd")
-static var report: AudioStreamWAV
-static var dry: AudioStreamWAV
 
 
 static func shot(parent: Node3D, muzzle: Vector3, direction: Vector3, fired: bool) -> void:
@@ -11,13 +9,6 @@ static func shot(parent: Node3D, muzzle: Vector3, direction: Vector3, fired: boo
 	var root := Node3D.new()
 	parent.add_child(root)
 	root.global_position = muzzle
-	var sound := AudioStreamPlayer3D.new()
-	sound.stream = _sample(fired)
-	sound.max_distance = 31.0
-	sound.unit_size = 5.2
-	sound.volume_db = -6.0 if fired else -15.0
-	root.add_child(sound)
-	sound.play()
 	if fired:
 		var light := OmniLight3D.new()
 		light.omni_range = 2.8
@@ -81,32 +72,3 @@ static func _particles(root: Node3D, direction: Vector3, color: Color, amount: i
 	smoke.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(smoke)
 	smoke.emitting = true
-
-
-static func _sample(live: bool) -> AudioStreamWAV:
-	if live and report:
-		return report
-	if not live and dry:
-		return dry
-	var bytes := PackedByteArray()
-	var count := 4700 if live else 940
-	bytes.resize(count * 2)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 6091
-	var low := 0.0
-	for i in range(count):
-		var time := float(i) / 22050.0
-		var value := rng.randf_range(-1.0, 1.0)
-		low = lerpf(low, value, 0.22)
-		var snap := (value - low) * exp(-time * (80.0 if live else 190.0))
-		var tail := (low * 0.45 + sin(TAU * time * 106.0) * 0.18) * exp(-time * 29.0) if live else 0.0
-		bytes.encode_s16(i * 2, int(clampf(snap * 0.81 + tail, -1.0, 1.0) * 28700.0))
-	var wave := AudioStreamWAV.new()
-	wave.format = AudioStreamWAV.FORMAT_16_BITS
-	wave.mix_rate = 22050
-	wave.data = bytes
-	if live:
-		report = wave
-	else:
-		dry = wave
-	return wave
