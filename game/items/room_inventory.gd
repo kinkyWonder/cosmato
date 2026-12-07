@@ -19,8 +19,9 @@ const DROP_REACH := 0.75
 const MIN_DROP_REACH := 0.34
 const WORLD_AND_ITEMS := 5
 const EJECTED_SECONDS := 4.0
+const GRENADE_SLOT := 2
 
-enum Action { PICKUP, DROP, USE, SELECT, AIM, RELOAD, CANCEL }
+enum Action { PICKUP, DROP, USE, SELECT, AIM, RELOAD, CANCEL, QUICK_THROW }
 
 @onready var arena = $"../Arena"
 @onready var players: Node3D = $"../Players"
@@ -49,6 +50,7 @@ var requested_actions: Array[Dictionary] = []
 var predicted_shots: Dictionary[int, Dictionary] = {}
 var predicted_cooldown := 0.0
 var next_shot_id := 1
+var repeat_fire := 0.0
 
 
 func _ready() -> void:
@@ -86,43 +88,50 @@ func add_player(peer_id: int) -> void:
 
 func _restore_loadout(peer_id: int, state: Dictionary) -> void:
 	var seat := 0 if peer_id == 1 else 1
-	var slots: PackedInt32Array = inventories.get(peer_id, PackedInt32Array([0, 0, 0]))
-	for slot in range(slots.size()):
-		var entry: Dictionary = items.get(slots[slot], {})
-		if entry.get("kind") != Catalog.Kind.PISTOL:
-			items.erase(slots[slot])
-			slots[slot] = 0
+	var old_slots: PackedInt32Array = inventories.get(peer_id, PackedInt32Array([0, 0, 0]))
+	var slots := PackedInt32Array([0, 0, 0])
+	for index in range(old_slots.size()):
+		var id := old_slots[index]
+		if Catalog.is_firearm(int(items.get(id, {}).get("kind", Catalog.Kind.NONE))):
+			var preferred := index if index != GRENADE_SLOT and slots[index] == 0 else slots.find(0)
+			slots[preferred] = id
+		elif id > 0:
+			items.erase(id)
 	for id in world_items.keys():
 		var entry := items[id]
 		if entry.seat != seat:
 			continue
-		if entry.kind == Catalog.Kind.PISTOL:
-			var slot := int(entry.slot)
-			if slot < 0 or slots[slot] != 0:
-				slot = slots.find(0)
-			slots[slot] = id
+		if Catalog.is_firearm(int(entry.kind)):
+			var index := int(entry.slot)
+			if index < 0 or index == GRENADE_SLOT or slots[index] != 0:
+				index = slots.find(0)
+			if index >= 0 and index != GRENADE_SLOT:
+				slots[index] = id
+			else:
+				items.erase(id)
 		else:
 			items.erase(id)
 		world_items[id].queue_free()
 		world_items.erase(id)
-	if slots.count(0) == SLOT_COUNT:
+	if slots[0] == 0:
+		slots[0] = _register_item(Catalog.Kind.AUTOMATIC, seat)
+	if slots[1] == 0:
 		slots[1] = _register_item(Catalog.Kind.PISTOL, seat)
 	for id in slots:
 		if id > 0:
-			items[id].ammo = Catalog.MAGAZINE
+			items[id].ammo = Catalog.magazine_size(items[id].kind)
 			items[id].loaded = true
-	# Leave a place for the life-limited grenades even if both weapons were dropped.
-	slots[slots.find(0)] = _register_item(Catalog.Kind.DYNAMITE, seat)
+	slots[GRENADE_SLOT] = _register_item(Catalog.Kind.DYNAMITE, seat)
 	inventories[peer_id] = slots
 	state.spares = _full_spares()
 	state.charges_used = 0
 
 
-func _full_spares() -> PackedInt32Array:
-	var spares := PackedInt32Array()
-	for index in range(Catalog.SPARE_MAGAZINES):
-		spares.append(Catalog.MAGAZINE)
-	return spares
+func _full_spares() -> Dictionary:
+	return {
+		Catalog.Kind.PISTOL: PackedInt32Array([Catalog.MAGAZINE]),
+		Catalog.Kind.AUTOMATIC: PackedInt32Array([Catalog.AUTOMATIC_MAGAZINE]),
+	}
 
 
 func send_roster(peer_id: int) -> void:
@@ -192,21 +201,33 @@ func handle_input(event: InputEvent) -> bool:
 	if event.is_action_pressed("weapon_reload"):
 		local_actions.append({"type": Action.RELOAD, "slot": selected_slot})
 		return true
+	if event.is_action_pressed("quick_throw"):
+		local_actions.append({"type": Action.QUICK_THROW, "slot": GRENADE_SLOT})
+		return true
 	if event.is_action_pressed("inventory_throw"):
-		_queue_item_use()
+		if not event.is_echo():
+			_queue_item_use()
+			repeat_fire = Catalog.AUTOMATIC_INTERVAL
 		return true
 	if event.is_action_pressed("inventory_pickup"):
 		local_actions.append({"type": Action.PICKUP, "slot": selected_slot})
 		return true
-	if event.is_action_pressed("inventory_drop"):
+	if event.is_action_pressed("inventory_drop") or (event is InputEventKey and event.pressed \
+			and not event.echo and event.physical_keycode == KEY_Q and InputMap.action_has_event("inventory_drop", _old_drop_key())):
 		local_actions.append({"type": Action.DROP, "slot": selected_slot})
 		return true
 	return false
 
 
+static func _old_drop_key() -> InputEventKey:
+	var event := InputEventKey.new()
+	event.physical_keycode = KEY_G
+	return event
+
+
 func _queue_item_use() -> void:
 	var action := {"type": Action.USE, "slot": selected_slot}
-	if local_kinds[selected_slot] == Catalog.Kind.PISTOL:
+	if Catalog.is_firearm(local_kinds[selected_slot]):
 		var look := local_player.aim_look()
 		var pose_tick := 0.0
 		if not multiplayer.is_server():
@@ -234,6 +255,13 @@ func _physics_process(delta: float) -> void:
 	predicted_cooldown = maxf(0.0, predicted_cooldown - delta)
 	if not multiplayer.has_multiplayer_peer():
 		return
+	repeat_fire = maxf(0.0, repeat_fire - delta)
+	if is_instance_valid(local_player) and local_player.input_enabled and local_player.can_use_items() \
+			and local_player.held_kind == Catalog.Kind.AUTOMATIC and local_player.held_phase == Catalog.Phase.READY \
+			and local_kinds[selected_slot] == Catalog.Kind.AUTOMATIC and local_rounds[selected_slot] > 0 \
+			and Input.is_action_pressed("inventory_throw") and repeat_fire <= 0.00001:
+		_queue_item_use()
+		repeat_fire = Catalog.AUTOMATIC_INTERVAL
 	_flush_input()
 	if not multiplayer.is_server():
 		return
@@ -275,7 +303,7 @@ func _submit(action: int, slot: int, id: int, input: Dictionary = {}) -> void:
 	if arena.log_hits and shot_id > 0:
 		var basis := _fire_basis(look)
 		arena.log_shot_view(local_player, local_player.shot_eye(),
-			muzzle_at(local_player, basis, local_player.held_aim), -basis.z, Projectile.PISTOL, shot_id, pose_tick)
+			muzzle_at(local_player, basis, local_player.held_aim), -basis.z, _profile(local_kinds[slot]), shot_id, pose_tick)
 	if multiplayer.is_server():
 		_apply_action(1, life, action, slot, id, look, shot_id, pose_tick)
 	else:
@@ -323,16 +351,18 @@ func _send_slots(peer_id: int) -> void:
 		var entry: Dictionary = items.get(id, {})
 		kinds.append(entry.get("kind", Catalog.Kind.NONE))
 		# A pistol without a magazine reports -1 so the slot shows a dash.
-		var unloaded: bool = entry.get("kind") == Catalog.Kind.PISTOL and not entry.get("loaded", false)
+		var unloaded: bool = Catalog.is_firearm(int(entry.get("kind", Catalog.Kind.NONE))) and not entry.get("loaded", false)
 		rounds.append(-1 if unloaded else entry.get("ammo", 0))
 	var loaded := -1
 	var state := equipment[peer_id]
 	var weapon_slot := int(state.wish)
-	if kinds[weapon_slot] != Catalog.Kind.PISTOL:
+	if not Catalog.is_firearm(kinds[weapon_slot]):
 		weapon_slot = kinds.find(Catalog.Kind.PISTOL)
+		if weapon_slot < 0:
+			weapon_slot = kinds.find(Catalog.Kind.AUTOMATIC)
 	if weapon_slot >= 0:
 		loaded = rounds[weapon_slot]
-	var spares: PackedInt32Array = state.spares
+	var spares: PackedInt32Array = state.spares.get(kinds[weapon_slot], PackedInt32Array()) if weapon_slot >= 0 else PackedInt32Array()
 	if peer_id == 1:
 		receive_slots(slots, kinds, rounds)
 		receive_magazines(loaded, spares)
@@ -373,6 +403,9 @@ func _apply_action(peer_id: int, life: int, action: int, slot: int, item_id: int
 		return
 	if not pilot.can_use_items():
 		return
+	if action == Action.QUICK_THROW:
+		_quick_throw(peer_id, pilot, state, slots)
+		return
 	if action == Action.PICKUP:
 		_pickup(peer_id, pilot, slots, slot, item_id)
 		return
@@ -389,7 +422,7 @@ func _apply_action(peer_id: int, life: int, action: int, slot: int, item_id: int
 		return
 	if kind == Catalog.Kind.DYNAMITE and action == Action.USE:
 		_start_throw(peer_id, pilot, state)
-	elif kind == Catalog.Kind.PISTOL:
+	elif Catalog.is_firearm(kind):
 		if action == Action.USE and shot_id > 0:
 			_fire(peer_id, pilot, state, look, shot_id, pose_tick)
 		elif action == Action.RELOAD and _can_reload(pilot, state, items[item_id]):
@@ -401,22 +434,22 @@ func _apply_action(peer_id: int, life: int, action: int, slot: int, item_id: int
 
 # Reloading needs both hands and a spare magazine; there is no pickup or refill.
 func _can_reload(pilot: Player, state: Dictionary, entry: Dictionary) -> bool:
-	var spares: PackedInt32Array = state.get("spares", PackedInt32Array())
+	var spares: PackedInt32Array = state.spares.get(int(entry.kind), PackedInt32Array())
 	var loaded: bool = entry.get("loaded", true)
 	return pilot.has_two_hands() and pilot.net_grounded and not pilot.net_sprinting and not spares.is_empty() \
-		and (not loaded or int(entry.ammo) < Catalog.MAGAZINE)
+		and (not loaded or int(entry.ammo) < Catalog.magazine_size(int(entry.kind)))
 
 
 func _set_aim(peer_id: int, pilot: Player, state: Dictionary, enabled: bool) -> void:
 	var kind := int(items.get(state.id, {}).get("kind", Catalog.Kind.NONE))
-	var aim: bool = enabled and kind == Catalog.Kind.PISTOL and state.phase == Catalog.Phase.READY 		and pilot.can_use_items() and pilot.net_grounded
+	var aim: bool = enabled and Catalog.is_firearm(kind) and state.phase == Catalog.Phase.READY 		and pilot.can_use_items() and pilot.net_grounded
 	if state.aim != aim:
 		state.aim = aim
 		equip_update.rpc(peer_id, pilot.arena_life, _presentation(state, _duration(state.phase) - state.left))
 
 
 func _fire(peer_id: int, pilot: Player, state: Dictionary, look: Vector2, shot_id: int, pose_tick: float) -> void:
-	if state.cooldown > 0.0 or not look.is_finite() or not pilot.net_grounded 			or pilot.net_sprinting or pilot.net_speed > 3.78:
+	if state.cooldown > 0.00001 or not look.is_finite() or not pilot.net_grounded 			or pilot.net_sprinting or pilot.net_speed > 3.78:
 		if arena.log_hits:
 			arena.log_hit_event("host_fire_rejected", {"shooter": peer_id, "life": pilot.arena_life, "shot_id": shot_id,
 				"cooldown": state.cooldown, "finite_look": look.is_finite(), "grounded": pilot.net_grounded,
@@ -426,14 +459,22 @@ func _fire(peer_id: int, pilot: Player, state: Dictionary, look: Vector2, shot_i
 	var eye := pilot.shot_eye()
 	var muzzle := muzzle_at(pilot, basis, state.aim)
 	var entry := items[int(state.id)]
-	state.cooldown = Catalog.FIRE_INTERVAL
+	var kind := int(entry.kind)
+	state.cooldown = Catalog.fire_interval(kind)
 	if int(entry.ammo) <= 0:
-		pistol_report.rpc(peer_id, pilot.arena_life, shot_id, muzzle, -basis.z, false, {})
+		pistol_report.rpc(peer_id, pilot.arena_life, shot_id, muzzle, -basis.z, false, {}, kind, muzzle)
 		return
 	entry.ammo = int(entry.ammo) - 1
 	_send_slots(peer_id)
-	var hit: Dictionary = arena.fire_point(pilot, eye, muzzle, -basis.z, Projectile.PISTOL, shot_id, pose_tick)
-	pistol_report.rpc(peer_id, pilot.arena_life, shot_id, hit.muzzle, hit.direction, true, hit.surface)
+	var spread := 0.024 if state.aim else 0.048
+	var direction := -basis.z
+	if kind == Catalog.Kind.AUTOMATIC:
+		var scatter := RandomNumberGenerator.new()
+		scatter.seed = shot_id * 65537 + peer_id
+		direction = (direction + basis.x * scatter.randf_range(-spread, spread)
+			+ basis.y * scatter.randf_range(-spread, spread)).normalized()
+	var hit: Dictionary = arena.fire_point(pilot, eye, muzzle, direction, _profile(kind), shot_id, pose_tick)
+	pistol_report.rpc(peer_id, pilot.arena_life, shot_id, hit.muzzle, hit.direction, true, hit.surface, kind, hit.end)
 
 
 static func _fire_basis(look: Vector2) -> Basis:
@@ -446,11 +487,16 @@ static func muzzle_at(pilot: Player, basis: Basis, aim: bool) -> Vector3:
 	var grip := Vector3(Catalog.HIP.x * side, Catalog.HIP.y, Catalog.HIP.z)
 	if aim:
 		grip = Motion.SIGHT
-	return pilot.shot_eye() + basis * (grip + Catalog.MUZZLE)
+	var muzzle := Catalog.AUTOMATIC_MUZZLE if pilot.held_kind == Catalog.Kind.AUTOMATIC else Catalog.MUZZLE
+	return pilot.shot_eye() + basis * (grip + muzzle)
+
+
+static func _profile(kind: int) -> Dictionary:
+	return Projectile.AUTOMATIC if kind == Catalog.Kind.AUTOMATIC else Projectile.PISTOL
 
 
 @rpc("authority", "call_local", "reliable")
-func pistol_report(peer_id: int, life: int, shot_id: int, muzzle: Vector3, direction: Vector3, fired: bool, surface: Dictionary) -> void:
+func pistol_report(peer_id: int, life: int, shot_id: int, muzzle: Vector3, direction: Vector3, fired: bool, surface: Dictionary, kind: int, end: Vector3) -> void:
 	var pilot := _pilot(peer_id)
 	# A guest already played its own shot when the button went down.
 	var predicted := peer_id == multiplayer.get_unique_id() and _take_prediction(shot_id, life, fired)
@@ -459,16 +505,28 @@ func pistol_report(peer_id: int, life: int, shot_id: int, muzzle: Vector3, direc
 			"reused_local_cue": predicted, "wall": surface.get("position")})
 	if not predicted:
 		if pilot and pilot.arena_life == life and fired:
-			pilot.pistol_kick()
-		_shot_cues(pilot, muzzle, direction, fired)
+			pilot.pistol_kick(0.95 if kind == Catalog.Kind.AUTOMATIC else 0.0)
+		_shot_cues(pilot, muzzle, direction, fired, kind)
+	if fired:
+		FX.tracer(arena.effects, muzzle, end)
 	if not surface.is_empty():
 		FX.surface(arena.effects, surface.position, surface.normal)
 		RoomSound.play("hit_wall", surface.position)
+		if surface.has("ricochet"):
+			var ricochet: Vector3 = surface.ricochet
+			FX.tracer(arena.effects, Vector3(surface.position) + Vector3(surface.normal) * 0.025, ricochet, true)
+			positional_ricochet(ricochet)
 
 
-func _shot_cues(pilot: Player, muzzle: Vector3, direction: Vector3, fired: bool) -> void:
+func positional_ricochet(at: Vector3) -> void:
+	RoomSound.play("hit_wall", at, -12.0)
+	if is_instance_valid(local_player) and local_player.arena_position().distance_to(at) < 1.8:
+		local_player.soft_ricochet()
+
+
+func _shot_cues(pilot: Player, muzzle: Vector3, direction: Vector3, fired: bool, kind: int) -> void:
 	FX.shot(arena.effects, muzzle, direction, fired)
-	RoomSound.play("gunshot" if fired else "dry_fire", muzzle, 0.0, pilot == local_player)
+	RoomSound.play(("automatic" if kind == Catalog.Kind.AUTOMATIC else "gunshot") if fired else "dry_fire", muzzle, 0.0, pilot == local_player)
 	if fired and pilot:
 		var floor_at := pilot.arena_position() + Vector3.RIGHT.rotated(Vector3.UP, pilot.net_yaw) * 0.45
 		get_tree().create_timer(randf_range(0.42, 0.62)).timeout.connect(func():
@@ -481,8 +539,9 @@ func _predict_shot(shot_id: int, look: Vector2) -> void:
 	if multiplayer.is_server() or not is_instance_valid(local_player) or not local_player.input_enabled:
 		return
 	var pilot := local_player
-	if pilot.held_kind != Catalog.Kind.PISTOL or pilot.held_phase != Catalog.Phase.READY \
-			or not pilot.can_hold(Catalog.Kind.PISTOL) or predicted_cooldown > 0.0:
+	var kind := local_kinds[selected_slot]
+	if not Catalog.is_firearm(kind) or pilot.held_kind != kind or pilot.held_phase != Catalog.Phase.READY \
+			or not pilot.can_hold(kind) or predicted_cooldown > 0.00001:
 		return
 	if not (pilot.posture == Player.Posture.PRONE or pilot.net_grounded) or pilot.net_sprinting or pilot.net_speed > 3.78:
 		return
@@ -494,11 +553,11 @@ func _predict_shot(shot_id: int, look: Vector2) -> void:
 			available -= 1
 	var fired := available > 0
 	var basis := _fire_basis(look)
-	predicted_cooldown = Catalog.FIRE_INTERVAL
+	predicted_cooldown = Catalog.fire_interval(kind)
 	predicted_shots[shot_id] = {"time": Time.get_ticks_msec(), "fired": fired, "item": item_id, "life": pilot.arena_life}
 	if fired:
-		pilot.pistol_kick()
-	_shot_cues(pilot, muzzle_at(pilot, basis, pilot.held_aim), -basis.z, fired)
+		pilot.pistol_kick(0.95 if kind == Catalog.Kind.AUTOMATIC else 0.0)
+	_shot_cues(pilot, muzzle_at(pilot, basis, pilot.held_aim), -basis.z, fired, kind)
 
 
 func _take_prediction(shot_id: int, life: int, fired: bool) -> bool:
@@ -517,8 +576,17 @@ func _expire_predictions() -> void:
 
 
 func _pickup(peer_id: int, pilot: Player, slots: PackedInt32Array, slot: int, id: int) -> void:
-	var free := slot if slots[slot] == 0 else slots.find(0)
 	var item: Drop = world_items.get(id)
+	if not item:
+		return
+	var free := GRENADE_SLOT if item.kind == Catalog.Kind.DYNAMITE else (slot if slot < GRENADE_SLOT and slots[slot] == 0 else -1)
+	if free < 0 and Catalog.is_firearm(item.kind):
+		for index in range(GRENADE_SLOT):
+			if slots[index] == 0:
+				free = index
+				break
+	if free >= 0 and slots[free] != 0:
+		return
 	var eyes := pilot.arena_position() + Vector3.UP * pilot.inventory_eye_height()
 	if free < 0 or not item or not _can_reach(eyes, item):
 		return
@@ -530,12 +598,12 @@ func _pickup(peer_id: int, pilot: Player, slots: PackedInt32Array, slot: int, id
 				capacity -= int(entry.ammo)
 		if int(items[id].ammo) > capacity:
 			return
-	elif item.kind == Catalog.Kind.PISTOL:
+	elif Catalog.is_firearm(item.kind):
 		var seat := 0 if peer_id == 1 else 1
 		if items[id].seat != seat:
 			var owned := 0
 			for entry in items.values():
-				if entry.kind == Catalog.Kind.PISTOL and entry.seat == seat:
+				if Catalog.is_firearm(entry.kind) and entry.seat == seat:
 					owned += 1
 			if owned >= SLOT_COUNT - 1:
 				return
@@ -595,6 +663,28 @@ func _advance(peer_id: int, delta: float) -> void:
 					_begin(peer_id, state, Catalog.Phase.EMPTY, 0, 0.0)
 				Catalog.Phase.DROP:
 					_release_item(peer_id, pilot, state, slots)
+
+
+func _quick_throw(peer_id: int, pilot: Player, state: Dictionary, slots: PackedInt32Array) -> void:
+	if not pilot.can_hold(Catalog.Kind.DYNAMITE) or arena.has_active_charge(peer_id) \
+			or state.charges_used >= Catalog.CHARGES_PER_LIFE or state.phase in [Catalog.Phase.THROW_WINDUP, Catalog.Phase.THROW_LIT]:
+		return
+	var id := int(slots[GRENADE_SLOT])
+	var entry: Dictionary = items.get(id, {})
+	if entry.get("kind") != Catalog.Kind.DYNAMITE or int(entry.get("ammo", 0)) <= 0:
+		return
+	var release: Dictionary = arena.charge_release_pose(pilot)
+	if release.is_empty() or not release.clear or not arena.release_charge(peer_id, release, 0.0, true):
+		return
+	state.charges_used += 1
+	entry.ammo -= 1
+	if int(entry.ammo) == 0:
+		slots[GRENADE_SLOT] = 0
+		inventories[peer_id] = slots
+		items.erase(id)
+		if state.id == id:
+			_begin(peer_id, state, Catalog.Phase.EMPTY, 0, 0.0)
+	_send_slots(peer_id)
 
 
 func _start_throw(peer_id: int, pilot: Player, state: Dictionary) -> void:
@@ -659,11 +749,11 @@ func _advance_reload(peer_id: int, pilot: Player, state: Dictionary, desired: in
 		_send_slots(peer_id)
 	if not state.inserted and age >= Catalog.RELOAD_INSERT:
 		state.inserted = true
-		var spares: PackedInt32Array = state.spares
+		var spares: PackedInt32Array = state.spares.get(int(entry.kind), PackedInt32Array())
 		if not spares.is_empty():
 			entry.ammo = spares[spares.size() - 1]
 			spares.remove_at(spares.size() - 1)
-			state.spares = spares
+			state.spares[int(entry.kind)] = spares
 			entry.loaded = true
 		_send_slots(peer_id)
 	if state.left <= 0.0:
@@ -818,11 +908,11 @@ func _register_item(kind: int, seat := -1) -> int:
 	var id := next_item_id
 	next_item_id += 1
 	var ammo := 0
-	if kind == Catalog.Kind.PISTOL:
-		ammo = Catalog.MAGAZINE
+	if Catalog.is_firearm(kind):
+		ammo = Catalog.magazine_size(kind)
 	elif kind == Catalog.Kind.DYNAMITE:
 		ammo = 1 if seat < 0 else Catalog.CHARGES_PER_LIFE
-	items[id] = {"kind": kind, "ammo": ammo, "loaded": kind == Catalog.Kind.PISTOL, "seat": seat, "slot": -1}
+	items[id] = {"kind": kind, "ammo": ammo, "loaded": Catalog.is_firearm(kind), "seat": seat, "slot": -1}
 	return id
 
 

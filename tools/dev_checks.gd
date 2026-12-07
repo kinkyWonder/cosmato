@@ -38,7 +38,7 @@ func run() -> void:
 	expect(not Lan.is_compatible("0.15.0-alpha.6+net.1"), "old shot protocol rejected")
 	expect(not Lan.is_compatible("0.15.0-alpha.6+net.2"), "old room rules protocol rejected")
 	expect(not Lan.is_compatible("0.15.0-alpha.6+net.3"), "old death sequence protocol rejected")
-	expect(not Lan.is_compatible("0.15.0-alpha.6+net.4"), "older combat balance protocol rejected")
+	expect(not Lan.is_compatible("0.15.0-alpha.6+net.5"), "older combat balance protocol rejected")
 	const Pistol := preload("res://game/arena/arena_projectile.gd")
 	var near := Damage.head_critical_chance(2.0, 0.20, Pistol.PISTOL)
 	var medium := Damage.head_critical_chance(7.0, 0.20, Pistol.PISTOL)
@@ -288,31 +288,56 @@ func round_cases(game: Node, host: bool) -> void:
 		expect(false, "room is ready for loadout checks")
 		return
 	var marker := folder.path_join("round")
-	game.room.set_cover(PackedVector3Array())
+	var cover_layout := PackedVector3Array([Vector3(9.4, 0.8, -6.0), Vector3(1.1, 1.6, 0.3)])
+	game.room.set_cover(cover_layout)
+	if not await rendezvous(marker + "_cover_ready", host):
+		expect(false, "both clients have the cover fixture")
+		return
+	if host:
+		arena.receive_cover_changes.rpc([Vector2i(0, 1)])
+	expect(await wait_until(func() -> bool: return game.room.cover_states == PackedByteArray([1])), "host crack replicated and keeps collision")
+	if not await rendezvous(marker + "_cover_cracked", host):
+		expect(false, "both clients saw cracked cover")
+		return
+	if host:
+		arena.receive_cover_changes.rpc([Vector2i(0, 2)])
+	expect(await wait_until(func() -> bool: return game.room.cover_states == PackedByteArray([2])), "host breach replicated")
+	expect(game.room.cover_sections[0].get_node_or_null("Solid") == null, "breach removes gameplay collision")
 	if OS.get_cmdline_user_args().has("--hit-diagnostics"):
 		expect(not game.local_player.critical, "nonfatal target hits do not start the death sequence")
 		arena.respawn_local()
 		await create_timer(0.7).timeout
-	expect(inventory.local_rounds[0] == 3 and inventory.local_loaded == 8 and inventory.local_spares == PackedInt32Array([8]), "fresh loadout")
-	expect(game.ui.slot_counts[0].text == "3", "grenade count on HUD")
+	press(game, &"inventory_slot_1")
+	expect(await wait_until(func() -> bool: return game.local_player.held_kind == Catalog.Kind.AUTOMATIC and game.local_player.held_phase == Catalog.Phase.READY), "automatic starts in slot one")
+	var fresh := func() -> bool:
+		return inventory.local_rounds == PackedInt32Array([24, 8, 3]) and inventory.local_loaded == 24 and inventory.local_spares == PackedInt32Array([24])
+	expect(await wait_until(fresh), "fresh loadout: %s ammo=%s spare=%s" % [inventory.local_rounds, inventory.local_loaded, inventory.local_spares])
+	expect(game.ui.slot_counts[2].text == "3", "grenade count on existing HUD")
 	if not host:
+		var auto_start: int = inventory.local_rounds[0]
+		Input.action_press("inventory_throw")
+		await create_timer(0.52).timeout
+		Input.action_release("inventory_throw")
+		expect(await wait_until(func() -> bool: return inventory.local_rounds[0] <= auto_start - 2), "holding fires a burst")
+		expect(inventory.local_rounds[0] >= auto_start - 5, "burst cadence is bounded")
+		press(game, &"weapon_reload")
+		expect(await wait_until(func() -> bool: return inventory.local_rounds[0] == 24 and inventory.local_spares.is_empty() and game.local_player.held_phase == Catalog.Phase.READY), "automatic uses its own spare")
 		press(game, &"inventory_slot_2")
 		expect(await wait_until(func() -> bool: return game.local_player.held_kind == Catalog.Kind.PISTOL and game.local_player.held_phase == Catalog.Phase.READY), "pistol ready")
+		expect(inventory.local_spares == PackedInt32Array([8]), "rifle reload did not spend the pistol spare")
 		press(game, &"inventory_throw")
 		expect(await wait_until(func() -> bool: return inventory.local_loaded == 7), "guest fired one round")
 		press(game, &"weapon_reload")
 		expect(await wait_until(func() -> bool: return inventory.local_spares.is_empty() and game.local_player.held_phase == Catalog.Phase.READY), "guest spent spare magazine")
 		press(game, &"inventory_throw")
 		expect(await wait_until(func() -> bool: return inventory.local_loaded == 7), "guest used the replacement magazine")
-		press(game, &"inventory_slot_1")
 		for remaining in [2, 1, 0]:
-			expect(await wait_until(func() -> bool: return game.local_player.held_kind == Catalog.Kind.DYNAMITE and game.local_player.held_phase == Catalog.Phase.READY), "grenade ready")
-			press(game, &"inventory_throw")
-			expect(await wait_until(func() -> bool: return inventory.local_rounds[0] == remaining), "one charge consumed")
+			press(game, &"quick_throw")
+			expect(await wait_until(func() -> bool: return inventory.local_rounds[2] == remaining), "one charge consumed without switching weapons")
 			expect(await wait_until(func() -> bool: return arena.charges.get_child_count() == 0), "charge detonated")
-		press(game, &"inventory_throw")
+		press(game, &"quick_throw")
 		await create_timer(0.7).timeout
-		expect(inventory.local_kinds[0] == Catalog.Kind.NONE, "fourth charge unavailable")
+		expect(inventory.local_kinds[2] == Catalog.Kind.NONE, "fourth charge unavailable")
 	if not await rendezvous(marker + "_used", host, 520):
 		expect(false, "spent-loadout checks on both peers")
 		return
@@ -326,8 +351,8 @@ func round_cases(game: Node, host: bool) -> void:
 		var eye: Vector3 = guest.arena_position() + Vector3.UP * guest.inventory_eye_height()
 		await physics_frame
 		expect(item != null and inventory._can_reach(eye, item), "pickup candidate in reach")
-		inventory._pickup(guest_id, guest, inventory.inventories[guest_id], 0, item_id)
-		expect(inventory.world_items.has(item_id) and inventory.inventories[guest_id][0] == 0, "pickup cannot replenish an exhausted life")
+		inventory._pickup(guest_id, guest, inventory.inventories[guest_id], 2, item_id)
+		expect(inventory.world_items.has(item_id) and inventory.inventories[guest_id][2] == 0, "pickup cannot replenish an exhausted life")
 	if not await rendezvous(marker + "_pickup", host):
 		expect(false, "pickup check completed")
 		return
@@ -341,33 +366,29 @@ func round_cases(game: Node, host: bool) -> void:
 	if not host:
 		game._join_direct("127.0.0.1", 1)
 		expect(await wait_until(func() -> bool: return game.local_player != null and inventory.local_loaded >= 0), "guest rejoined")
-		expect(inventory.local_kinds[0] == Catalog.Kind.NONE and inventory.local_loaded == 7 and inventory.local_spares.is_empty(), "reconnect preserved consumed equipment")
+		expect(game.room.cover_states == PackedByteArray([2]) and game.room.cover_sections[0].get_node_or_null("Solid") == null,
+			"late join received the breached cover snapshot")
+		press(game, &"inventory_slot_2")
+		expect(await wait_until(func() -> bool: return inventory.local_kinds[2] == Catalog.Kind.NONE and inventory.local_loaded == 7 and inventory.local_spares.is_empty()), "reconnect preserved consumed equipment")
 	if not await rendezvous(marker + "_rejoined", host):
 		expect(false, "reconnect checks completed")
 		return
 	var first_pistol := 0
-	var second_pistol := 0
+	var rifle := 0
 	if host:
 		var guest = game.players.get_child(1)
 		var guest_id := str(guest.name).to_int()
 		first_pistol = inventory.inventories[guest_id][1]
-		second_pistol = inventory.place_item(guest.arena_position() + Vector3(0.75, 0.35, 0), Catalog.Kind.PISTOL)
-		await create_timer(0.5).timeout
-		await physics_frame
-		inventory._pickup(guest_id, guest, inventory.inventories[guest_id], 2, second_pistol)
-		expect(inventory.inventories[guest_id][2] == second_pistol, "guest acquired a second pistol")
+		rifle = inventory.inventories[guest_id][0]
 	else:
-		expect(await wait_until(func() -> bool: return inventory.local_kinds[2] == Catalog.Kind.PISTOL), "guest sees second pistol")
-		press(game, &"inventory_slot_3")
-		expect(await wait_until(func() -> bool: return inventory.local_loaded == 8 and game.local_player.held_phase == Catalog.Phase.READY), "gauge shows the selected pistol")
-		press(game, &"inventory_throw")
-		expect(await wait_until(func() -> bool: return inventory.local_rounds[2] == 7), "second pistol spent one round")
+		press(game, &"inventory_slot_1")
+		expect(await wait_until(func() -> bool: return game.local_player.held_kind == Catalog.Kind.AUTOMATIC and game.local_player.held_phase == Catalog.Phase.READY), "automatic ready before dropping")
 		press(game, &"inventory_drop")
-		expect(await wait_until(func() -> bool: return inventory.local_kinds[2] == Catalog.Kind.NONE), "guest dropped second pistol")
+		expect(await wait_until(func() -> bool: return inventory.local_kinds[0] == Catalog.Kind.NONE), "guest dropped automatic")
 		press(game, &"inventory_slot_2")
-		expect(await wait_until(func() -> bool: return game.local_player.held_kind == Catalog.Kind.PISTOL and game.local_player.held_phase == Catalog.Phase.READY), "first pistol drawn")
+		expect(await wait_until(func() -> bool: return game.local_player.held_kind == Catalog.Kind.PISTOL and game.local_player.held_phase == Catalog.Phase.READY), "pistol ready before dropping")
 		press(game, &"inventory_drop")
-		expect(await wait_until(func() -> bool: return inventory.local_loaded == -1), "guest dropped both pistols")
+		expect(await wait_until(func() -> bool: return inventory.local_loaded == -1), "guest dropped both weapons")
 		game.local_player.set_third_person(true)
 	if not await rendezvous(marker + "_dropped", host):
 		expect(false, "both peers reached the recovery check")
@@ -378,7 +399,7 @@ func round_cases(game: Node, host: bool) -> void:
 		var guest_id := str(guest.name).to_int()
 		var life: int = guest.arena_life
 		var torso: Vector3 = guest.pose.parts[Limbs.Part.TORSO].global_position
-		expect(inventory.world_items.has(first_pistol) and inventory.world_items.has(second_pistol), "both spent pistols are on the floor")
+		expect(inventory.world_items.has(first_pistol) and inventory.world_items.has(rifle), "both spent weapons are on the floor")
 		host_pilot.global_position = guest.arena_position() + Vector3(0, 0.03, 1.8)
 		host_pilot.velocity = Vector3.ZERO
 		seed_critical_hit(arena)
@@ -389,8 +410,8 @@ func round_cases(game: Node, host: bool) -> void:
 		expect(arena.score == PackedInt32Array([0, 0]) and inventory.inventories[guest_id][1] == 0, "score and kit wait for death")
 		expect(await wait_until(func() -> bool: return guest.arena_life == life + 1, 200), "guest automatically respawned")
 		var restored: PackedInt32Array = inventory.inventories[guest_id]
-		expect(restored[1] == first_pistol and restored[2] == second_pistol, "both original weapons returned to their slots")
-		expect(not inventory.world_items.has(first_pistol) and not inventory.world_items.has(second_pistol), "no returned weapon remains on the floor")
+		expect(restored[1] == first_pistol and restored[0] == rifle, "both original weapons returned to their slots")
+		expect(not inventory.world_items.has(first_pistol) and not inventory.world_items.has(rifle), "no returned weapon remains on the floor")
 		arena._respawn_peer(guest_id, life)
 		expect(arena.score == PackedInt32Array([1, 0]), "one frag after confirmed death")
 		var host_book = arena._book(1, host_pilot)
@@ -408,8 +429,8 @@ func round_cases(game: Node, host: bool) -> void:
 		game.local_player.global_position = Vector3(0, 0.03, -0.5)
 	else:
 		await check_fatal_view(game)
-		expect(inventory.local_rounds == PackedInt32Array([3, 8, 8]) and inventory.local_spares == PackedInt32Array([8]),
-			"both returned pistols and the spare are fully loaded after respawn")
+		expect(await wait_until(func() -> bool: return inventory.local_rounds == PackedInt32Array([24, 8, 3])),
+			"both returned weapons are fully loaded after respawn")
 		expect(game.local_player.third_person, "temporary fatal camera preserves the third-person setting")
 		game.local_player.set_third_person(false)
 		game.local_player.global_position = Vector3(0, 0.03, 1.3)
@@ -431,10 +452,10 @@ func round_cases(game: Node, host: bool) -> void:
 	var confirmed := await wait_until(func() -> bool: return arena.score == PackedInt32Array([1, 1]))
 	expect(confirmed, "both peers see the same two awarded frags")
 	if host:
-		expect(inventory.local_rounds[0] == 3 and inventory.local_loaded == 8 and inventory.local_spares == PackedInt32Array([8]),
+		expect(inventory.local_rounds == PackedInt32Array([24, 8, 3]),
 			"respawn restored the host's full loadout")
 	else:
-		expect(inventory.local_rounds == PackedInt32Array([3, 7, 8]), "the killer's shot stays spent")
+		expect(inventory.local_rounds == PackedInt32Array([24, 7, 3]), "the killer's shot stays spent")
 	await process_frame
 	expect(game.ui.score_counts[0].text == "1" and game.ui.score_counts[1].text == "1", "HUD displays both scores")
 	expect(await rendezvous(marker + "_complete", host), "round checks completed on both peers")

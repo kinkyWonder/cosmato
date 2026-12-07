@@ -18,7 +18,66 @@ const PLATEAU := 3.0
 const SHADOWED := 0.38
 const REFLECTION_GAIN := 0.62
 const COVER_REFLECTION_GAIN := 0.48
+const FRAGMENT_REACH := 8.5
+const FRAGMENT_TRIES := 7
+const FRAGMENT_HITS := 2
 
+const Limbs := preload("res://game/player/pilot_limbs.gd")
+const Rig := preload("res://game/player/pilot_ragdoll.gd")
+const Projectile := preload("res://game/arena/arena_projectile.gd")
+
+
+# Bounded seeded arcade traces. The game samples candidate silhouettes, then
+# stops at the actual first cover surface or first touched segment. These are
+# balance values for RoomLink, not a reconstruction of physical fragments.
+static func fragment_contacts(space: PhysicsDirectSpaceState3D, source: Vector3,
+		peer_id: int, frame: Array[Transform3D], mask: int, random: RandomNumberGenerator) -> Array[Dictionary]:
+	var found: Array[Dictionary] = []
+	if frame.size() != Limbs.PART_COUNT:
+		return found
+	if source.distance_squared_to(frame[Limbs.Part.TORSO].origin) > FRAGMENT_REACH * FRAGMENT_REACH:
+		return found
+	var candidates := PackedInt32Array()
+	for part in range(Limbs.PART_COUNT):
+		if Limbs.has_part(mask, part):
+			candidates.append(part)
+	var targets: Array[Dictionary] = [{"peer": peer_id, "mask": mask, "frame": frame}]
+	for _attempt in range(FRAGMENT_TRIES):
+		if candidates.is_empty() or found.size() >= FRAGMENT_HITS:
+			break
+		var candidate := random.randi_range(0, candidates.size() - 1)
+		var part := candidates[candidate]
+		candidates.remove_at(candidate)
+		var aim := frame[part] * (Vector3(Rig.PADDING[part]) + Vector3(
+			random.randf_range(-0.14, 0.14), random.randf_range(-0.12, 0.12),
+			random.randf_range(-0.10, 0.10)))
+		var distance := source.distance_to(aim)
+		var difficulty := lerpf(0.52, 0.12, smoothstep(0.8, FRAGMENT_REACH, distance))
+		if distance < 0.025 or distance > FRAGMENT_REACH or random.randf() >= difficulty:
+			continue
+		var direction := source.direction_to(aim)
+		var ray := PhysicsRayQueryParameters3D.create(source, aim + direction * 0.23, 1)
+		ray.hit_from_inside = true
+		var wall := space.intersect_ray(ray) if space else {}
+		var reach := minf(FRAGMENT_REACH, distance + 0.23)
+		if not wall.is_empty():
+			reach = minf(reach, source.distance_to(wall.position))
+		if reach <= 0.01:
+			continue
+		var hit := Projectile._nearest(targets, source, direction, reach)
+		if hit.is_empty():
+			continue
+		var duplicate := false
+		for previous in found:
+			if previous.part == hit.part:
+				duplicate = true
+				break
+		if duplicate:
+			continue
+		hit.direction = direction
+		hit.amount = lerpf(0.69, 0.26, clampf(float(hit.enter) / FRAGMENT_REACH, 0.0, 1.0))
+		found.append(hit)
+	return found
 
 static func strength_at(distance: float) -> float:
 	return 1.0 - smoothstep(PLATEAU, RADIUS, distance)

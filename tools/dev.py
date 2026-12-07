@@ -107,6 +107,12 @@ def smoke(base, network, hit_diagnostics, round_rules=False):
         for env, args in [(desktop, ["--desktop-preview"]), (phone, ["--touch-preview"])]:
             if "ROOMLINK_CHECK_OK" not in run(entry + args, env=env, capture=True, timeout=30):
                 raise SystemExit("Smoke check did not reach completion")
+        if round_rules:
+            for fixture, marker in [("cover_checks.gd", "ROOMLINK_COVER_CHECKS_OK"),
+                                    ("injury_checks.gd", "ROOMLINK_INJURY_CHECK_OK")]:
+                if marker not in run(base + ["--headless", "--script", str(TOOLS / fixture)],
+                                     env=desktop, capture=True, timeout=40):
+                    raise SystemExit(f"{fixture} did not reach completion")
         if not network and not hit_diagnostics and not round_rules:
             return
         print("Checking direct PC to touch-preview connection on loopback (UDP 7000/7001).", flush=True)

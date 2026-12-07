@@ -23,7 +23,7 @@
 | `pickup`, `item_drop`, `throw` | подбор, падение и сброс предмета, бросок шашки |
 | `fuse`, `charge_bounce` | горящий фитиль (петля), удар шашки о пол |
 | `hit_body_*`, `hit_wall_*` | попадание в тело и в стену |
-| `pain_*`, `breath_heavy` | вскрик от ранения, тяжёлое дыхание при кровопотере (петля) |
+| `pain_*` | вскрик от ранения |
 | `ui_click` | нажатие кнопки меню |
 
 Для пересборки сначала выполни `python3 tools/synth_sounds.py assets/sounds`, затем `python3 tools/prepare_combat_audio.py "Prepared SFX Library" "Dynamite with sensor.wav" reload.wav assets/sounds`. После этого импортируй ресурсы в Godot.

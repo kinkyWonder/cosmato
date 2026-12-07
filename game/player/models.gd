@@ -33,6 +33,9 @@ static func build(color_id: int, ears_enabled := false) -> Node3D:
 	var visor := _ellipsoid(head, Vector3(0.382, 0.216, 0.245), Vector3(0, 0.17, -0.136), DARK)
 	var visor_material := visor.material_override as StandardMaterial3D
 	visor_material.roughness = 0.30
+	visor_material.metallic = 0.26
+	visor_material.clearcoat_enabled = true
+	visor_material.clearcoat = 0.18
 	# Helmet brow and chest badge are visual only; all original joints stay put.
 	var brow := box(head, Vector3(0.23, 0.027, 0.032), Vector3(0, 0.278, -0.170), trim)
 	brow.rotation.x = -0.12
@@ -52,11 +55,15 @@ static func build(color_id: int, ears_enabled := false) -> Node3D:
 		_strap(torso, shoulder, rear, webbing)
 		box(torso, Vector3(0.048, 0.046, 0.018), Vector3(side * 0.137, 0.248, -0.168), DARK)
 
+		# Repeated inset colors read as suit hardware without new skeleton nodes.
+		var hinge := box(head, Vector3(0.016, 0.055, 0.065), Vector3(side * 0.208, 0.168, -0.021), trim)
+		hinge.rotation.y = side * 0.24
 		var arm := _pivot(torso, "Arm" + suffix, Vector3(side * 0.235, 0.415, 0))
 		arm.rotation.z = side * 0.13
 		capsule(arm, 0.092, 0.245, Vector3(0, -0.081, 0), suit)
 		var elbow := _pivot(arm, "Elbow", Vector3(0, -0.215, 0))
 		capsule(elbow, 0.080, 0.224, Vector3(0, -0.069, -0.006), suit)
+		box(elbow, Vector3(0.104, 0.034, 0.039), Vector3(0, -0.157, -0.042), trim)
 		var hand := _pivot(elbow, "Hand", Vector3(0, -0.188, -0.013))
 		_ellipsoid(hand, Vector3(0.157, 0.161, 0.149), Vector3.ZERO, DARK)
 		box(hand, Vector3(0.087, 0.025, 0.038), Vector3(0.0, 0.049, 0.054), trim)

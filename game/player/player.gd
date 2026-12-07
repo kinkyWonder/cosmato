@@ -147,6 +147,7 @@ var previous_position := Vector3.ZERO
 var gait_phase := 0.0
 var gait_amount := 0.0
 var strafe_weight := 0.0
+var carrying_pilot := false
 var shock_fov := 0.0
 var landing_impulse := 0.0
 var landing_dip := 0.0
@@ -244,17 +245,20 @@ func _physics_process(delta: float) -> void:
 	var direction := Vector2.ZERO
 	if control and Limbs.supports(limb_mask) > 0:
 		direction = Controls.movement()
-	var sprinting := control and legs == 2 and not crouched and not direction.is_zero_approx() \
+	var sprinting := control and not carrying_pilot and legs == 2 and not crouched and not direction.is_zero_approx() \
 		and held_phase != Catalog.Phase.RELOAD and not wants_item_sight() and Controls.held("sprint")
 	net_sprinting = sprinting
 	var target_speed := SPRINT_SPEED if sprinting else Limbs.walking_speed(limb_mask)
 	if crouched:
 		target_speed = minf(CROUCH_SPEED, target_speed)
+	target_speed *= Damage.blood_mobility(blood_loss)
+	if carrying_pilot:
+		target_speed *= 0.58
 	var move_direction := basis * Vector3(direction.x, 0.0, direction.y)
 	var horizontal := Vector2(velocity.x, velocity.z) - applied_drift
 	var target := Vector2(move_direction.x, move_direction.z) * target_speed
 
-	var jumping := grounded and control and legs == 2 and not crouched and Input.is_action_just_pressed("jump")
+	var jumping := grounded and control and not carrying_pilot and legs == 2 and not crouched and Input.is_action_just_pressed("jump")
 	horizontal = _steer(horizontal, target, sprinting, grounded and not jumping, delta)
 	blast_drift = blast_drift.move_toward(Vector2.ZERO, (13.0 if grounded else 4.2) * delta)
 	applied_drift = blast_drift
@@ -477,7 +481,7 @@ func has_two_hands() -> bool:
 
 
 func wants_item_sight() -> bool:
-	return input_enabled and (posture == Posture.PRONE or is_on_floor()) and can_use_items() and held_kind == Catalog.Kind.PISTOL \
+	return input_enabled and (posture == Posture.PRONE or is_on_floor()) and can_use_items() and Catalog.is_firearm(held_kind) \
 		and held_phase == Catalog.Phase.READY and Controls.held("weapon_aim")
 
 
@@ -540,7 +544,7 @@ func set_critical(headshot: bool, age: float) -> void:
 
 
 func can_use_items() -> bool:
-	if critical:
+	if critical or carrying_pilot:
 		return false
 	if posture == Posture.PRONE:
 		return Prone.gun_hand(limb_mask) >= 0
@@ -550,6 +554,11 @@ func can_use_items() -> bool:
 # On the elbows only the pistol can be used; standing pilots can use any item.
 func can_hold(kind: int) -> bool:
 	return can_use_items() and (posture != Posture.PRONE or kind == Catalog.Kind.PISTOL)
+
+
+func soft_ricochet() -> void:
+	if blast_feedback and not critical:
+		blast_feedback.begin(0.05, {})
 
 
 func receive_impact(impulse: Vector3, strength: float, echo: Dictionary, use_character: bool) -> void:
@@ -853,6 +862,7 @@ func apply_arena_state(mask: int, life: int, held: bool) -> void:
 		gait_phase = 0.0
 		gait_amount = 0.0
 		strafe_weight = 0.0
+		carrying_pilot = false
 		shock_fov = 0.0
 		camera_bank = 0.0
 		display_bank = 0.0
@@ -1032,7 +1042,7 @@ func _sound_cues(delta: float) -> void:
 
 
 func _item_cues() -> void:
-	if held_kind != Catalog.Kind.PISTOL:
+	if not Catalog.is_firearm(held_kind):
 		return
 	var at := shot_eye() - Vector3.UP * 0.32
 	match held_phase:

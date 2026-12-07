@@ -21,6 +21,8 @@ const RoomSound := preload("res://game/audio/room_sound.gd")
 const BODY_INTERVAL := 0.05
 const BLOOD_INTERVAL := 0.26
 const RESPAWN_GUARD_MS := 1500
+const DRAG_REACH := 1.65
+const DRAG_BREAK_REACH := 2.45
 # About 200 ms at the project's 60 physics ticks per second.
 const HIT_HISTORY_TICKS := 12
 
@@ -45,6 +47,8 @@ var blood_time := 0.0
 var damage_books: Dictionary[int, Damage] = {}
 # Host only; a timer belongs to a particular life, never to a gun or effect.
 var spawn_guards: Dictionary[int, Vector2i] = {}
+# Host-only map; only its carrying flag is published to the owner.
+var drags: Dictionary[int, Dictionary] = {}
 var rng := RandomNumberGenerator.new()
 var log_hits := OS.get_cmdline_user_args().has("--hit-diagnostics")
 var host_pose_history: Array[Dictionary] = []
@@ -69,6 +73,7 @@ func track_spawn(pilot: Player) -> void:
 func untrack(peer_id: int) -> bool:
 	var pilot := _pilot(peer_id)
 	var died := pilot != null and _confirm_death(peer_id, pilot)
+	_stop_drags_for(peer_id)
 	states.erase(peer_id)
 	damage_books.erase(peer_id)
 	spawn_guards.erase(peer_id)
@@ -118,6 +123,8 @@ func clear() -> void:
 	states.clear()
 	score.fill(0)
 	damage_books.clear()
+	drags.clear()
+	spawn_guards.clear()
 	host_pose_history.clear()
 	active_charges.clear()
 	falling.clear()
@@ -183,6 +190,7 @@ func _physics_process(delta: float) -> void:
 	if snapshots_due:
 		body_time = maxf(0.0, body_time - BODY_INTERVAL)
 	_tick_critical(delta)
+	_tick_drags()
 	_tick_remaining_bodies(delta, snapshots_due, snapshots)
 	if snapshots_due and not snapshots.is_empty():
 		receive_body_frames.rpc(snapshots)
@@ -207,7 +215,7 @@ func _tick_remaining_bodies(delta: float, snapshots_due: bool, snapshots: Array[
 		var pilot := _pilot(peer_id)
 		var rig := falling[peer_id]
 		var settled := rig.settled(delta)
-		if settled and not _is_critical(peer_id, pilot):
+		if settled and not _is_critical(peer_id, pilot) and not _cannot_recover(peer_id, pilot):
 			if Limbs.supports(pilot.limb_mask) > 0 and _try_recover(peer_id, pilot, rig.frame()):
 				continue
 			if Prone.can_prone(pilot.limb_mask) and _try_prone(peer_id, pilot, rig.frame()):
@@ -393,6 +401,11 @@ func _detonate(body: RigidBody3D) -> void:
 	play_blast.rpc(point)
 	var origin := point + Vector3.UP * 0.07
 	var space := get_world_3d().direct_space_state
+	# All players and all traces see the cover as it stood at detonation.
+	var cover_before: PackedVector3Array = room.active_cover_layout()
+	var cover_changes: Array[Vector2i] = room.cover_blast_changes(space, origin)
+	var fragment_random := RandomNumberGenerator.new()
+	fragment_random.seed = rng.randi()
 	for child in players.get_children():
 		var pilot := child as Player
 		if not pilot or pilot.is_queued_for_deletion():
@@ -400,6 +413,7 @@ func _detonate(body: RigidBody3D) -> void:
 		var peer_id := str(pilot.name).to_int()
 		if spawn_protected(peer_id, pilot.arena_life):
 			continue
+		var bleed_before := _bleed_rate(pilot)
 		var frame := _current_frame(peer_id, pilot)
 		var center := frame[Limbs.Part.TORSO] * Vector3(0, 0.27, 0)
 		var radial := center - point
@@ -415,7 +429,7 @@ func _detonate(body: RigidBody3D) -> void:
 		var direction := horizontal.normalized() if horizontal.length() > 0.05 else fallback
 		var direct := Wave.strength_at(distance)
 		var head := frame[Limbs.Part.HEAD] * Vector3(0, 0.157, -0.18)
-		var bounce := Wave.strongest_bounce(space, origin, head, room.cover_layout)
+		var bounce := Wave.strongest_bounce(space, origin, head, cover_before)
 		var reflected := float(bounce.get("power", 0.0))
 		# Solid cover weakens the direct shock; a nearby wall on the open side adds its echo.
 		var push := direct * lerpf(Wave.SHADOWED, 1.0, body_open)
@@ -436,12 +450,75 @@ func _detonate(body: RigidBody3D) -> void:
 				echo.gain = float(echo.gain) * 0.42
 		var contacts := _blast_losses(book, pilot.limb_mask, parts)
 		var critical := _blast_head_critical(book, parts)
-		if critical:
+		var newly_critical := critical and not book.critical
+		if newly_critical:
 			_make_critical(peer_id, pilot, book, charge.owner_id)
 		apply_hit(pilot, point, impulse, contacts, shock, critical or Wave.damage_at(distance) * body_open >= 2.4, echo)
-		if not parts.is_empty():
+		var fragments := Wave.fragment_contacts(space, origin, peer_id, frame, pilot.limb_mask, fragment_random)
+		var marks: Array[Dictionary] = []
+		for hit in fragments:
+			book.add(int(hit.part), float(hit.amount))
+			marks.append({"id": next_puncture, "profile": "arcade_fragment", "part": hit.part,
+				"entry": hit.entry, "inner": hit.inner, "exit": hit.exit, "outer": hit.outer,
+				"result": Projectile.Result.EMBEDDED, "world": hit.world})
+			next_puncture += 1
+		if not marks.is_empty():
+			receive_fragments.rpc(peer_id, pilot.arena_life, origin, marks)
+		_remember_bleeder(peer_id, pilot, book, charge.owner_id, bleed_before)
+		if newly_critical:
+			_split_fatal_suit(peer_id, book, charge, body_open)
+		if not parts.is_empty() or not marks.is_empty():
 			_send_vitals(peer_id, book)
+	# Clients apply the same state changes after observing this blast's results.
+	if not cover_changes.is_empty():
+		receive_cover_changes.rpc(cover_changes)
 	charge.queue_free()
+
+
+@rpc("authority", "call_local", "reliable")
+func receive_cover_changes(changes: Array) -> void:
+	# The RPC decoder can reconstruct an untyped Array even when sent a typed literal.
+	for change in changes:
+		if change is Vector2i:
+			room.apply_cover_change(change.x, change.y)
+
+
+@rpc("authority", "call_local", "reliable")
+func receive_fragments(peer_id: int, life: int, origin: Vector3, marks: Array) -> void:
+	var pilot := _pilot(peer_id)
+	if not pilot or pilot.arena_life != life:
+		return
+	for mark in marks:
+		if not mark is Dictionary:
+			continue
+		pilot.punctures.record(mark, pilot.pose.parts)
+		_fragment_trail(origin, Vector3(mark.world))
+
+
+func _fragment_trail(origin: Vector3, end: Vector3) -> void:
+	var delta := end - origin
+	if delta.length_squared() < 0.02:
+		return
+	var trail := MeshInstance3D.new()
+	var shape := BoxMesh.new()
+	shape.size = Vector3(0.018, 0.018, minf(delta.length() * 0.36, 0.52))
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.albedo_color = Color("#eed8a0a6")
+	trail.mesh = shape
+	trail.material_override = material
+	trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	effects.add_child(trail)
+	var direction := delta.normalized()
+	var up := Vector3.RIGHT if absf(direction.dot(Vector3.UP)) > 0.90 else Vector3.UP
+	var start := origin + delta * 0.18
+	var finish := end - direction * shape.size.z * 0.5
+	trail.global_transform = Transform3D(Basis.looking_at(direction, up), start)
+	var animation := trail.create_tween().set_parallel(true)
+	animation.tween_property(trail, "global_position", finish, 0.08)
+	animation.tween_property(material, "albedo_color:a", 0.0, 0.10)
+	animation.chain().tween_callback(trail.queue_free)
 
 
 func _blast_head_critical(book: Damage, parts: Array[Dictionary]) -> bool:
@@ -577,6 +654,7 @@ func _point_impact(hit: Dictionary, profile: Dictionary, distance: float) -> boo
 	var impulse := lateral.normalized() * force * (1.0 if force_down else 0.62)
 	impulse.y = clampf(direction.y, -0.5, 0.5) * force * 0.48
 	var book := _book(peer, victim)
+	var bleed_before := _bleed_rate(victim)
 	var contacts := _point_losses(book, victim.limb_mask, hit, profile, distance)
 	if not contacts.is_empty() and is_leg:
 		force_down = true
@@ -592,6 +670,7 @@ func _point_impact(hit: Dictionary, profile: Dictionary, distance: float) -> boo
 		"energy": hit.energy, "remaining": hit.remaining, "direction": direction,
 		"shooter": hit.shooter, "shot_id": hit.shot_id}
 	point_damage.rpc(peer, victim.arena_life, record, impulse)
+	_remember_bleeder(peer, victim, book, int(hit.shooter), bleed_before)
 	_send_vitals(peer, book)
 	return true
 
@@ -617,6 +696,7 @@ func _point_losses(book: Damage, mask: int, hit: Dictionary, profile: Dictionary
 func _make_critical(peer_id: int, pilot: Player, book: Damage, attacker_id: int, headshot := false) -> void:
 	if book.critical:
 		return
+	_stop_drags_for(peer_id)
 	book.critical = true
 	book.critical_left = Damage.CRITICAL_RESPAWN
 	book.critical_headshot = headshot
@@ -692,17 +772,57 @@ func _book(peer_id: int, pilot: Player) -> Damage:
 	return book
 
 
+func _bleed_rate(pilot: Player) -> float:
+	return Damage.bleed_rate(pilot.limb_mask, pilot.punctures.entries.size())
+
+
+func _remember_bleeder(peer_id: int, pilot: Player, book: Damage, attacker_id: int, before: float) -> void:
+	if _bleed_rate(pilot) <= before:
+		return
+	book.bleeding_attacker_seat = -1
+	if attacker_id != peer_id and _pilot(attacker_id):
+		book.bleeding_attacker_seat = 0 if attacker_id == 1 else 1
+
+
+func _cannot_recover(peer_id: int, pilot: Player) -> bool:
+	var book: Damage = damage_books.get(peer_id)
+	if not pilot:
+		return false
+	var shut_down := book != null and book.life == pilot.arena_life and book.immobile
+	return shut_down or (Limbs.supports(pilot.limb_mask) <= 0 and not Prone.can_prone(pilot.limb_mask))
+
+
+func _split_fatal_suit(peer_id: int, book: Damage, charge: Charge, exposure: float) -> void:
+	if not book.critical or book.critical_headshot or exposure < 0.66:
+		return
+	var rig: Ragdoll = falling.get(peer_id)
+	if not rig:
+		return
+	var variant := (str(charge.name).hash() ^ book.life ^ (0 if peer_id == 1 else 5)) % 3
+	if variant != 0:
+		rig.split_fatal_suit(abs(variant))
+
+
 func _bleed(delta: float) -> void:
 	for peer_id in states:
 		var pilot := _pilot(peer_id)
 		if not pilot:
 			continue
 		var book := _book(peer_id, pilot)
-		var rate := Damage.bleed_rate(pilot.limb_mask, pilot.punctures.entries.size())
-		if rate <= 0.0:
+		var rate := _bleed_rate(pilot)
+		if rate <= 0.0 or book.critical:
 			continue
-		book.blood_loss += rate * delta
-		if book.blood_loss - book.sent_loss >= 0.5:
+		book.blood_loss = minf(Damage.TOTAL_BLEED, book.blood_loss + minf(rate, Damage.BLEED_CAP) * delta)
+		if book.blood_loss >= Damage.TOTAL_BLEED:
+			_make_critical(peer_id, pilot, book, 0)
+			book.killer_seat = book.bleeding_attacker_seat
+			var no_parts: Array[Dictionary] = []
+			apply_hit(pilot, pilot.arena_position(), Vector3.ZERO, no_parts, 0.0, true)
+		elif not book.immobile and rate >= 2.0 and book.blood_loss >= Damage.INCAPACITATED_AT:
+			book.immobile = true
+			var no_parts: Array[Dictionary] = []
+			apply_hit(pilot, pilot.arena_position(), Vector3.ZERO, no_parts, 0.0, true)
+		if book.blood_loss - book.sent_loss >= 0.5 or book.critical:
 			_send_vitals(peer_id, book)
 
 
@@ -940,6 +1060,7 @@ func _respawn_peer(peer_id: int, life: int) -> void:
 	var pilot := _pilot(peer_id)
 	if pilot and pilot.arena_life == life and states.has(peer_id) and not spawn_protected(peer_id, life):
 		_confirm_death(peer_id, pilot)
+		_stop_drags_for(peer_id)
 		spawn_guards[peer_id] = Vector2i(life + 1, Time.get_ticks_msec() + RESPAWN_GUARD_MS)
 		sync_state.rpc(peer_id, 0, life + 1, pilot.charge_selected)
 
@@ -961,6 +1082,116 @@ func _apply_state(peer_id: int, mask: int, life: int, held: bool) -> void:
 		pilot.apply_arena_state(mask, life, held)
 		if renewed:
 			respawned.emit(peer_id)
+
+
+
+# Press H to hold, release H to let go. A downed player can press H to decline.
+func set_local_drag(held: bool) -> void:
+	if not multiplayer.has_multiplayer_peer():
+		return
+	var peer_id := multiplayer.get_unique_id()
+	var pilot := _pilot(peer_id)
+	if not pilot:
+		return
+	if multiplayer.is_server():
+		_request_drag(peer_id, pilot.arena_life, held)
+	else:
+		request_drag.rpc_id(1, pilot.arena_life, held)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func request_drag(life: int, held: bool) -> void:
+	if multiplayer.is_server():
+		_request_drag(multiplayer.get_remote_sender_id(), life, held)
+
+
+func _request_drag(peer_id: int, life: int, held: bool) -> void:
+	var carrier := _pilot(peer_id)
+	if not carrier or carrier.arena_life != life:
+		return
+	if not held:
+		_stop_drag(peer_id)
+		return
+	for active_id in drags.keys():
+		if int(drags[active_id].target) == peer_id:
+			_stop_drag(active_id)
+			return
+	if drags.has(peer_id) or not carrier.can_use_items() or carrier.posture != Player.Posture.UPRIGHT:
+		return
+	var at := carrier.arena_position()
+	var space := get_world_3d().direct_space_state
+	for other_id in falling:
+		var injured := _pilot(other_id)
+		var rig := falling[other_id]
+		if not injured or _is_critical(other_id, injured) or not _cannot_recover(other_id, injured) or not rig.available_for_drag():
+			continue
+		var point := rig.bodies[Limbs.Part.PELVIS].global_position
+		if at.distance_to(point) > DRAG_REACH or not _drag_clear(space, point, at + Vector3.UP * 0.32):
+			continue
+		var away := point - at
+		away.y = 0.0
+		if away.length_squared() < 0.01:
+			continue
+		drags[peer_id] = {"target": other_id, "carrier_life": life, "target_life": injured.arena_life,
+			"offset": away.normalized() * 0.84}
+		drag_state.rpc(peer_id, life, true)
+		return
+
+
+func _drag_clear(space: PhysicsDirectSpaceState3D, at: Vector3, destination: Vector3) -> bool:
+	if at.distance_squared_to(destination) < 0.001:
+		return true
+	var query := PhysicsRayQueryParameters3D.create(at, destination, 1)
+	return space.intersect_ray(query).is_empty()
+
+
+func _tick_drags() -> void:
+	for peer_id in drags.keys():
+		var carry: Dictionary = drags[peer_id]
+		var carrier := _pilot(peer_id)
+		var target_id := int(carry.target)
+		var injured := _pilot(target_id)
+		var rig: Ragdoll = falling.get(target_id)
+		var unavailable := not carrier or not injured or not rig
+		if not unavailable:
+			unavailable = carrier.arena_life != int(carry.carrier_life) or injured.arena_life != int(carry.target_life)
+			unavailable = unavailable or carrier.posture != Player.Posture.UPRIGHT
+			unavailable = unavailable or _is_critical(peer_id, carrier) or _is_critical(target_id, injured)
+		if unavailable:
+			_stop_drag(peer_id)
+			continue
+		var point := rig.bodies[Limbs.Part.PELVIS].global_position
+		var at := carrier.arena_position()
+		var goal := at + Vector3(carry.offset) + Vector3.UP * 0.24
+		var space := get_world_3d().direct_space_state
+		if point.distance_to(at) > DRAG_BREAK_REACH or not _drag_clear(space, point, at + Vector3.UP * 0.35):
+			_stop_drag(peer_id)
+			continue
+		if not _drag_clear(space, point, goal):
+			_stop_drag(peer_id)
+			continue
+		rig.pull_toward(goal)
+
+
+func _stop_drags_for(peer_id: int) -> void:
+	for carrier in drags.keys():
+		if carrier == peer_id or int(drags[carrier].target) == peer_id:
+			_stop_drag(carrier)
+
+
+func _stop_drag(peer_id: int) -> void:
+	var record: Dictionary = drags.get(peer_id, {})
+	if record.is_empty():
+		return
+	drags.erase(peer_id)
+	drag_state.rpc(peer_id, int(record.carrier_life), false)
+
+
+@rpc("authority", "call_local", "reliable")
+func drag_state(peer_id: int, life: int, carrying: bool) -> void:
+	var pilot := _pilot(peer_id)
+	if pilot and pilot.arena_life == life:
+		pilot.carrying_pilot = carrying
 
 
 func _pilot(peer_id: int) -> Player:

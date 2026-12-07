@@ -178,6 +178,8 @@ func _input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_released("drag_body") and is_instance_valid(local_player):
+		arena.set_local_drag(false)
 	if not is_instance_valid(local_player) or chat_open or ui.settings_layer.visible:
 		return
 	if event.is_action_pressed("game_pause"):
@@ -190,6 +192,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.is_action_pressed("camera_toggle"):
 			get_viewport().set_input_as_handled()
 			_set_third_person(not third_person)
+		elif event.is_action_pressed("drag_body") and not event.is_echo():
+			arena.set_local_drag(true)
+			get_viewport().set_input_as_handled()
 		elif event.is_action_pressed("body_status"):
 			get_viewport().set_input_as_handled()
 			_set_body_expanded(not body_expanded)
@@ -269,7 +274,7 @@ func register_guest(color_id: int, client_version: String, ears := false, guest_
 		return
 	if color_id < 0 or color_id >= Models.COLOR_NAMES.size():
 		color_id = 0
-	receive_cover.rpc_id(peer_id, room.cover_layout)
+	receive_cover.rpc_id(peer_id, room.cover_layout, room.cover_states)
 	inventory.add_player(peer_id)
 	var player := spawner.spawn({"peer_id": peer_id, "slot": 1, "color_id": color_id, "ears": ears,
 		"nickname": Profile.sanitize(guest_name)})
@@ -280,9 +285,9 @@ func register_guest(color_id: int, client_version: String, ears := false, guest_
 
 
 @rpc("authority", "call_remote", "reliable")
-func receive_cover(layout: PackedVector3Array) -> void:
+func receive_cover(layout: PackedVector3Array, cover_states: PackedByteArray) -> void:
 	if session == Session.JOINING or session == Session.GUEST:
-		room.set_cover(layout)
+		room.set_cover(layout, cover_states)
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -412,6 +417,8 @@ func _on_arena_respawn(peer_id: int) -> void:
 
 
 func _set_paused(value: bool) -> void:
+	if value and is_instance_valid(local_player):
+		arena.set_local_drag(false)
 	if not is_instance_valid(local_player):
 		return
 	paused = value
@@ -422,6 +429,8 @@ func _set_paused(value: bool) -> void:
 
 
 func _set_chat_open(value: bool) -> void:
+	if value and is_instance_valid(local_player):
+		arena.set_local_drag(false)
 	chat_open = value
 	_update_player_input()
 	ui.chat_view.set_open(value)

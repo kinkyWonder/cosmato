@@ -24,8 +24,8 @@ func _ready() -> void:
 		angular_velocity = Vector3(2.6, -1.7, 1.15)
 	$Mesh.hide()
 	model = Catalog.build(kind)
-	if kind == Catalog.Kind.PISTOL:
-		model.position.z = 0.101
+	if Catalog.is_firearm(kind):
+		model.position.z = 0.17 if kind == Catalog.Kind.AUTOMATIC else 0.101
 	add_child(model)
 	glow = ShaderMaterial.new()
 	glow.shader = Focus
@@ -34,6 +34,8 @@ func _ready() -> void:
 	last_height = global_position.y
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(0.15, 0.16, 0.254) if kind != Catalog.Kind.NONE else Vector3.ONE * 0.17
+	if kind == Catalog.Kind.AUTOMATIC:
+		shape.size.z = 0.59
 	$Collision.shape = shape
 
 

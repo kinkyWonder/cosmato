@@ -22,6 +22,10 @@ const CRITICAL_BLACK_HOLD := 0.35
 # Bleeding speed per active wound, in wound-seconds per second.
 const PUNCTURE_BLEED := 1.0
 const STUMP_BLEED := [0.0, 1.2, 1.7, 2.3]
+# Abstract arena balance units, not a medical model.
+const TOTAL_BLEED := 90.0
+const BLEED_CAP := 3.0
+const INCAPACITATED_AT := TOTAL_BLEED * 0.76
 const VISION_ONSET := 8.0
 const VISION_SCALE := 95.0
 const VISION_LIMIT := 0.82
@@ -39,6 +43,8 @@ var critical_ground_age := -1.0
 var critical_headshot := false
 var death_confirmed := false
 var killer_seat := -1
+var bleeding_attacker_seat := -1
+var immobile := false
 
 
 func reset(next_life: int) -> void:
@@ -54,6 +60,8 @@ func reset(next_life: int) -> void:
 	critical_headshot = false
 	death_confirmed = false
 	killer_seat = -1
+	bleeding_attacker_seat = -1
+	immobile = false
 
 
 func damaged() -> bool:
@@ -194,3 +202,8 @@ static func bleed_rate(mask: int, punctures: int) -> float:
 	for limb in range(Limbs.COUNT):
 		rate += float(STUMP_BLEED[Limbs.loss(mask, limb)])
 	return rate
+
+
+
+static func blood_mobility(loss: float) -> float:
+	return 1.0 - 0.46 * smoothstep(25.0, INCAPACITATED_AT, loss)

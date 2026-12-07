@@ -7,6 +7,7 @@ enum Result { EMBEDDED, THROUGH }
 
 # Values describe only the room game's damage budget and animation response.
 # caliber scales the damage one round deposits in a body part.
+const AUTOMATIC := {"id": "automatic", "range": 36.0, "energy": 1.15, "caliber": 1.25, "penetration": 0.47, "motion": 2.85}
 const PISTOL := {"id": "pistol", "range": 36.0, "energy": 1.0, "caliber": 1.0, "penetration": 0.39, "motion": 2.45}
 
 
@@ -14,7 +15,7 @@ static func trace(space: PhysicsDirectSpaceState3D, targets: Array[Dictionary], 
 		muzzle: Vector3, aim: Vector3, profile: Dictionary) -> Dictionary:
 	var cover := _wall(space, eye, muzzle)
 	if not cover.is_empty():
-		return {"muzzle": eye.lerp(cover.position, 0.90), "direction": aim, "surface": cover, "hit": {}}
+		return {"muzzle": eye.lerp(cover.position, 0.90), "direction": aim, "surface": cover, "hit": {}, "end": cover.position}
 	var range_limit := float(profile.range)
 	var wanted := eye + aim * range_limit
 	var sight_wall := _wall(space, eye, wanted)
@@ -41,7 +42,20 @@ static func trace(space: PhysicsDirectSpaceState3D, targets: Array[Dictionary], 
 		hit.direction = direction
 		if not through:
 			wall = {}
-	return {"muzzle": muzzle, "direction": direction, "hit": hit, "surface": wall}
+	var endpoint := muzzle + direction * range_limit
+	if not wall.is_empty():
+		endpoint = wall.position
+		# One short, purely cosmetic bounce for shallow glancing hits.
+		var normal: Vector3 = wall.normal
+		var incidence := absf(direction.dot(normal))
+		if incidence > 0.035 and incidence < 0.32:
+			var start: Vector3 = endpoint + normal * 0.035
+			var desired := start + direction.bounce(normal) * 2.4
+			var stop := _wall(space, start, desired)
+			wall.ricochet = stop.get("position", desired)
+	elif not hit.is_empty():
+		endpoint = hit.world
+	return {"muzzle": muzzle, "direction": direction, "hit": hit, "surface": wall, "end": endpoint}
 
 
 static func _wall(space: PhysicsDirectSpaceState3D, from: Vector3, to: Vector3) -> Dictionary:

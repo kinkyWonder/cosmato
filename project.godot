@@ -94,7 +94,15 @@ inventory_pickup={
 }
 inventory_drop={
 "deadzone": 0.2,
+"events": [Object(InputEventKey,"physical_keycode":81)]
+}
+quick_throw={
+"deadzone": 0.2,
 "events": [Object(InputEventKey,"physical_keycode":71)]
+}
+drag_body={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"physical_keycode":72)]
 }
 
 chat_open={
