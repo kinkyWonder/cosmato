@@ -1,0 +1,411 @@
+extends Control
+
+signal tab_changed(tab: int)
+signal room_picked(room_id: String)
+signal play_requested(room_id: String)
+signal appearance_changed(color: int, headgear: int)
+
+const Chrome := preload("res://game/ui/menu_chrome.gd")
+const Models := preload("res://game/player/models.gd")
+const Stage := preload("res://game/ui/menu_stage.gd")
+const Discovery := preload("res://game/network/lan_discovery.gd")
+const Sound := preload("res://game/audio/room_sound.gd")
+const HEADGEAR := ["Базовый", "Ушки", "Кепка", "Гарнитура", "Капюшон"]
+
+var stage: Node3D
+var viewport_box: SubViewportContainer
+var header: PanelContainer
+var content_box: PanelContainer
+var content: VBoxContainer
+var pages: Array[Control] = []
+var tabs: Array[Button] = []
+var nickname: Label
+var brand: Label
+var actions: HBoxContainer
+var play_footer: PanelContainer
+var play_header: HBoxContainer
+var play_scroll: ScrollContainer
+var room_rows: VBoxContainer
+var placeholder: Label
+var gear_page: ScrollContainer
+var settings_page: VBoxContainer
+var settings_tabs: HFlowContainer
+var settings_host: Control
+var settings_sidebar: VBoxContainer
+var settings_nav: Array[Button] = []
+var color_buttons: Array[Button] = []
+var headgear_buttons: Array[Button] = []
+var row_buttons: Dictionary[String, Button] = {}
+var room_nodes: Dictionary[String, PanelContainer] = {}
+var status: Label
+var tab := 0
+var selection := ""
+var links_locked := false
+var is_touch := false
+var compact := false
+
+
+func _ready() -> void:
+	_build()
+	resized.connect(fit)
+	fit.call_deferred()
+
+
+func _build() -> void:
+	viewport_box = SubViewportContainer.new()
+	viewport_box.stretch = true
+	viewport_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(viewport_box)
+	viewport_box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var viewport := SubViewport.new()
+	viewport.own_world_3d = true
+	viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+	viewport_box.add_child(viewport)
+	stage = Stage.new()
+	viewport.add_child(stage)
+
+	header = Chrome.panel(Color("#191c2bf8"), 0, 12.0, Color("#373d52"))
+	add_child(header)
+	var nav := HBoxContainer.new()
+	nav.add_theme_constant_override("separation", 9)
+	header.add_child(nav)
+	brand = Chrome.label("◓  ROOMLINK", 21)
+	brand.custom_minimum_size.x = 175
+	nav.add_child(brand)
+	for title in ["Играть", "Снаряжение", "Настройки"]:
+		var button := Chrome.button(title)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var index := tabs.size()
+		button.pressed.connect(func():
+			Sound.ui_click()
+			show_tab(index))
+		nav.add_child(button)
+		tabs.append(button)
+	nickname = Chrome.label("Пилот", 16, Chrome.MUTED)
+	nickname.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	nickname.custom_minimum_size.x = 140
+	nickname.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	nav.add_child(nickname)
+
+	content_box = Chrome.panel()
+	add_child(content_box)
+	content = VBoxContainer.new()
+	content.add_theme_constant_override("separation", 10)
+	content_box.add_child(content)
+	_build_play()
+	_build_gear()
+	_build_settings()
+	show_tab(0, false)
+
+
+func _build_play() -> void:
+	var page := VBoxContainer.new()
+	page.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	page.add_theme_constant_override("separation", 10)
+	content.add_child(page)
+	pages.append(page)
+	play_header = HBoxContainer.new()
+	play_header.add_theme_constant_override("separation", 12)
+	page.add_child(play_header)
+	var title := Chrome.label("Список серверов", 27)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	play_header.add_child(title)
+	var headings := HBoxContainer.new()
+	headings.add_theme_constant_override("separation", 13)
+	page.add_child(headings)
+	var server_heading := Chrome.label("СЕРВЕР", 13, Chrome.MUTED)
+	server_heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	headings.add_child(server_heading)
+	headings.add_child(Chrome.label("ИГРОКИ", 13, Chrome.MUTED))
+	var join_gutter := Control.new()
+	join_gutter.custom_minimum_size.x = 77.0
+	headings.add_child(join_gutter)
+	play_scroll = _scroll(page)
+	play_scroll.custom_minimum_size.y = 56
+	room_rows = VBoxContainer.new()
+	room_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	room_rows.add_theme_constant_override("separation", 7)
+	play_scroll.add_child(room_rows)
+	placeholder = Chrome.label("Ищем комнаты…", 18, Chrome.MUTED)
+	placeholder.custom_minimum_size.y = 72
+	placeholder.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	room_rows.add_child(placeholder)
+	# Host and direct-IP actions are in a separate strip, outside the server card.
+	play_footer = Chrome.panel(Color("#202432ed"), 11, 6.0)
+	add_child(play_footer)
+	var footer := VBoxContainer.new()
+	footer.add_theme_constant_override("separation", 4)
+	play_footer.add_child(footer)
+	actions = HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 7)
+	footer.add_child(actions)
+	status = Chrome.label("", 15, Chrome.MUTED)
+	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	status.hide()
+	footer.add_child(status)
+	play_footer.minimum_size_changed.connect(fit)
+
+
+func _build_gear() -> void:
+	gear_page = _scroll(content)
+	pages.append(gear_page)
+	var box := VBoxContainer.new()
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_theme_constant_override("separation", 14)
+	gear_page.add_child(box)
+	var title := Chrome.label("Кастомизация космонавта", 26)
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(title)
+	var suits := _gear_block(box, "Цвет костюма")
+	for index in range(Models.COLORS.size()):
+		var button := Chrome.button(Models.COLOR_NAMES[index], false, 52)
+		button.tooltip_text = Models.COLOR_NAMES[index]
+		button.custom_minimum_size.x = 68
+		button.set_meta("suit_color", Models.COLORS[index])
+		button.pressed.connect(func():
+			Sound.ui_click()
+			appearance_changed.emit(index, _picked_headgear()))
+		suits.add_child(button)
+		color_buttons.append(button)
+	var hats := _gear_block(box, "Головной убор")
+	for key in range(HEADGEAR.size()):
+		var button := Chrome.button(HEADGEAR[key], false, 72)
+		button.icon = _helmet_icon(key)
+		button.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.add_theme_constant_override("h_separation", 6)
+		button.pressed.connect(func():
+			Sound.ui_click()
+			appearance_changed.emit(_picked_color(), key))
+		hats.add_child(button)
+		headgear_buttons.append(button)
+
+
+func _helmet_icon(id: int) -> Texture2D:
+	var accent := "#ff923f"
+	var hat := ""
+	match id:
+		1:
+			hat = '<path fill="#bac4d7" d="M12 19L10 3L24 13M31 13L44 3L42 19"/>'
+		2:
+			hat = '<path fill="%s" d="M9 22 Q9 4 25 4 Q43 5 43 20 L50 22 Q51 27 38 26L12 26Z"/>' % accent
+		3:
+			hat = '<path stroke="#b1bed5" stroke-width="3" d="M42 25L47 8"/><circle cx="47" cy="8" r="3" fill="%s"/><rect x="6" y="24" width="7" height="14" rx="3" fill="#758296"/>' % accent
+		4:
+			hat = '<path stroke="#93a2b9" stroke-width="5" fill="none" d="M8 40 Q2 6 24 6 Q48 6 48 38 L46 43"/>'
+	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="44" height="40" viewBox="0 0 52 48"><path d="M8 38C2 21 12 10 26 10C41 10 50 21 46 36C42 49 15 50 8 38Z" fill="#e1e3e9"/>' + hat + '<path d="M17 33q-1-12 15-12q14 1 11 12q-4 9-16 7q-8 0-10-7Z" fill="#272f42"/><path d="M24 28q4-3 10-3" stroke="#7186ad" stroke-width="2" fill="none"/></svg>'
+	var image := Image.new()
+	image.load_svg_from_string(svg)
+	return ImageTexture.create_from_image(image)
+
+
+func _gear_block(box: VBoxContainer, title: String) -> HFlowContainer:
+	var card := Chrome.panel(Color("#303544ce"), 14, 14, Color("#52596f"))
+	box.add_child(card)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 9)
+	card.add_child(v)
+	v.add_child(Chrome.label(title, 20))
+	var grid := HFlowContainer.new()
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	v.add_child(grid)
+	return grid
+
+
+func _build_settings() -> void:
+	settings_page = VBoxContainer.new()
+	settings_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	settings_page.add_theme_constant_override("separation", 8)
+	content.add_child(settings_page)
+	pages.append(settings_page)
+	settings_page.add_child(Chrome.label("Настройки", 26))
+	settings_tabs = HFlowContainer.new()
+	settings_tabs.add_theme_constant_override("h_separation", 7)
+	settings_tabs.add_theme_constant_override("v_separation", 6)
+	settings_page.add_child(settings_tabs)
+	var body := HBoxContainer.new()
+	body.add_theme_constant_override("separation", 12)
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	settings_page.add_child(body)
+	settings_sidebar = VBoxContainer.new()
+	settings_sidebar.add_theme_constant_override("separation", 6)
+	settings_sidebar.custom_minimum_size.x = 178
+	settings_sidebar.hide()
+	body.add_child(settings_sidebar)
+	settings_host = Control.new()
+	settings_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	settings_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_child(settings_host)
+
+
+func add_settings_choice(title: String, select: Callable) -> Button:
+	var b := Chrome.button(title, false, touch_height() if is_touch else 42.0)
+	b.pressed.connect(func():
+		Sound.ui_click()
+		select.call()
+		for other in settings_nav:
+			Chrome.set_button_style(other, b == other))
+	(settings_sidebar if settings_sidebar.visible else settings_tabs).add_child(b)
+	settings_nav.append(b)
+	return b
+
+
+func _scroll(parent: Container) -> ScrollContainer:
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	sc.follow_focus = true
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	parent.add_child(sc)
+	return sc
+
+
+func show_tab(value: int, notify := true) -> void:
+	if links_locked and value != 0:
+		return
+	tab = clampi(value, 0, 2)
+	play_footer.visible = tab == 0
+	fit()
+	for index in range(pages.size()):
+		pages[index].visible = index == tab
+		_style_tab(tabs[index], index == tab)
+	if notify:
+		tab_changed.emit(tab)
+
+
+func _style_tab(button: Button, active: bool) -> void:
+	Chrome.set_button_style(button, active)
+	if not compact:
+		for key in ["normal", "hover", "pressed", "hover_pressed", "focus", "disabled"]:
+			var style := button.get_theme_stylebox(key) as StyleBoxFlat
+			style.skew = Vector2(0.16, 0.0)
+
+
+func show_rooms(rooms: Array, selected: String, message: String) -> void:
+	var old_scroll := play_scroll.scroll_vertical
+	for child in room_rows.get_children():
+		if child != placeholder:
+			room_rows.remove_child(child)
+			child.queue_free()
+	room_nodes.clear()
+	row_buttons.clear()
+	placeholder.visible = rooms.is_empty()
+	placeholder.text = message
+	selection = selected
+	for room: Dictionary in rooms:
+		var id := str(room.id)
+		var acceptable: bool = int(room.seats) < 2 and Discovery.is_compatible(str(room.version))
+		var panel := Chrome.panel(Color("#343a4b"), 11, 9.0, Chrome.EDGE)
+		room_rows.add_child(panel)
+		room_nodes[id] = panel
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		panel.add_child(row)
+		var title := Chrome.label(str(room.name), 18)
+		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		title.tooltip_text = str(room.name)
+		row.add_child(title)
+		var detail := "%d/2" % int(room.seats)
+		if not Discovery.is_compatible(str(room.version)):
+			detail = "Другая версия"
+		var count := Chrome.label(detail, 14, Chrome.MUTED)
+		row.add_child(count)
+		var join := Chrome.button("Играть", true, touch_height() if is_touch else 42.0)
+		join.disabled = links_locked or not acceptable
+		join.set_meta("available", acceptable)
+		join.pressed.connect(func():
+			Sound.ui_click()
+			room_picked.emit(id)
+			play_requested.emit(id))
+		row.add_child(join)
+		row_buttons[id] = join
+	_restyle_rows()
+	play_scroll.set_deferred("scroll_vertical", old_scroll)
+
+
+func _restyle_rows() -> void:
+	for id in room_nodes:
+		var panel := room_nodes[id]
+		panel.add_theme_stylebox_override("panel", Chrome.style(
+			Color("#4d392f") if selection == id else Color("#2d3243"),
+			Chrome.ACCENT if selection == id else Color("#535a72"), 11, 9.0, 2))
+
+
+func set_linking(locked: bool) -> void:
+	links_locked = locked
+	for id in row_buttons:
+		var button := row_buttons[id]
+		button.disabled = locked or not bool(button.get_meta("available", false))
+	for index in range(1, tabs.size()):
+		tabs[index].disabled = locked
+
+
+func set_appearance(color: int, headgear: int) -> void:
+	set_meta("selected_color", color)
+	set_meta("selected_headgear", headgear)
+	stage.set_appearance(color, headgear)
+	for index in range(color_buttons.size()):
+		var button := color_buttons[index]
+		var suit := Color(button.get_meta("suit_color")).darkened(0.40)
+		button.text = ("✓  " if index == color else "") + Models.COLOR_NAMES[index]
+		button.add_theme_stylebox_override("normal", Chrome.style(suit, Chrome.ACCENT if index == color else Chrome.EDGE, 10, 12.0, 2))
+		button.add_theme_stylebox_override("hover", Chrome.style(suit.lightened(0.10), Chrome.ACCENT, 10, 12.0, 2))
+	for index in range(headgear_buttons.size()):
+		Chrome.set_button_style(headgear_buttons[index], headgear == index)
+
+
+func _picked_color() -> int:
+	return int(get_meta("selected_color", 0))
+
+
+func _picked_headgear() -> int:
+	return int(get_meta("selected_headgear", 0))
+
+
+func fit() -> void:
+	if not header:
+		return
+	compact = size.x < 620.0
+	var portrait := size.x < 470.0 or size.x < size.y * 0.96
+	var h := touch_height() + 14.0 if is_touch else 61.0
+	header.position = Vector2.ZERO
+	header.size = Vector2(size.x, h)
+	brand.visible = size.x > 860
+	nickname.visible = size.x > 760
+	for i in range(tabs.size()):
+		var t := tabs[i]
+		var normal := t.get_theme_stylebox("normal") as StyleBoxFlat
+		if normal.skew.is_zero_approx() == (not compact):
+			_style_tab(t, i == tab)
+		t.custom_minimum_size.y = touch_height() if is_touch else 44.0
+		t.add_theme_font_size_override("font_size", 15 if compact else (22 if is_touch else 19))
+	for c in color_buttons:
+		c.custom_minimum_size.y = touch_height() if is_touch else 55.0
+	for c in headgear_buttons:
+		c.custom_minimum_size.y = maxf(62.0, touch_height()) if is_touch else 70.0
+	settings_host.custom_minimum_size.y = 110.0
+	settings_tabs.add_theme_constant_override("h_separation", 5 if compact else 9)
+	var left := 10.0 if portrait else clampf(size.x * (0.25 if is_touch else 0.31), 128.0, maxf(128.0, size.x - 420.0))
+	var top := maxf(h + 90.0, size.y * 0.30) if portrait else h + 13.0
+	content_box.position = Vector2(left, top)
+	var width := maxf(230.0, size.x - left - 12.0)
+	var footer_height := play_footer.get_combined_minimum_size().y if tab == 0 else 0.0
+	play_footer.position = Vector2(left, size.y - footer_height - 10.0)
+	play_footer.size = Vector2(width, footer_height)
+	content_box.size = Vector2(width, maxf(128.0, size.y - top - 12.0 - footer_height - (8.0 if tab == 0 else 0.0)))
+	var desktop_settings := not is_touch and width >= 580.0
+	if settings_sidebar.visible != desktop_settings:
+		settings_sidebar.visible = desktop_settings
+		settings_tabs.visible = not desktop_settings
+		var target: Container = settings_sidebar if desktop_settings else settings_tabs
+		for option in settings_nav:
+			if option.get_parent() != target:
+				option.reparent(target, false)
+	if stage.has_method("set_compact_portrait"):
+		stage.call("set_compact_portrait", portrait)
+
+func touch_height() -> float:
+	var scale := get_viewport().get_visible_rect().size.y / maxf(1.0, float(DisplayServer.window_get_size().y))
+	return clampf(ceilf(44.0 * scale), 56.0, 94.0)

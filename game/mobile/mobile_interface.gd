@@ -119,8 +119,11 @@ func set_theme(id: String) -> void:
 	for key: String in theme_buttons:
 		theme_buttons[key].set_pressed_no_signal(key == theme_id)
 	var colors := MobileTheme.theme_of(theme_id)
-	for layer in ui.menu_layers():
+	# Keep the new front deck consistent with desktop; the chosen theme
+	# still applies to pause and other phone-specific legacy screens.
+	for layer in [ui.overlay, ui.loading_layer]:
 		MobileTheme.apply(layer, colors)
+	ui._restyle_settings()
 	ui.chat_view.set_meta("mobile_skip", true)
 	ui._fit_layout()
 
@@ -142,8 +145,7 @@ func fit_menus() -> void:
 	var width := clampf(safe.size.x - 2.0 * MobileTheme.CARD_MARGIN - 32.0, 280.0, 640.0)
 	for column: VBoxContainer in ui.cards:
 		column.custom_minimum_size.x = width
-	if ui.preview_view:
-		ui.preview_view.custom_minimum_size = Vector2(minf(width, 340.0), clampf(safe.size.y * 0.28, 140.0, 260.0))
+	ui._fit_docked_cards()
 
 
 # The HUD keeps clear of the controls and the safe area: slots stay bottom

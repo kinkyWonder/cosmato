@@ -2,14 +2,15 @@ extends RefCounted
 
 const PilotLeg := preload("res://game/player/pilot_leg.gd")
 
-const COLOR_NAMES := ["Оранжевый", "Голубой", "Оливковый", "Серый"]
-const COLORS := [Color("#cf7e49"), Color("#679cb8"), Color("#8d9560"), Color("#a3a4a8")]
+const COLOR_NAMES := ["Оранжевый", "Голубой", "Оливковый", "Серый", "Белый", "Сиреневый"]
+const COLORS := [Color("#cf7e49"), Color("#679cb8"), Color("#8d9560"), Color("#a3a4a8"), Color("#ded7ce"), Color("#8973b3")]
+const HEADGEAR_COUNT := 5
 const DARK := Color("#24272d")
 
 
-static func build(color_id: int, ears_enabled := false) -> Node3D:
+static func build(color_id: int, ears_enabled := false, headgear := -1) -> Node3D:
 	var model := Node3D.new()
-	var suit: Color = COLORS[color_id]
+	var suit: Color = COLORS[clampi(color_id, 0, COLORS.size() - 1)]
 	var trim := suit.darkened(0.26)
 	var webbing := Color("#343c40")
 	var hips := _pivot(model, "Hips", Vector3(0, 0.79, 0))
@@ -41,8 +42,12 @@ static func build(color_id: int, ears_enabled := false) -> Node3D:
 	brow.rotation.x = -0.12
 	box(torso, Vector3(0.093, 0.040, 0.015), Vector3(0.025, 0.386, -0.174), webbing)
 	box(torso, Vector3(0.054, 0.009, 0.008), Vector3(0.025, 0.389, -0.183), suit.lightened(0.27))
-	if ears_enabled:
-		_add_ears(head, suit)
+	# -1 keeps the original build(color, ears) contract for old callers.
+	match (1 if ears_enabled else 0) if headgear < 0 else headgear:
+		1: _add_ears(head, suit)
+		2: _add_cap(head)
+		3: _add_headset(head)
+		4: _add_hood(head, suit)
 
 	for side: int in [-1, 1]:
 		var suffix := "Left" if side < 0 else "Right"
@@ -80,6 +85,36 @@ static func build(color_id: int, ears_enabled := false) -> Node3D:
 		box(boot, Vector3(0.183, 0.023, 0.235), Vector3(0, -0.117, -0.050), webbing)
 		box(boot, Vector3(0.137, 0.022, 0.020), Vector3(0, -0.064, -0.159), trim)
 	return model
+
+
+static func _add_cap(head: Node3D) -> void:
+	var cap := _pivot(head, "Cap", Vector3.ZERO)
+	var orange := Color("#e4842c")
+	_ellipsoid(cap, Vector3(0.39, 0.175, 0.40), Vector3(0.0, 0.318, -0.035), orange)
+	var bill := _ellipsoid(cap, Vector3(0.389, 0.034, 0.18), Vector3(0.0, 0.300, -0.197), orange.lightened(0.13))
+	bill.rotation.x = -0.12
+	var badge := box(cap, Vector3(0.055, 0.033, 0.009), Vector3(0.0, 0.353, -0.221), Color("#f4d0a5"))
+	badge.rotation.x = -0.3
+
+
+static func _add_headset(head: Node3D) -> void:
+	var headset := _pivot(head, "Headset", Vector3.ZERO)
+	for side in [-1, 1]:
+		_ellipsoid(headset, Vector3(0.083, 0.175, 0.159), Vector3(side * 0.211, 0.161, 0.005), DARK)
+		_ellipsoid(headset, Vector3(0.034, 0.109, 0.097), Vector3(side * 0.251, 0.163, 0.002), Color("#a6a4a8"))
+		_ellipsoid(headset, Vector3(0.012, 0.047, 0.042), Vector3(side * 0.270, 0.164, 0.001), Color("#ffad53"))
+	var aerial := box(headset, Vector3(0.014, 0.236, 0.014), Vector3(0.233, 0.355, 0.017), DARK)
+	aerial.rotation.z = -0.13
+	sphere(headset, 0.024, Vector3(0.248, 0.481, 0.017), Color("#ffb35a"), true)
+
+
+static func _add_hood(head: Node3D, suit: Color) -> void:
+	var hood := _pivot(head, "Hood", Vector3.ZERO)
+	_ellipsoid(hood, Vector3(0.488, 0.446, 0.465), Vector3(0.0, 0.173, 0.035), suit.darkened(0.15))
+	_ellipsoid(hood, Vector3(0.455, 0.082, 0.350), Vector3(0.0, 0.056, -0.057), suit.lightened(0.12))
+	var trim := box(hood, Vector3(0.077, 0.019, 0.147), Vector3(0.0, 0.395, 0.003), Color("#e48b42"))
+	trim.rotation.x = 0.11
+	# Outer shell stays behind the exposed visor at the front.
 
 
 static func _add_ears(head: Node3D, suit: Color) -> void:

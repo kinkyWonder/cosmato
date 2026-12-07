@@ -37,7 +37,7 @@ var field_of_view := Player.DEFAULT_FOV
 var mobile := MobileSettings.new()
 var join_remaining := 0.0
 var guest_color := 0
-var guest_ears := false
+var guest_headgear := 0
 var discovery := LanDiscovery.new()
 var sound := RoomSound.new()
 var master_volume := 1.0
@@ -74,6 +74,7 @@ func _ready() -> void:
 	ui.audio_changed.connect(_set_audio)
 	ui.third_person_changed.connect(_set_third_person)
 	ui.nickname_submitted.connect(_set_nickname)
+	ui.appearance_changed.connect(_save_appearance)
 	ui.theme_changed.connect(_set_mobile_theme)
 	ui.chat_view.submitted.connect(_send_chat)
 	ui.touch_settings_changed.connect(_set_touch_settings)
@@ -123,7 +124,7 @@ func _notification(what: int) -> void:
 
 # The Android back button closes the topmost screen like Esc does.
 func _go_back() -> void:
-	if ui.settings_layer.visible:
+	if ui.settings_layer.visible or ui.settings_docked:
 		var escape := InputEventAction.new()
 		escape.action = "ui_cancel"
 		escape.pressed = true
@@ -215,7 +216,7 @@ func _host_room(color_id: int) -> void:
 	session = Session.HOST
 	multiplayer.multiplayer_peer = peer
 	room.generate_cover()
-	var player := spawner.spawn({"peer_id": 1, "slot": 0, "color_id": color_id, "ears": ui.selected_ears, "nickname": nickname})
+	var player := spawner.spawn({"peer_id": 1, "slot": 0, "color_id": color_id, "headgear": ui.selected_headgear, "nickname": nickname})
 	arena.track_spawn(player)
 	inventory.add_player(1)
 	_enter_game(player)
@@ -251,7 +252,7 @@ func _connect_to_room(address: String, color_id: int) -> void:
 	session = Session.JOINING
 	join_remaining = JOIN_TIMEOUT
 	guest_color = color_id
-	guest_ears = ui.selected_ears
+	guest_headgear = ui.selected_headgear
 	discovery.stop()
 	multiplayer.multiplayer_peer = peer
 	ui.set_linking(true, "Подключение…")
@@ -259,11 +260,11 @@ func _connect_to_room(address: String, color_id: int) -> void:
 
 func _request_spawn() -> void:
 	if session == Session.JOINING:
-		register_guest.rpc_id(1, guest_color, LanDiscovery.wire_version(), guest_ears, nickname)
+		register_guest.rpc_id(1, guest_color, LanDiscovery.wire_version(), guest_headgear, nickname)
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func register_guest(color_id: int, client_version: String, ears := false, guest_name := "") -> void:
+func register_guest(color_id: int, client_version: String, headgear := 0, guest_name := "") -> void:
 	if session != Session.HOST:
 		return
 	var peer_id := multiplayer.get_remote_sender_id()
@@ -276,7 +277,7 @@ func register_guest(color_id: int, client_version: String, ears := false, guest_
 		color_id = 0
 	receive_cover.rpc_id(peer_id, room.cover_layout, room.cover_states)
 	inventory.add_player(peer_id)
-	var player := spawner.spawn({"peer_id": peer_id, "slot": 1, "color_id": color_id, "ears": ears,
+	var player := spawner.spawn({"peer_id": peer_id, "slot": 1, "color_id": color_id, "headgear": clampi(headgear, 0, Models.HEADGEAR_COUNT - 1),
 		"nickname": Profile.sanitize(guest_name)})
 	arena.track_spawn(player)
 	arena.send_roster(peer_id)
@@ -302,7 +303,8 @@ func _make_player(data: Dictionary) -> Node:
 	var slot: int = data.slot
 	player.name = str(data.peer_id)
 	player.color_id = data.color_id
-	player.ears_enabled = data.get("ears", false)
+	player.headgear_id = clampi(int(data.get("headgear", 0)), 0, Models.HEADGEAR_COUNT - 1)
+	player.ears_enabled = player.headgear_id == 1
 	player.net_nickname = Profile.sanitize(str(data.get("nickname", "")))
 	player.position = Room.SPAWNS[slot]
 	player.rotation.y = Room.SPAWN_YAWS[slot]
@@ -480,12 +482,21 @@ func _load_settings() -> void:
 	ui.set_third_person(third_person)
 	ui.set_body_expanded(body_expanded)
 	ui.set_nickname(nickname)
+	var chosen_color := clampi(int(_stored_float("profile", "suit_color", min(4, Models.COLORS.size() - 1), 0.0, Models.COLORS.size() - 1)), 0, Models.COLORS.size() - 1)
+	var chosen_hat := int(_stored_float("profile", "headgear", 0.0, 0.0, Models.HEADGEAR_COUNT - 1))
+	ui.set_appearance(chosen_color, chosen_hat)
 	ui.set_mobile_theme(mobile.theme)
 	mobile.theme = ui.mobile_theme
 	ui.refresh_bindings()
 	ui.set_sensitivity(sensitivity)
 	ui.set_fov(field_of_view)
 	ui.set_touch_settings(mobile.look, mobile.button_scale, mobile.opacity)
+
+
+func _save_appearance(color_id: int, headgear_id: int) -> void:
+	settings.set_value("profile", "suit_color", color_id)
+	settings.set_value("profile", "headgear", headgear_id)
+	_save_settings()
 
 
 func _stored_float(section: String, key: String, fallback: float, low: float, high: float) -> float:

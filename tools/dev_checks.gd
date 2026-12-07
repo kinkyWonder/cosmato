@@ -31,6 +31,24 @@ func run() -> void:
 	expect((ui.mobile != null) == args.has("--touch-preview"), "platform layer")
 	game.discovery.stop()
 	await check_menu_details(ui)
+	ui.deck.show_tab(1)
+	ui.deck.color_buttons[4].pressed.emit()
+	ui.deck.headgear_buttons[3].pressed.emit()
+	var appearance := ConfigFile.new()
+	expect(appearance.load("user://settings.cfg") == OK and appearance.get_value("profile", "suit_color", -1) == 4
+		and appearance.get_value("profile", "headgear", -1) == 3, "menu choices persist")
+	expect(ui.deck.stage.get_node("SeatedPilot") != null and ui.selected_headgear == 3,
+		"live pilot switches headgear on the equipment tab")
+	ui.deck.show_tab(2)
+	await process_frame
+	await process_frame
+	expect(ui.settings_docked and ui.deck.settings_host.is_ancestor_of(ui.settings_scroll)
+		and ui.settings_scroll.size.y > 130.0, "settings are docked with the pilot still visible")
+	ui.deck.settings_nav[1].pressed.emit()
+	expect(ui.audio_page.is_visible_in_tree() and (not ui.mobile or ui.master_slider.custom_minimum_size.y >= 56.0),
+		"sound controls remain usable with large phone sliders")
+	ui.deck.show_tab(0)
+	expect(not ui.settings_docked and not ui.settings_layer.visible, "return leaves settings ready for in-game pause")
 	game.discovery.start_browser()
 	expect(Lan.is_compatible(Lan.wire_version()), "current wire version")
 	expect(Lan.is_compatible("0.15.99+net." + Lan.GAMEPLAY_PROTOCOL), "same protocol, another release")
@@ -39,6 +57,7 @@ func run() -> void:
 	expect(not Lan.is_compatible("0.15.0-alpha.6+net.2"), "old room rules protocol rejected")
 	expect(not Lan.is_compatible("0.15.0-alpha.6+net.3"), "old death sequence protocol rejected")
 	expect(not Lan.is_compatible("0.15.0-alpha.6+net.5"), "older combat balance protocol rejected")
+	expect(not Lan.is_compatible("0.15.0-alpha.6+net.6"), "peers without cosmetic replication are rejected")
 	const Pistol := preload("res://game/arena/arena_projectile.gd")
 	var near := Damage.head_critical_chance(2.0, 0.20, Pistol.PISTOL)
 	var medium := Damage.head_critical_chance(7.0, 0.20, Pistol.PISTOL)
@@ -118,6 +137,7 @@ func run() -> void:
 					var names := PackedStringArray()
 					for player in game.get_node("Players").get_children():
 						names.append(str(player.get("net_nickname")))
+						expect(int(player.get("headgear_id")) == 3, "selected headset replicates to both peers")
 						expect(player.find_children("*", "Label3D", true, false).is_empty(),
 							"no floating nickname during a match")
 					expect(names.has("Check Host") and names.has("Check Guest"), "both peers have the same roster")
@@ -136,6 +156,9 @@ func run() -> void:
 				await create_timer(0.25).timeout
 			elif paired:
 				await create_timer(2.0).timeout
+	if is_instance_valid(game):
+		game.queue_free()
+		await create_timer(0.20).timeout
 	if failures == 0:
 		print("ROOMLINK_CHECK_OK")
 	quit(0 if failures == 0 else 1)
@@ -161,6 +184,8 @@ func check_menu_details(ui: Node) -> void:
 		rooms.append({"id": str(index), "name": "Room %02d" % index, "seats": 1, "version": Lan.wire_version()})
 	ui.set_rooms(rooms)
 	await process_frame
+	expect(ui.deck.row_buttons.size() == 16 and ui.deck.row_buttons["3"].is_visible_in_tree(),
+		"real room rows have visible join buttons")
 	var scrollbar: VScrollBar = ui.room_list.get_v_scroll_bar()
 	ui.room_list.select(9)
 	scrollbar.value = 120.0

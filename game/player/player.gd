@@ -71,6 +71,7 @@ const AIM_REACH := 60.0
 
 var color_id := 0
 var ears_enabled := false
+var headgear_id := -1
 var arena_spawn_at := Vector3.ZERO
 var arena_spawn_yaw := 0.0
 var limb_mask := 0
@@ -160,7 +161,7 @@ var display_bank := 0.0
 
 
 func _ready() -> void:
-	model = Models.build(color_id, ears_enabled)
+	model = Models.build(color_id, ears_enabled, headgear_id)
 	add_child(model)
 	add_child(punctures)
 	var local := is_multiplayer_authority()
