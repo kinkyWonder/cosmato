@@ -104,18 +104,19 @@ func _build() -> void:
 # --- materials --------------------------------------------------------------
 
 func _materials() -> void:
-	# soft pastel palette: lavender hull, peach floor, coral accents
-	mats.hull = _mat(Color("#a796b0"), 0.9, "hull")
-	mats.hull_dark = _mat(Color("#7c6d8c"), 0.9, "hull")
-	mats.floor = _mat(Color("#b9a6a5"), 0.9, "floor")
-	mats.floor_dark = _mat(Color("#9c8a8e"), 0.9, "floor")
-	mats.trim = _mat(Color("#5f5272"), 0.8, "metal")
-	mats.crate = _mat(Color("#7a6a90"), 0.9, "crate")
-	mats.crate_edge = _mat(Color("#9a8aad"), 0.8, "metal")
-	mats.orange = _mat(Color("#f0844a"), 0.7, "metal", Color("#ff8a4a"), 0.15)
-	mats.orange_glow = _mat(Color("#ffb488"), 0.6, "", Color("#ff9a5c"), 0.55)
+	# palette sampled from the reference sheet: warm taupe-grey hull and
+	# floor, charcoal crates, saturated orange accents
+	mats.hull = _mat(Color("#8b7f89"), 0.9, "hull")
+	mats.hull_dark = _mat(Color("#5b5260"), 0.9, "hull")
+	mats.floor = _mat(Color("#8c8089"), 0.9, "floor")
+	mats.floor_dark = _mat(Color("#6f6570"), 0.9, "floor")
+	mats.trim = _mat(Color("#41393f"), 0.8, "metal")
+	mats.crate = _mat(Color("#463f49"), 0.9, "crate")
+	mats.crate_edge = _mat(Color("#63585b"), 0.8, "metal")
+	mats.orange = _mat(Color("#e0652e"), 0.7, "metal", Color("#e05520"), 0.12)
+	mats.orange_glow = _mat(Color("#f07a3c"), 0.6, "", Color("#ff6a26"), 0.25)
 	mats.lamp = _mat(Color("#fffaf2"), 0.4, "", Color("#fff4e8"), 2.6)
-	mats.rock = _mat(Color("#8a7f95"), 1.0, "metal")
+	mats.rock = _mat(Color("#6e6467"), 1.0, "metal")
 	var earth := ShaderMaterial.new()
 	earth.shader = load("res://game/maps/fregat/planet_earth.gdshader")
 	earth.set_shader_parameter("sun_dir", TO_SUN)
@@ -140,7 +141,7 @@ func _mat(color: Color, rough: float, tex: String, emit := Color.BLACK, energy :
 	# soft, cartoon-friendly shading: wrapped diffuse and a gentle rim
 	m.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT_WRAP
 	m.rim_enabled = true
-	m.rim = 0.12
+	m.rim = 0.08
 	m.rim_tint = 0.6
 	if tex != "":
 		m.albedo_texture = load("res://game/maps/fregat/textures/%s_albedo.png" % tex)
@@ -501,25 +502,25 @@ func _environment() -> void:
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("#cdbfdc")
-	env.ambient_light_energy = 0.62
+	env.ambient_light_color = Color("#9c97ab")
+	env.ambient_light_energy = 0.36
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 1.0
+	env.tonemap_exposure = 0.74
 	env.tonemap_white = 6.0
 	env.glow_enabled = true
 	env.glow_intensity = 0.6
 	env.glow_bloom = 0.09
 	env.glow_hdr_threshold = 1.0
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.08
+	env.adjustment_saturation = 0.95
 	env.adjustment_contrast = 1.02
 	world.environment = env
 	scene.add_child(world)
 
 	var sun := DirectionalLight3D.new()
 	sun.name = "StarLight"
-	sun.light_color = Color("#ffe8d0")
-	sun.light_energy = 0.95
+	sun.light_color = Color("#fff0e4")
+	sun.light_energy = 0.7
 	sun.shadow_blur = 2.5
 	sun.shadow_opacity = 0.75
 	sun.shadow_enabled = true
@@ -528,12 +529,12 @@ func _environment() -> void:
 	scene.add_child(sun)
 
 
-func _omni(parent: Node3D, at: Vector3, energy: float, reach: float, color := Color("#ffe6d2"),
+func _omni(parent: Node3D, at: Vector3, energy: float, reach: float, color := Color("#f6eeee"),
 		shadow := false) -> void:
 	var light := OmniLight3D.new()
 	light.position = at
 	light.light_color = color
-	light.light_energy = energy * 1.25
+	light.light_energy = energy * 1.0
 	light.omni_range = reach * 1.2
 	light.omni_attenuation = 1.0
 	light.shadow_enabled = shadow
