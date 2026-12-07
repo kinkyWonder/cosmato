@@ -5,6 +5,9 @@ const Catalog := preload("res://game/items/item_catalog.gd")
 const Limbs := preload("res://game/player/pilot_limbs.gd")
 const Rig := preload("res://game/player/pilot_ragdoll.gd")
 const Inventory := preload("res://game/items/room_inventory.gd")
+const Player := preload("res://game/player/player.gd")
+const Damage := preload("res://game/player/pilot_damage.gd")
+const Vision := preload("res://game/player/pilot_vision.gd")
 const HIT_CASE_COUNT := 5
 var failures := 0
 
@@ -34,6 +37,11 @@ func run() -> void:
 	expect(not Lan.is_compatible("0.15.0-alpha.5"), "legacy version is not a protocol")
 	expect(not Lan.is_compatible("0.15.0-alpha.6+net.1"), "old shot protocol rejected")
 	expect(not Lan.is_compatible("0.15.0-alpha.6+net.2"), "old room rules protocol rejected")
+	expect(not Lan.is_compatible("0.15.0-alpha.6+net.3"), "old death sequence protocol rejected")
+	expect(is_zero_approx(Vision.lids_at(2.0)) and Vision.lids_at(2.55) > Vision.lids_at(3.10)
+		and Vision.lids_at(3.95) > Vision.lids_at(4.52), "two uneven blinks follow the floor pause")
+	expect(Vision.black_at(4.65) == 0.0 and Vision.black_at(5.2) > 0.0 and Vision.black_at(Damage.CRITICAL_BLACK_AT) == 1.0,
+		"final blackout rises gradually")
 	expect(not Lan.is_compatible("0.15.0+net.999"), "different protocol rejected")
 	var browser := Lan.new()
 	expect(browser._receive_room("roomlink/2|0123456789abcdef|1|" + Lan.wire_version(), "127.0.0.1", 1), "discovery response parses")
@@ -202,6 +210,64 @@ func wait_until(condition: Callable, attempts := 100) -> bool:
 	return false
 
 
+func seed_critical_hit(arena: Node) -> void:
+	arena.rng.seed = 1
+	for attempt in range(80):
+		var state: int = arena.rng.state
+		if arena.rng.randf() < 0.15:
+			arena.rng.state = state
+			return
+	expect(false, "critical-hit test seed")
+
+
+func fire_at_head(game: Node, target: Node) -> void:
+	var local = game.local_player
+	press(game, &"inventory_slot_2")
+	expect(await wait_until(func() -> bool: return local.held_kind == Catalog.Kind.PISTOL and local.held_phase == Catalog.Phase.READY), "pistol ready for fatal-hit check")
+	var head: Transform3D = target.pose.parts[Limbs.Part.HEAD].global_transform
+	var aim: Vector3 = local.shot_eye().direction_to(head * Rig.PADDING[Limbs.Part.HEAD])
+	local.look_yaw = atan2(-aim.x, -aim.z)
+	local.look_pitch = asin(aim.y)
+	local.view_yaw = local.look_yaw
+	local.view_pitch = local.look_pitch
+	press(game, &"inventory_throw")
+
+
+func check_remote_fall(target: Node, before: Vector3) -> void:
+	expect(await wait_until(func() -> bool: return target.critical and target.posture == Player.Posture.RAGDOLL),
+		"other peer sees the fatal ragdoll")
+	expect(await wait_until(func() -> bool:
+		var torso: Vector3 = target.pose.parts[Limbs.Part.TORSO].global_position
+		return torso.y < before.y - 0.30 and torso.z < before.z - 0.10), "remote ragdoll falls in the shot direction")
+	expect(await wait_until(func() -> bool: return target.critical_ground_age >= 0.0), "other peer receives touchdown")
+	expect(target.critical_age - target.critical_ground_age < Damage.CRITICAL_FALL_LIMIT - 0.025,
+		"touchdown came from ragdoll contact before the fallback")
+
+
+func check_fatal_view(game: Node) -> void:
+	var pilot = game.local_player
+	var life: int = pilot.arena_life
+	var standing_y: float = pilot.camera.global_position.y
+	if not await wait_until(func() -> bool: return pilot.critical and pilot.posture == Player.Posture.RAGDOLL, 200):
+		expect(false, "local fatal ragdoll started")
+		return
+	var started := Time.get_ticks_msec()
+	expect(not pilot.can_use_items() and pilot.blast_feedback.impairment > 0.0, "fatal shot blocks equipment and produces a brief concussion")
+	expect(await wait_until(func() -> bool: return pilot.critical_ground_age >= 0.0), "host reports floor contact")
+	if pilot.critical_ground_age >= 0.0:
+		var camera_followed := await wait_until(func() -> bool:
+			return pilot.vision.tint > 0.08 and pilot.boom_length < 0.10 and pilot.camera.global_position.y < standing_y - 0.25)
+		expect(camera_followed, "local camera drops with the helmet and takes on a red tint")
+		expect(pilot.vision.lids == 0.0 and pilot.vision.black == 0.0, "eyelids stay open shortly after landing")
+	expect(await wait_until(func() -> bool: return pilot.vision.black > 0.99, 155), "view reaches full black before respawn")
+	if pilot.vision.black > 0.99:
+		expect(pilot.arena_life == life, "gear and life stay unchanged through the fade")
+	expect(await wait_until(func() -> bool: return pilot.arena_life == life + 1), "automatic respawn advances life once")
+	expect(Time.get_ticks_msec() - started >= 7100, "fatal sequence lasts about two seconds longer")
+	expect(not pilot.critical and pilot.critical_ground_age < 0.0 and not pilot.vision.overlay.visible
+		and is_equal_approx(pilot.camera.fov, pilot.base_fov), "respawn restores view and clears the effect")
+
+
 func round_cases(game: Node, host: bool) -> void:
 	var folder := OS.get_environment("ROOMLINK_HIT_CASES_DIR")
 	var inventory = game.inventory
@@ -213,6 +279,7 @@ func round_cases(game: Node, host: bool) -> void:
 	var marker := folder.path_join("round")
 	game.room.set_cover(PackedVector3Array())
 	if OS.get_cmdline_user_args().has("--hit-diagnostics"):
+		expect(not game.local_player.critical, "nonfatal target hits do not start the death sequence")
 		arena.respawn_local()
 		await create_timer(0.7).timeout
 	expect(inventory.local_rounds[0] == 3 and inventory.local_loaded == 8 and inventory.local_spares == PackedInt32Array([8]), "fresh loadout")
@@ -290,6 +357,7 @@ func round_cases(game: Node, host: bool) -> void:
 		expect(await wait_until(func() -> bool: return game.local_player.held_kind == Catalog.Kind.PISTOL and game.local_player.held_phase == Catalog.Phase.READY), "first pistol drawn")
 		press(game, &"inventory_drop")
 		expect(await wait_until(func() -> bool: return inventory.local_loaded == -1), "guest dropped both pistols")
+		game.local_player.set_third_person(true)
 	if not await rendezvous(marker + "_dropped", host):
 		expect(false, "both peers reached the recovery check")
 		return
@@ -298,30 +366,17 @@ func round_cases(game: Node, host: bool) -> void:
 		var guest = game.players.get_child(1)
 		var guest_id := str(guest.name).to_int()
 		var life: int = guest.arena_life
+		var torso: Vector3 = guest.pose.parts[Limbs.Part.TORSO].global_position
 		expect(inventory.world_items.has(first_pistol) and inventory.world_items.has(second_pistol), "both spent pistols are on the floor")
 		host_pilot.global_position = guest.arena_position() + Vector3(0, 0.03, 1.8)
 		host_pilot.velocity = Vector3.ZERO
-		press(game, &"inventory_slot_2")
-		expect(await wait_until(func() -> bool: return host_pilot.held_kind == Catalog.Kind.PISTOL and host_pilot.held_phase == Catalog.Phase.READY), "host pistol ready")
-		var head: Transform3D = guest.pose.parts[Limbs.Part.HEAD].global_transform
-		var aim: Vector3 = host_pilot.shot_eye().direction_to(head * Rig.PADDING[Limbs.Part.HEAD])
-		host_pilot.look_yaw = atan2(-aim.x, -aim.z)
-		host_pilot.look_pitch = asin(aim.y)
-		host_pilot.view_yaw = host_pilot.look_yaw
-		host_pilot.view_pitch = host_pilot.look_pitch
-		arena.rng.seed = 1
-		for attempt in range(80):
-			var state: int = arena.rng.state
-			if arena.rng.randf() < 0.15:
-				arena.rng.state = state
-				break
-		press(game, &"inventory_throw")
-		expect(await wait_until(func() -> bool: return guest.critical), "host shot caused a critical head injury")
+		seed_critical_hit(arena)
+		await fire_at_head(game, guest)
+		await check_remote_fall(guest, torso)
 		var book = arena._book(guest_id, guest)
 		arena._make_critical(guest_id, guest, book, guest_id)
 		expect(arena.score == PackedInt32Array([0, 0]) and inventory.inventories[guest_id][1] == 0, "score and kit wait for death")
-		book.critical_left = 0.20
-		expect(await wait_until(func() -> bool: return guest.arena_life == life + 1), "guest automatically respawned")
+		expect(await wait_until(func() -> bool: return guest.arena_life == life + 1, 200), "guest automatically respawned")
 		var restored: PackedInt32Array = inventory.inventories[guest_id]
 		expect(restored[1] == first_pistol and restored[2] == second_pistol, "both original weapons returned to their slots")
 		expect(not inventory.world_items.has(first_pistol) and not inventory.world_items.has(second_pistol), "no returned weapon remains on the floor")
@@ -332,14 +387,35 @@ func round_cases(game: Node, host: bool) -> void:
 		arena.respawn_local()
 		arena.respawn_local()
 		expect(arena.score == PackedInt32Array([1, 0]), "self-inflicted death and manual respawn give no frag")
-		host_book = arena._book(1, host_pilot)
-		arena._make_critical(1, host_pilot, host_book, guest_id)
-		host_book.critical_left = 0.20
+		seed_critical_hit(arena)
+		game.local_player.global_position = Vector3(0, 0.03, -0.5)
+	else:
+		await check_fatal_view(game)
+		expect(inventory.local_rounds == PackedInt32Array([3, 8, 8]) and inventory.local_spares == PackedInt32Array([8]),
+			"both returned pistols and the spare are fully loaded after respawn")
+		expect(game.local_player.third_person, "temporary fatal camera preserves the third-person setting")
+		game.local_player.set_third_person(false)
+		game.local_player.global_position = Vector3(0, 0.03, 1.3)
+	game.local_player.velocity = Vector3.ZERO
+	await create_timer(0.65).timeout
+	if not await rendezvous(marker + "_reverse_roles", host, 220):
+		expect(false, "both peers reached the reversed fatal shot")
+		return
+	if host:
+		await check_fatal_view(game)
+	else:
+		var remote = game.players.get_node("1")
+		var torso: Vector3 = remote.pose.parts[Limbs.Part.TORSO].global_position
+		await fire_at_head(game, remote)
+		await check_remote_fall(remote, torso)
+		expect(await wait_until(func() -> bool: return arena.score == PackedInt32Array([1, 1]), 200), "guest receives one frag")
 	var confirmed := await wait_until(func() -> bool: return arena.score == PackedInt32Array([1, 1]))
 	expect(confirmed, "both peers see the same two awarded frags")
-	expect(inventory.local_rounds[0] == 3 and inventory.local_loaded == 8 and inventory.local_spares == PackedInt32Array([8]), "respawn restored a full loadout")
-	if not host:
-		expect(inventory.local_rounds == PackedInt32Array([3, 8, 8]), "both returned pistols are fully loaded on the guest")
+	if host:
+		expect(inventory.local_rounds[0] == 3 and inventory.local_loaded == 8 and inventory.local_spares == PackedInt32Array([8]),
+			"respawn restored the host's full loadout")
+	else:
+		expect(inventory.local_rounds == PackedInt32Array([3, 7, 8]), "the killer's shot stays spent")
 	await process_frame
 	expect(game.ui.score_counts[0].text == "1" and game.ui.score_counts[1].text == "1", "HUD displays both scores")
 	expect(await rendezvous(marker + "_complete", host), "round checks completed on both peers")

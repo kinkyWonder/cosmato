@@ -14,8 +14,11 @@ const TOUGHNESS := [4.2, 5.0, 2.2, 2.6, 2.1, 1.3, 2.6, 2.1, 1.3, 3.0, 2.5, 1.5, 
 const HEAD_BLAST_CRITICAL := 2.4
 # Accumulated head damage beyond this share of its toughness is critical too.
 const HEAD_SEVERITY_CRITICAL := 1.35
-# The host respawns a critically injured pilot once, after the eyelids close.
-const CRITICAL_RESPAWN := 5.6
+# Keep the fall visible and allow the screen to close before respawning.
+const CRITICAL_RESPAWN := 7.6
+const CRITICAL_FALL_LIMIT := 2.4
+const CRITICAL_BLACK_AT := 5.9
+const CRITICAL_BLACK_HOLD := 0.35
 # Bleeding speed per active wound, in wound-seconds per second.
 const PUNCTURE_BLEED := 1.0
 const STUMP_BLEED := [0.0, 1.2, 1.7, 2.3]
@@ -31,6 +34,9 @@ var blood_loss := 0.0
 var sent_loss := 0.0
 var critical := false
 var critical_left := 0.0
+var critical_age := 0.0
+var critical_ground_age := -1.0
+var critical_headshot := false
 var death_confirmed := false
 var killer_seat := -1
 
@@ -43,6 +49,9 @@ func reset(next_life: int) -> void:
 	sent_loss = 0.0
 	critical = false
 	critical_left = 0.0
+	critical_age = 0.0
+	critical_ground_age = -1.0
+	critical_headshot = false
 	death_confirmed = false
 	killer_seat = -1
 

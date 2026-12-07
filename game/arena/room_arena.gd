@@ -89,7 +89,9 @@ func send_roster(peer_id: int) -> void:
 		if book.blood_loss > 0.0 or book.damaged():
 			receive_vitals.rpc_id(peer_id, id, book.life, book.blood_loss, book.encoded_severity())
 		if book.critical:
-			critical_state.rpc_id(peer_id, id, book.life)
+			critical_state.rpc_id(peer_id, id, book.life, book.critical_headshot, book.critical_age)
+			if book.critical_ground_age >= 0.0:
+				critical_touchdown.rpc_id(peer_id, id, book.life, book.critical_ground_age)
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -573,7 +575,7 @@ func _point_impact(hit: Dictionary, profile: Dictionary, distance: float) -> voi
 		force_down = true
 	if part == Limbs.Part.HEAD and not book.critical \
 			and rng.randf() < Damage.head_critical_chance(distance, book.severity(part), profile):
-		_make_critical(peer, victim, book, hit.shooter)
+		_make_critical(peer, victim, book, hit.shooter, true)
 	if book.critical:
 		force_down = true
 	var current_point: Vector3 = _current_frame(peer, victim)[part] * Vector3(hit.entry)
@@ -604,14 +606,15 @@ func _point_losses(book: Damage, mask: int, hit: Dictionary, profile: Dictionary
 	return contacts
 
 
-func _make_critical(peer_id: int, pilot: Player, book: Damage, attacker_id: int) -> void:
+func _make_critical(peer_id: int, pilot: Player, book: Damage, attacker_id: int, headshot := false) -> void:
 	if book.critical:
 		return
 	book.critical = true
 	book.critical_left = Damage.CRITICAL_RESPAWN
+	book.critical_headshot = headshot
 	if attacker_id != peer_id and _pilot(attacker_id):
 		book.killer_seat = 0 if attacker_id == 1 else 1
-	critical_state.rpc(peer_id, pilot.arena_life)
+	critical_state.rpc(peer_id, pilot.arena_life, headshot, 0.0)
 
 
 func _confirm_death(peer_id: int, pilot: Player) -> bool:
@@ -643,16 +646,32 @@ func _tick_critical(delta: float) -> void:
 		var pilot := _pilot(peer_id)
 		if not pilot or not book.critical or book.death_confirmed or book.life != pilot.arena_life:
 			continue
+		book.critical_age += delta
 		book.critical_left -= delta
-		if book.critical_left <= 0.0:
-			_respawn_peer(peer_id, book.life)
+		if book.critical_ground_age < 0.0:
+			var rig: Ragdoll = falling.get(peer_id)
+			if book.critical_age >= Damage.CRITICAL_FALL_LIMIT or (rig and rig.has_ground_contact()):
+				book.critical_ground_age = 0.0
+				book.critical_left = maxf(book.critical_left, Damage.CRITICAL_BLACK_AT + Damage.CRITICAL_BLACK_HOLD)
+				critical_touchdown.rpc(peer_id, book.life, 0.0)
+		else:
+			book.critical_ground_age += delta
+			if book.critical_left <= 0.0:
+				_respawn_peer(peer_id, book.life)
 
 
 @rpc("authority", "call_local", "reliable")
-func critical_state(peer_id: int, life: int) -> void:
+func critical_state(peer_id: int, life: int, headshot: bool, age: float) -> void:
 	var pilot := _pilot(peer_id)
 	if pilot and pilot.arena_life == life:
-		pilot.set_critical()
+		pilot.set_critical(headshot, age)
+
+
+@rpc("authority", "call_local", "reliable")
+func critical_touchdown(peer_id: int, life: int, ground_age: float) -> void:
+	var pilot := _pilot(peer_id)
+	if pilot and pilot.arena_life == life and pilot.critical and pilot.critical_ground_age < 0.0:
+		pilot.critical_ground_age = ground_age
 
 
 func _book(peer_id: int, pilot: Player) -> Damage:

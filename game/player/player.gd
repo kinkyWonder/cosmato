@@ -83,6 +83,7 @@ var vision: Vision
 var blood_loss := 0.0
 var critical := false
 var critical_age := -1.0
+var critical_ground_age := -1.0
 var throw_recoil := 0.0
 var eye_height := EYE_HEIGHT
 var input_enabled := false
@@ -351,8 +352,10 @@ func _process(delta: float) -> void:
 	impact_age += delta
 	if critical:
 		critical_age += delta
+		if critical_ground_age >= 0.0:
+			critical_ground_age += delta
 	if vision:
-		vision.present(Damage.vision_dim(blood_loss), critical_age if critical else -1.0)
+		vision.present(Damage.vision_dim(blood_loss), critical_age, critical_ground_age)
 	stagger = stagger.lerp(Vector2.ZERO, 1.0 - exp(-9.0 * delta))
 	if posture != Posture.UPRIGHT:
 		_display_physical_pose(delta)
@@ -519,13 +522,15 @@ func _update_held(delta: float) -> void:
 
 
 
-func set_critical() -> void:
+func set_critical(headshot: bool, age: float) -> void:
 	if critical:
 		return
 	critical = true
-	critical_age = 0.0
+	critical_age = age
 	net_sprinting = false
 	net_crouched = false
+	if headshot and age == 0.0 and blast_feedback:
+		blast_feedback.begin(0.20, {})
 
 
 func can_use_items() -> bool:
@@ -805,6 +810,7 @@ func apply_arena_state(mask: int, life: int, held: bool) -> void:
 		blood_loss = 0.0
 		critical = false
 		critical_age = -1.0
+		critical_ground_age = -1.0
 		net_motion = Vector3.ZERO
 		pose.restore_rest()
 		position = arena_spawn_at
@@ -839,6 +845,7 @@ func apply_arena_state(mask: int, life: int, held: bool) -> void:
 		display_bank = 0.0
 		if blast_feedback:
 			blast_feedback.clear()
+			vision.present(0.0, -1.0, -1.0)
 			camera.global_position = global_position + Vector3.UP * EYE_HEIGHT
 			camera.global_rotation = Vector3(0.0, view_yaw, 0.0)
 			view_xform = camera.global_transform
@@ -872,8 +879,9 @@ func _update_visibility() -> void:
 
 
 func _place_camera(delta: float) -> void:
-	boom_weight = lerpf(boom_weight, 1.0 if third_person else 0.0, 1.0 - exp(-11.0 * delta))
-	if not third_person and boom_weight < 0.002:
+	var use_boom := third_person and not critical
+	boom_weight = lerpf(boom_weight, 1.0 if use_boom else 0.0, 1.0 - exp(-11.0 * delta))
+	if not use_boom and boom_weight < 0.002:
 		boom_weight = 0.0
 	if boom_weight <= 0.0:
 		boom_length = 0.0

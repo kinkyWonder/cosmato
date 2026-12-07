@@ -128,7 +128,7 @@ def smoke(base, network, hit_diagnostics, round_rules=False):
                     time.sleep(0.1)
                 else:
                     raise SystemExit("Host did not become ready.")
-                timeout = 80 if round_rules else 45 if hit_diagnostics else 35
+                timeout = 105 if round_rules else 45 if hit_diagnostics else 35
                 guest_log = run(entry + ["--touch-preview", "--guest"], env=phone, capture=True, timeout=timeout)
                 if host.wait(timeout=10) or "ROOMLINK_CHECK_OK" not in guest_log:
                     raise SystemExit("Pair smoke check failed.")

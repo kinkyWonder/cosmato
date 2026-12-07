@@ -42,6 +42,9 @@ func build(frame: Array[Transform3D], base_rest: Array[Transform3D], initial_mas
 		body.mass = MASS[part]
 		body.collision_layer = 0
 		body.collision_mask = 1
+		if part in [Limbs.Part.TORSO, Limbs.Part.HEAD]:
+			body.contact_monitor = true
+			body.max_contacts_reported = 4
 		body.continuous_cd = true
 		body.linear_damp = 0.32
 		body.angular_damp = 2.15
@@ -151,6 +154,14 @@ func settled(delta: float) -> bool:
 	var slow := on_floor and linear_quiet and angular_quiet
 	still = still + delta if slow else 0.0
 	return still >= 0.30
+
+
+func has_ground_contact() -> bool:
+	for part in [Limbs.Part.TORSO, Limbs.Part.HEAD]:
+		var body := bodies[part]
+		if body.position.y <= 0.38 and body.get_contact_count() > 0:
+			return true
+	return false
 
 
 static func part_shape(part: int, local: Transform3D) -> CollisionShape3D:
