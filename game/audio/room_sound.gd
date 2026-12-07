@@ -11,9 +11,10 @@ const DIR := "res://assets/sounds/"
 const MAX_CUTOFF := 20500.0
 # name: variants, volume dB, unit size, max distance, random pitch spread, max dB.
 const CUES := {
-	"gunshot": [["gunshot_0", "gunshot_1", "gunshot_2"], 6.0, 9.0, 80.0, 0.04, 6.0],
+	"gunshot": [["gunshot_0", "gunshot_1", "gunshot_2", "gunshot_far"], 1.0, 10.0, 80.0, 0.025, 1.0],
+	"automatic": [["automatic_0", "automatic_1", "automatic_2", "automatic_3", "automatic_far"], -2.0, 12.0, 80.0, 0.018, -2.0],
 	"dry_fire": [["dry_fire"], -6.0, 2.0, 14.0, 0.05, 0.0],
-	"explosion": [["explosion"], 12.0, 16.0, 120.0, 0.03, 12.0],
+	"explosion": [["explosion"], 5.0, 16.0, 120.0, 0.025, 5.0],
 	"blast_echo": [["blast_echo"], 0.0, 12.0, 80.0, 0.05, 3.0],
 	"step_walk": [["step_walk_0", "step_walk_1", "step_walk_2", "step_walk_3"], -9.0, 2.6, 26.0, 0.09, -2.0],
 	"step_run": [["step_run_0", "step_run_1", "step_run_2", "step_run_3"], -5.0, 3.2, 32.0, 0.08, 0.0],
@@ -197,13 +198,27 @@ func _play(cue: String, at: Vector3, gain_db: float, local: bool) -> AudioStream
 	if spec.is_empty():
 		return null
 	var variants: Array = spec[0]
-	var stream: AudioStream = streams.get(variants[randi() % variants.size()])
+	var camera := get_viewport().get_camera_3d()
+	var is_shot := cue in ["gunshot", "automatic"]
+	var far := not local and camera != null and camera.global_position.distance_to(at) >= 10.0
+	var index := randi() % (variants.size() - 1 if is_shot else variants.size())
+	if is_shot and far:
+		index = variants.size() - 1
+	var stream: AudioStream = streams.get(variants[index])
 	history.append({"cue": cue, "at": at, "time": Time.get_ticks_msec(), "local": local})
 	if history.size() > HISTORY:
 		history.pop_front()
 	if stream == null:
 		return null
 	var player := _take_player()
+	var blocked := false
+	if not local and camera and (is_shot or cue == "explosion"):
+		var ray := PhysicsRayQueryParameters3D.create(camera.global_position, at, 1)
+		var contact := camera.get_world_3d().direct_space_state.intersect_ray(ray)
+		blocked = not contact.is_empty() and Vector3(contact.position).distance_to(at) > 0.15
+	if blocked:
+		gain_db -= 8.0
+	player.attenuation_filter_cutoff_hz = 1550.0 if blocked else 6500.0
 	player.stream = stream
 	player.volume_db = float(spec[1]) + gain_db
 	player.unit_size = float(spec[2])
