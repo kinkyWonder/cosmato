@@ -15,6 +15,7 @@ const TouchControls := preload("res://game/ui/touch_controls.gd")
 const TOUCH_LOOK_RANGE := 2.6
 const RoomSound := preload("res://game/audio/room_sound.gd")
 const Prewarm := preload("res://game/session/effect_prewarm.gd")
+const Profile := preload("res://game/session/profile.gd")
 
 enum Session { MENU, HOST, JOINING, GUEST }
 
@@ -47,6 +48,7 @@ var master_volume := 1.0
 var effects_volume := 1.0
 var third_person := false
 var body_expanded := false
+var nickname := ""
 var loading := false
 var prewarm: Prewarm
 
@@ -75,6 +77,7 @@ func _ready() -> void:
 	ui.bindings_reset.connect(_reset_bindings)
 	ui.audio_changed.connect(_set_audio)
 	ui.third_person_changed.connect(_set_third_person)
+	ui.nickname_submitted.connect(_set_nickname)
 	ui.chat_view.submitted.connect(_send_chat)
 	ui.touch_settings_changed.connect(_set_touch_settings)
 	if ui.touch:
@@ -198,7 +201,7 @@ func _host_room(color_id: int) -> void:
 	session = Session.HOST
 	multiplayer.multiplayer_peer = peer
 	room.generate_cover()
-	var player := spawner.spawn({"peer_id": 1, "slot": 0, "color_id": color_id, "ears": ui.selected_ears})
+	var player := spawner.spawn({"peer_id": 1, "slot": 0, "color_id": color_id, "ears": ui.selected_ears, "nickname": nickname})
 	arena.track_spawn(player)
 	inventory.add_player(1)
 	_enter_game(player)
@@ -242,11 +245,11 @@ func _connect_to_room(address: String, color_id: int) -> void:
 
 func _request_spawn() -> void:
 	if session == Session.JOINING:
-		register_guest.rpc_id(1, guest_color, LanDiscovery.game_version(), guest_ears)
+		register_guest.rpc_id(1, guest_color, LanDiscovery.game_version(), guest_ears, nickname)
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func register_guest(color_id: int, client_version: String, ears := false) -> void:
+func register_guest(color_id: int, client_version: String, ears := false, guest_name := "") -> void:
 	if session != Session.HOST:
 		return
 	var peer_id := multiplayer.get_remote_sender_id()
@@ -259,7 +262,8 @@ func register_guest(color_id: int, client_version: String, ears := false) -> voi
 		color_id = 0
 	receive_cover.rpc_id(peer_id, room.cover_layout)
 	inventory.add_player(peer_id)
-	var player := spawner.spawn({"peer_id": peer_id, "slot": 1, "color_id": color_id, "ears": ears})
+	var player := spawner.spawn({"peer_id": peer_id, "slot": 1, "color_id": color_id, "ears": ears,
+		"nickname": Profile.sanitize(guest_name)})
 	arena.track_spawn(player)
 	arena.send_roster(peer_id)
 	inventory.send_roster(peer_id)
@@ -284,6 +288,7 @@ func _make_player(data: Dictionary) -> Node:
 	player.name = str(data.peer_id)
 	player.color_id = data.color_id
 	player.ears_enabled = data.get("ears", false)
+	player.net_nickname = Profile.sanitize(str(data.get("nickname", "")))
 	player.position = Room.SPAWNS[slot]
 	player.rotation.y = Room.SPAWN_YAWS[slot]
 	player.net_position = player.position
@@ -453,11 +458,13 @@ func _load_settings() -> void:
 		third_person = view is bool and view
 		var panel: Variant = settings.get_value("hud", "body_expanded", false)
 		body_expanded = panel is bool and panel
+		nickname = Profile.sanitize(str(settings.get_value("profile", "nickname", "")))
 	controls.load_bindings(settings)
 	RoomSound.set_volumes(master_volume, effects_volume)
 	ui.set_audio(master_volume, effects_volume)
 	ui.set_third_person(third_person)
 	ui.set_body_expanded(body_expanded)
+	ui.set_nickname(nickname)
 	ui.refresh_bindings()
 	ui.set_sensitivity(sensitivity)
 	ui.set_fov(field_of_view)
@@ -491,6 +498,21 @@ func _set_audio(master: float, effects: float) -> void:
 	settings.set_value("audio", "master_volume", snappedf(master_volume, 0.05))
 	settings.set_value("audio", "effects_volume", snappedf(effects_volume, 0.05))
 	_save_settings()
+
+
+# An empty name restores the default; anything else must pass Profile.sanitize.
+func _set_nickname(text: String) -> bool:
+	var clean := Profile.sanitize(text)
+	if clean.is_empty() and not text.strip_edges().is_empty():
+		ui.show_nickname_error("Имя: 2–16 символов — буквы, цифры, пробел, точка, дефис, подчёркивание")
+		return false
+	nickname = clean
+	if is_instance_valid(local_player):
+		local_player.net_nickname = nickname
+	ui.set_nickname(nickname)
+	settings.set_value("profile", "nickname", nickname)
+	_save_settings()
+	return true
 
 
 func _set_third_person(enabled: bool) -> void:

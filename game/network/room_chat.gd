@@ -39,7 +39,8 @@ func submit_message(text: String) -> void:
 func _accept_message(sender: int, text: String) -> void:
 	if text.is_empty():
 		return
-	var author := "Хост" if sender == 1 else "Гость"
+	var pilot := players.get_node_or_null(str(sender))
+	var author: String = pilot.display_name() if pilot and pilot.has_method("display_name") else ("Хост" if sender == 1 else "Гость")
 	var line := "%s: %s" % [author, text]
 	receive_message(line)
 	for peer_id in multiplayer.get_peers():
