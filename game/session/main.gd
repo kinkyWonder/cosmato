@@ -9,6 +9,10 @@ const Controls := preload("res://game/ui/room_controls.gd")
 const SETTINGS_PATH := "user://settings.cfg"
 const PORT := 7000
 const JOIN_TIMEOUT := 9.0
+const TouchControls := preload("res://game/ui/touch_controls.gd")
+# A drag across the full screen height turns the view by this many radians
+# at the default touch sensitivity.
+const TOUCH_LOOK_RANGE := 2.6
 
 enum Session { MENU, HOST, JOINING, GUEST }
 
@@ -29,6 +33,9 @@ var settings := ConfigFile.new()
 var controls := Controls.new()
 var sensitivity := Player.DEFAULT_SENSITIVITY
 var field_of_view := Player.DEFAULT_FOV
+var touch_sensitivity := Player.DEFAULT_SENSITIVITY
+var touch_scale := TouchControls.DEFAULT_SCALE
+var touch_opacity := TouchControls.DEFAULT_OPACITY
 var join_remaining := 0.0
 var guest_color := 0
 var guest_ears := false
@@ -56,6 +63,9 @@ func _ready() -> void:
 	ui.binding_changed.connect(_save_binding)
 	ui.bindings_reset.connect(_reset_bindings)
 	ui.chat_view.submitted.connect(_send_chat)
+	ui.touch_settings_changed.connect(_set_touch_settings)
+	if ui.touch:
+		_connect_touch()
 	chat.history_received.connect(ui.chat_view.replace_history)
 	chat.message_received.connect(ui.chat_view.show_message)
 	_load_settings()
@@ -64,6 +74,53 @@ func _ready() -> void:
 	discovery.rooms_changed.connect(ui.set_rooms)
 	add_child(discovery)
 	_browse_rooms()
+
+
+# Called when the interface has touch controls: at startup on touch devices,
+# or from tests after enabling them.
+func _connect_touch() -> void:
+	Controls.touch_active = true
+	if not ui.touch.look_dragged.is_connected(_touch_look):
+		ui.touch.look_dragged.connect(_touch_look)
+		ui.touch.chat_close_requested.connect(_set_chat_open.bind(false))
+	ui.set_touch_settings(touch_sensitivity, touch_scale, touch_opacity)
+
+
+func _touch_look(turn: Vector2) -> void:
+	if is_instance_valid(local_player):
+		local_player.turn_view(turn * TOUCH_LOOK_RANGE * (touch_sensitivity / Player.DEFAULT_SENSITIVITY))
+
+
+func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_APPLICATION_PAUSED:
+			# The phone left the game: stop moving and open the pause menu. The
+			# connection survives a short absence; ENet drops it after its timeout.
+			if is_instance_valid(local_player) and not paused:
+				_set_paused(true)
+			Controls.release_touch()
+			discovery.suspend(true)
+		NOTIFICATION_APPLICATION_RESUMED:
+			discovery.suspend(false)
+		NOTIFICATION_WM_GO_BACK_REQUEST:
+			_go_back()
+
+
+# The Android back button closes the topmost screen like Esc does.
+func _go_back() -> void:
+	if ui.settings_layer.visible:
+		var escape := InputEventAction.new()
+		escape.action = "ui_cancel"
+		escape.pressed = true
+		ui.handle_settings_input(escape)
+	elif chat_open:
+		_set_chat_open(false)
+	elif is_instance_valid(local_player):
+		_set_paused(not paused)
+	elif session == Session.JOINING:
+		_leave_room()
+	else:
+		get_tree().quit()
 
 
 func _process(delta: float) -> void:
@@ -271,6 +328,8 @@ func _leave_room(message := "") -> void:
 		players.remove_child(player)
 		player.queue_free()
 	paused = false
+	if ui.touch:
+		ui.touch.set_state(false, false)
 	menu_camera.make_current()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	ui.show_menu(message)
@@ -307,9 +366,15 @@ func _set_chat_open(value: bool) -> void:
 func _update_player_input() -> void:
 	var playable := not paused and not chat_open
 	local_player.input_enabled = playable
+	if ui.touch:
+		ui.touch.set_state(playable, chat_open and not paused)
 	if not playable:
 		inventory.cancel_controls()
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if playable else Input.MOUSE_MODE_VISIBLE
+	# Phones have no pointer to capture; touch look comes from the controls.
+	if OS.has_feature("mobile"):
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	else:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if playable else Input.MOUSE_MODE_VISIBLE
 
 
 func _send_chat(text: String) -> void:
@@ -327,10 +392,35 @@ func _load_settings() -> void:
 		var fov: Variant = settings.get_value("video", "field_of_view", Player.DEFAULT_FOV)
 		if (fov is float or fov is int) and is_finite(float(fov)):
 			field_of_view = clampf(roundf(float(fov)), Player.MIN_FOV, Player.MAX_FOV)
+		# Configs before the Android port have no touch section; use defaults.
+		touch_sensitivity = _stored_float("touch", "look_sensitivity", touch_sensitivity, 0.5, 6.0)
+		touch_scale = _stored_float("touch", "button_scale", touch_scale, TouchControls.MIN_SCALE, TouchControls.MAX_SCALE)
+		touch_opacity = _stored_float("touch", "opacity", touch_opacity, 0.15, 1.0)
 	controls.load_bindings(settings)
 	ui.refresh_bindings()
 	ui.set_sensitivity(sensitivity)
 	ui.set_fov(field_of_view)
+	ui.set_touch_settings(touch_sensitivity, touch_scale, touch_opacity)
+
+
+func _stored_float(section: String, key: String, fallback: float, low: float, high: float) -> float:
+	var stored: Variant = settings.get_value(section, key, fallback)
+	if (stored is float or stored is int) and is_finite(float(stored)):
+		return clampf(float(stored), low, high)
+	return fallback
+
+
+func _set_touch_settings(look: float, button_scale: float, opacity: float) -> void:
+	touch_sensitivity = clampf(look, 0.5, 6.0)
+	touch_scale = clampf(button_scale, TouchControls.MIN_SCALE, TouchControls.MAX_SCALE)
+	touch_opacity = clampf(opacity, 0.15, 1.0)
+	if ui.touch:
+		ui.touch.configure(touch_scale, touch_opacity)
+		ui._fit_hud()
+	settings.set_value("touch", "look_sensitivity", snappedf(touch_sensitivity, 0.1))
+	settings.set_value("touch", "button_scale", snappedf(touch_scale, 0.05))
+	settings.set_value("touch", "opacity", snappedf(touch_opacity, 0.05))
+	_save_settings()
 
 
 func _set_sensitivity(value: float) -> void:

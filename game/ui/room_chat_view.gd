@@ -3,6 +3,7 @@ extends Control
 signal submitted(text: String)
 
 const RoomChat := preload("res://game/network/room_chat.gd")
+const Controls := preload("res://game/ui/room_controls.gd")
 const TEXT := Color("#edeff0")
 
 var preview_list: VBoxContainer
@@ -58,6 +59,9 @@ func set_open(value: bool) -> void:
 	if value:
 		_clear_previews()
 		entry.grab_focus()
+		# On touch screens start editing at once so the on-screen keyboard opens.
+		if Controls.touch_active:
+			entry.edit()
 		history_text.scroll_to_line.call_deferred(maxi(0, history_text.get_line_count() - 1))
 	else:
 		entry.release_focus()

@@ -26,6 +26,11 @@ const ACTIONS := {
 # lifetime so a wheel binding can move, crouch or aim without sticking.
 const WHEEL_HOLD_MS := 180
 static var wheel_until: Dictionary[int, int] = {}
+# Touch controls feed the same actions: buttons hold actions here and the
+# virtual joystick sets a movement vector. Both stay empty on desktop.
+static var touch_held: Dictionary[String, bool] = {}
+static var touch_move := Vector2.ZERO
+static var touch_active := false
 
 var defaults: Dictionary[String, Array] = {}
 
@@ -114,6 +119,8 @@ static func track_wheel(event: InputEvent) -> void:
 
 
 static func held(action: String) -> bool:
+	if touch_held.get(action, false):
+		return true
 	var events := InputMap.action_get_events(action)
 	if events.size() == 1 and events[0] is InputEventMouseButton:
 		var button: int = events[0].button_index
@@ -123,10 +130,41 @@ static func held(action: String) -> bool:
 
 
 static func movement() -> Vector2:
-	return Vector2(
+	var keys := Vector2(
 		int(held("move_right")) - int(held("move_left")),
 		int(held("move_back")) - int(held("move_forward"))
-	).limit_length()
+	)
+	if touch_move.is_zero_approx():
+		return keys.limit_length()
+	return (keys + touch_move).limit_length()
+
+
+# Press or release an action from a touch button. The action event goes
+# through the normal input path, so event handlers and just_pressed checks
+# behave exactly as with a key, whatever the key binding is.
+static func touch_action(action: String, pressed: bool) -> void:
+	if touch_held.get(action, false) == pressed:
+		return
+	if pressed:
+		touch_held[action] = true
+	else:
+		touch_held.erase(action)
+	var event := InputEventAction.new()
+	event.action = action
+	event.pressed = pressed
+	event.strength = 1.0 if pressed else 0.0
+	Input.parse_input_event(event)
+
+
+static func release_touch() -> void:
+	for action: String in touch_held.keys():
+		touch_action(action, false)
+	touch_move = Vector2.ZERO
+
+
+# Touch controls appear on Android and on any device with a touchscreen.
+static func touch_supported() -> bool:
+	return OS.has_feature("android") or OS.has_feature("ios") or DisplayServer.is_touchscreen_available()
 
 
 static func _is_wheel(button: int) -> bool:

@@ -163,9 +163,18 @@ func _ready() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if input_enabled and not critical and event is InputEventMouseMotion:
+		# Touch drags look through the touch controls; skip the mouse they emulate.
+		if Controls.touch_active and event.device == InputEvent.DEVICE_ID_EMULATION:
+			return
 		var look_speed := LOOK_SPEED * (mouse_sensitivity / DEFAULT_SENSITIVITY)
-		look_yaw = wrapf(look_yaw - event.screen_relative.x * look_speed, -PI, PI)
-		look_pitch = clampf(look_pitch - event.screen_relative.y * look_speed, -MAX_PITCH, MAX_PITCH)
+		turn_view(event.screen_relative * look_speed)
+
+
+# Turn the view by an angle in radians: x to the right, y downward.
+func turn_view(turn: Vector2) -> void:
+	if input_enabled and not critical:
+		look_yaw = wrapf(look_yaw - turn.x, -PI, PI)
+		look_pitch = clampf(look_pitch - turn.y, -MAX_PITCH, MAX_PITCH)
 		if posture == Posture.PRONE:
 			look_yaw = wrapf(body_heading + clampf(angle_difference(body_heading, look_yaw), -Prone.MAX_TURN, Prone.MAX_TURN), -PI, PI)
 			look_pitch = clampf(look_pitch, Prone.PITCH_DOWN, Prone.PITCH_UP)
