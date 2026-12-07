@@ -131,6 +131,10 @@ var cue_age := 0.0
 var hurt_cooldown := 0.0
 var breath: AudioStreamPlayer3D
 var name_tag: Label3D
+# First-person hand sway from turning, steps and landings.
+var hand_sway := Vector2.ZERO
+var sway_yaw := 0.0
+var sway_pitch := 0.0
 @onready var collider: CollisionShape3D = $Collider
 
 var look_yaw := 0.0
@@ -352,6 +356,7 @@ func _process(delta: float) -> void:
 		_update_held(delta)
 		_update_wounds()
 		return
+	pose.aim_weight = sight_weight
 	if is_multiplayer_authority():
 		pose.update_pose(delta, net_body_yaw, rotation.y, look_pitch, net_speed, net_grounded,
 			net_vertical_speed, net_bank, stagger, crouched)
@@ -461,6 +466,9 @@ func wants_item_sight() -> bool:
 
 
 func point_flinch(impulse: Vector3) -> void:
+	if pose and posture == Posture.UPRIGHT:
+		var body_local := Basis(Vector3.UP, net_body_yaw).inverse() * impulse
+		pose.hit_react(body_local.normalized(), body_local.length() / 2.45)
 	if not camera:
 		return
 	var local := Basis(Vector3.UP, view_yaw).inverse() * impulse
@@ -499,7 +507,7 @@ func _update_held(delta: float) -> void:
 	if held_view:
 		# First-person hands only; in third person the body model shows the item.
 		var first_person := not third_person and boom_weight < 0.5
-		held_view.present(held_kind, view, hand, has_two_hands(), show_item and first_person, held_phase, held_age, kick, held_magazine)
+		held_view.present(held_kind, _sway_hands(view, delta), hand, has_two_hands(), show_item and first_person, held_phase, held_age, kick, held_magazine)
 
 
 
@@ -1057,3 +1065,21 @@ func _update_name_tag() -> void:
 	var head := pose.head.global_position if pose else global_position + Vector3.UP * 1.6
 	name_tag.global_position = head + Vector3.UP * 0.55
 	name_tag.visible = not critical
+
+
+
+# Hands trail the view a little when it turns, dip on each step and on
+# landing, and stay steady while aiming down the sight.
+func _sway_hands(view: Transform3D, delta: float) -> Transform3D:
+	if delta <= 0.0:
+		return view
+	var turn := Vector2(angle_difference(sway_yaw, view_yaw), view_pitch - sway_pitch) / delta
+	sway_yaw = view_yaw
+	sway_pitch = view_pitch
+	var target := Vector2(clampf(turn.x * 0.0045, -0.035, 0.035), clampf(turn.y * 0.0045, -0.03, 0.03))
+	hand_sway = hand_sway.lerp(target, 1.0 - exp(-9.0 * delta))
+	var steady := 1.0 - 0.85 * sight_weight
+	var step := absf(sin(gait_phase)) * gait_amount
+	var offset := Vector3(-hand_sway.x * 0.6, hand_sway.y * 0.5 - step * 0.45 - landing_dip * 0.30, 0.0) * steady
+	var tilt := Vector3(hand_sway.y * 1.1, hand_sway.x * 1.3, hand_sway.x * 1.6) * steady
+	return Transform3D(Basis.from_euler(tilt), offset) * view

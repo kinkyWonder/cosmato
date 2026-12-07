@@ -34,6 +34,15 @@ var jumped := false
 var previous_vertical_speed := 0.0
 var landing_force := 0.0
 var landing_weight := 0.0
+# Animation state of the procedural body (v0.15 animation branch).
+var clock := 0.0
+var acceleration := 0.0
+var previous_speed := 0.0
+var crouch_weight := 0.0
+# Set by the player from its sight blend: aiming steadies the body.
+var aim_weight := 0.0
+var reaction := Vector3.ZERO
+var reaction_velocity := Vector3.ZERO
 
 
 func _init(pilot: Node3D, body_yaw: float) -> void:
@@ -148,6 +157,10 @@ func restore_rest() -> void:
 		parts[index].transform = rest[index]
 	landing_weight = 0.0
 	landing_force = 0.0
+	reaction = Vector3.ZERO
+	reaction_velocity = Vector3.ZERO
+	crouch_weight = 0.0
+	acceleration = 0.0
 
 
 
@@ -156,11 +169,13 @@ func update_pose(
 		speed: float, grounded: bool, vertical_speed: float, bank: float,
 		stagger := Vector2.ZERO, crouched := false) -> void:
 	var blend := 1.0 - exp(-17.0 * delta)
+	var previous_body_yaw := displayed_body_yaw
 	displayed_body_yaw = wrapf(lerp_angle(displayed_body_yaw, body_yaw, blend), -PI, PI)
 	model.rotation.y = angle_difference(look_yaw, displayed_body_yaw)
 	var head_yaw := clampf(angle_difference(displayed_body_yaw, look_yaw), -MAX_HEAD_YAW, MAX_HEAD_YAW)
 	head.rotation.y = lerpf(head.rotation.y, head_yaw, blend)
 	head.rotation.x = lerpf(head.rotation.x, look_pitch - torso.rotation.x * 0.6, blend)
+	clock += delta
 
 	if not grounded and was_grounded:
 		jumped = vertical_speed > 0.5
@@ -170,26 +185,53 @@ func update_pose(
 	previous_vertical_speed = vertical_speed
 	landing_weight = lerpf(landing_weight, landing_force, 1.0 - exp(-26.0 * delta))
 	landing_force *= exp(-10.0 * delta)
+	# Speeding up leans the body into the motion, braking leans it back.
+	if delta > 0.0:
+		var change := clampf((speed - previous_speed) / delta, -30.0, 30.0)
+		acceleration = lerpf(acceleration, change, 1.0 - exp(-8.0 * delta))
+	previous_speed = speed
+	_advance_reaction(delta)
 
 	var legs := Limbs.full_legs(limb_mask)
 	var limping := legs < 2
 	var low := legs == 0 and Limbs.supports(limb_mask) > 0
+	var can_crouch := crouched and legs == 2
+	crouch_weight = lerpf(crouch_weight, 1.0 if can_crouch else 0.0, 1.0 - exp(-11.0 * delta))
+	if legs < 2:
+		crouch_weight = 0.0
+	var run := smoothstep(3.6, 5.6, speed) if not limping else 0.0
 	var stride := smoothstep(0.12, 5.8, speed) if not limping else smoothstep(0.1, 1.65, speed) * 0.66
 	if Limbs.supports(limb_mask) == 0:
 		stride = 0.0
-	stride_amount = lerpf(stride_amount, stride if grounded else 0.0, blend)
+	# Turning on the spot: a short shuffle of the feet follows the body.
+	var turn_rate := absf(angle_difference(previous_body_yaw, displayed_body_yaw)) / maxf(delta, 0.001)
+	var shuffle := smoothstep(1.2, 4.0, turn_rate) * (1.0 - smoothstep(0.3, 0.8, speed)) if grounded and not limping else 0.0
+	stride_amount = lerpf(stride_amount, maxf(stride, shuffle * 0.22) if grounded else 0.0, blend)
 	if grounded and speed > 0.12:
-		stride_phase = fposmod(stride_phase + TAU * speed * (0.50 if limping else 0.25) * delta, TAU)
+		stride_phase = fposmod(stride_phase + TAU * speed * (0.50 if limping else lerpf(0.25, 0.21, run)) * delta, TAU)
+	elif shuffle > 0.05:
+		stride_phase = fposmod(stride_phase + TAU * 1.4 * delta, TAU)
 	var gait := sin(stride_phase) * stride_amount
-	var bounce := (1.0 - cos(stride_phase * 2.0)) * stride_amount * 0.008
-	hips.rotation.x = lerpf(hips.rotation.x, stagger.x, blend)
-	hips.rotation.z = lerpf(hips.rotation.z, stagger.y, blend)
+	var lift := (1.0 - cos(stride_phase * 2.0)) * stride_amount
+	var bounce := lift * lerpf(0.008, 0.026, run)
+	var calm := 1.0 - smoothstep(0.05, 0.4, stride_amount)
+	var breathing := sin(clock * 1.7) * 0.012 * calm
+	var sway := sin(stride_phase) * stride_amount * (0.018 + 0.006 * run) * (1.0 - crouch_weight * 0.5)
+	hips.position.x = lerpf(hips.position.x, 0.0 if limping or low else sway, blend)
+	hips.rotation.x = lerpf(hips.rotation.x, stagger.x + reaction.x * 0.35, blend)
+	hips.rotation.z = lerpf(hips.rotation.z, stagger.y - sway * 1.6, blend)
+	# Hips turn with the leading leg and the chest turns the other way.
+	var twist := gait * lerpf(0.10, 0.17, run) * (1.0 - aim_weight * 0.7)
+	hips.rotation.y = lerpf(hips.rotation.y, 0.0 if limping or low else twist, blend)
+	torso.rotation.y = lerpf(torso.rotation.y, (0.0 if limping or low else -twist * 1.2) + reaction.z, blend)
 	var hips_y := rest_hips_height - Limbs.height_drop(limb_mask) + bounce - landing_weight * 0.08
 	var support_side := 1.0 if Limbs.loss(limb_mask, Limbs.Limb.LEFT_LEG) == Limbs.Loss.INTACT else -1.0
-	var lean := (0.055 + 0.115 * absf(gait)) * support_side if limping else 0.0
-	torso.rotation.z = lerpf(torso.rotation.z, bank * 0.18 + lean, blend)
-	var crouch_lean := 0.26 if crouched and legs == 2 else 0.0
-	torso.rotation.x = lerpf(torso.rotation.x, -(stride * 0.10 + landing_weight * 0.15) - crouch_lean, blend)
+	var limp_lean := (0.055 + 0.115 * absf(gait)) * support_side if limping else 0.0
+	torso.rotation.z = lerpf(torso.rotation.z, bank * 0.18 + limp_lean + reaction.y, blend)
+	var lean := clampf(acceleration * 0.018, -0.10, 0.13) * (1.0 - crouch_weight * 0.5)
+	var aim_lean := aim_weight * 0.07
+	torso.rotation.x = lerpf(torso.rotation.x, -(stride * 0.08 + run * 0.17 + landing_weight * 0.15 + lean + aim_lean)
+		- 0.26 * crouch_weight + breathing + reaction.x, blend)
 
 	var tuck := 0.0
 	var brace := 0.0
@@ -201,37 +243,51 @@ func update_pose(
 			tuck = (1.0 - launch) * (1.0 - descent)
 		brace = descent if jumped else lerpf(0.45, 1.0, descent)
 
+	var arm_swing := lerpf(0.36, 0.72, run) * (1.0 - aim_weight * 0.8)
 	for i in range(2):
 		var side := 1.0 if i == 0 else -1.0
 		var swing := gait * side
-		var stride_thigh := -0.54 * swing
-		var stride_knee := -0.50 * maxf(0.0, -swing)
+		var amplitude := lerpf(0.50, 0.78, run)
+		var stride_thigh := -amplitude * swing
+		# Unit phase of this leg: +1 fully behind, -1 fully in front.
+		var reach := sin(stride_phase) * side
+		var forward := -cos(stride_phase) * side
+		# The knee folds while the leg swings through and straightens for the heel strike.
+		var stride_knee := -lerpf(1.05, 1.55, run) * maxf(0.0, forward) * smoothstep(-0.7, 0.1, reach) * stride_amount \
+			- 0.10 * maxf(0.0, -reach) * stride_amount - 0.05 * stride_amount
 		var thigh := stride_thigh + tuck * (0.53 + 0.11 * side) + brace * 0.15 + landing_weight * 0.35
 		var knee := stride_knee - tuck * (0.74 - 0.13 * side) - brace * 0.29 - landing_weight * 0.72
-		var arm := swing * 0.40 + launch * 0.24 * side + tuck * 0.26 + brace * 0.36
-		if crouched and legs == 2:
-			thigh = 1.12 + swing * 0.52
-			knee = -2.24 + swing * 0.32
-		elif low:
+		var arm := swing * arm_swing + launch * 0.24 * side + tuck * 0.26 + brace * 0.36
+		var elbow := lerpf(0.16, 1.05, run) * stride_amount + 0.10 + tuck * 0.42
+		var toe := 0.0
+		if crouch_weight > 0.001:
+			thigh = lerpf(thigh, 1.12 + swing * 0.48, crouch_weight)
+			knee = lerpf(knee, -2.24 + swing * 0.30 - maxf(0.0, forward) * 0.18 * stride_amount, crouch_weight)
+		if low:
 			# Knee walking: thighs swing around the kneeling angle, shins stay back along the floor.
 			thigh = Limbs.KNEEL_THIGH + swing * 0.26
 			knee = Limbs.KNEEL_SHIN_ANGLE - thigh + maxf(0.0, swing) * 0.06
 			arm = 0.23 + swing * 0.46
+			elbow = 0.12
 		elif limping:
 			var support := Limbs.loss(limb_mask, i + Limbs.Limb.LEFT_LEG) == Limbs.Loss.INTACT
 			thigh = 0.38 * gait if support else 0.36 + 0.23 * gait
 			knee = -absf(gait) * 0.28 if support else -0.56
-			arm *= 0.75
+			arm = swing * 0.30
+			elbow = 0.12
 		elif Limbs.supports(limb_mask) == 0:
 			thigh = 0.58
 			knee = -0.77
+		elif grounded:
+			# Heel strike in front, push off from the toes behind.
+			toe = (0.20 * maxf(0.0, -reach) - 0.32 * maxf(0.0, reach) * maxf(0.0, forward)) * stride_amount * (1.0 - crouch_weight)
 		thighs[i].rotation.x = lerpf(thighs[i].rotation.x, thigh, blend)
 		knees[i].rotation.x = lerpf(knees[i].rotation.x, knee, blend)
 		sleeve_rigs[i].set_bone_pose_rotation(PilotLeg.SHIN_BONE, knees[i].quaternion)
-		boots[i].rotation.x = lerpf(boots[i].rotation.x, -(thigh + knee) if grounded else -knee * 0.40, blend)
+		boots[i].rotation.x = lerpf(boots[i].rotation.x, (-(thigh + knee) + toe) if grounded else -knee * 0.40, blend)
 		arms[i].rotation.x = lerpf(arms[i].rotation.x, arm, blend)
-		elbows[i].rotation.x = lerpf(elbows[i].rotation.x, 0.12 + tuck * 0.42, blend)
-		arms[i].rotation.z = side * (-0.13 - tuck * 0.09 - brace * 0.21)
+		elbows[i].rotation.x = lerpf(elbows[i].rotation.x, elbow, blend)
+		arms[i].rotation.z = side * (-0.13 - tuck * 0.09 - brace * 0.21 - run * 0.05)
 	# Keep the lower ankle near its standing height through contacts, including crouched landings.
 	var left_height := model.to_local(boots[0].global_position).y
 	var right_height := model.to_local(boots[1].global_position).y
@@ -241,10 +297,26 @@ func update_pose(
 		foot_height_from_hips = model.to_local(boots[support_index].global_position).y - hips.position.y
 	var floor_fit := rest_foot_height - foot_height_from_hips
 	var target_hips := hips_y if low else maxf(hips_y, floor_fit - Limbs.height_drop(limb_mask)) if grounded else rest_hips_height
-	if crouched and legs == 2:
-		target_hips = floor_fit
+	if crouch_weight > 0.001:
+		target_hips = lerpf(target_hips, floor_fit, crouch_weight)
 	if low:
 		# Track the floor with the lower knee through the whole crawl cycle.
 		hips.position.y = Limbs.kneel_hips(thighs[0].rotation.x, thighs[1].rotation.x) - landing_weight * 0.03
 		return
 	hips.position.y = lerpf(hips.position.y, target_hips, blend)
+
+
+# A point hit twists the chest away from the round and snaps the head,
+# then a damped spring brings both back.
+func hit_react(local_direction: Vector3, strength: float) -> void:
+	var push := Vector3(-local_direction.z * 0.30, local_direction.x * -0.22, local_direction.x * 0.16) * clampf(strength, 0.2, 1.5)
+	reaction_velocity += push * 14.0
+
+
+func _advance_reaction(delta: float) -> void:
+	# Critically damped spring, about a third of a second to settle.
+	var stiffness := 160.0
+	var damping := 2.0 * sqrt(stiffness) * 0.75
+	reaction_velocity += (-reaction * stiffness - reaction_velocity * damping) * delta
+	reaction += reaction_velocity * delta
+	reaction = reaction.clamp(Vector3(-0.45, -0.4, -0.4), Vector3(0.45, 0.4, 0.4))
