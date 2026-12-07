@@ -98,6 +98,11 @@ def main():
     if not godot:
         parser.error("Godot editor not found; supply --godot or set GODOT_BIN")
     godot = shutil.which(godot) or str(Path(godot).expanduser().resolve())
+    binary = Path(godot)
+    if os.name == "nt" and args.command in {"check", "build"} and not binary.stem.endswith("_console"):
+        console = binary.with_name(binary.stem + "_console" + binary.suffix)
+        if console.is_file():
+            godot = str(console)
     base = [godot, "--path", str(ROOT)]
     if args.command == "check":
         smoke(base, args.network)
