@@ -137,9 +137,13 @@ func _apply_impulse(point: Vector3, motion: Vector3, broad: bool) -> void:
 
 
 
-func available_for_drag() -> bool:
+func available_for_drag(space: PhysicsDirectSpaceState3D) -> bool:
 	var hips := bodies[Limbs.Part.PELVIS]
-	return is_instance_valid(hips) and hips.global_position.y < 0.62 and hips.linear_velocity.length_squared() < 0.85
+	if not is_instance_valid(hips) or hips.linear_velocity.length_squared() >= 0.85:
+		return false
+	# Measure above the supporting floor, not above the world's ground plane.
+	var at := hips.global_position
+	return not space.intersect_ray(PhysicsRayQueryParameters3D.create(at, at - Vector3.UP * 0.62, 1)).is_empty()
 
 
 # Host drives the physical suit by a bounded pull, never teleporting the body.

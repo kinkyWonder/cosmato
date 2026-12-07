@@ -119,7 +119,7 @@ func run() -> void:
 				var center: Vector2 = touch.centers[id]
 				var nearest := center.clamp(score_rect.position, score_rect.end)
 				expect(nearest.distance_to(center) >= touch.radii[id], "score is clear of %s at %s" % [id, dimensions])
-			for id in ["pickup", "crouch", "jump", "fire", "sprint", "aim", "reload", "drop"]:
+			for id in ["interact", "crouch", "jump", "fire", "sprint", "aim", "drop"]:
 				var distance: float = touch.stick_home.distance_to(touch.centers[id])
 				expect(distance > touch.stick_radius() + touch.radii[id] * 1.12, "joystick clear of %s at %s" % [id, dimensions])
 		game._set_touch_settings(2.2, 1.1, 0.55)

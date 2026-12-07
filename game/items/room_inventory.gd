@@ -286,7 +286,9 @@ func _flush_input() -> void:
 			_submit(Action.AIM, selected_slot, int(aim))
 		if local_player.input_enabled:
 			for action in local_actions:
-				var id := _aimed_item() if action.type == Action.PICKUP else int(action.get("item", local_slots[action.slot]))
+				var id := int(action.get("item", 0)) if action.type == Action.PICKUP else int(action.get("item", local_slots[action.slot]))
+				if action.type == Action.PICKUP and not action.has("item"):
+					id = int(aimed_pickup().get("id", 0))
 				if action.type == Action.PICKUP and id <= 0:
 					continue
 				_submit(action.type, action.slot, id, action)
@@ -316,13 +318,29 @@ func _submit(action: int, slot: int, id: int, input: Dictionary = {}) -> void:
 
 
 
-func _aimed_item() -> int:
+func aimed_pickup() -> Dictionary:
+	if not is_instance_valid(local_player):
+		return {}
 	var aim := local_player.interaction_ray()
 	var start: Vector3 = aim[0]
-	var ray := PhysicsRayQueryParameters3D.create(start, start + Vector3(aim[1]) * PICKUP_REACH, WORLD_AND_ITEMS)
+	var ray := PhysicsRayQueryParameters3D.create(start, start + Vector3(aim[1]) * PICKUP_REACH,
+		WORLD_AND_ITEMS | Drop.PICKUP_LAYER)
+	ray.collide_with_areas = true
 	var result := get_world_3d().direct_space_state.intersect_ray(ray)
-	var target := result.get("collider") as Drop
-	return target.item_id if target else 0
+	var collider: Node = result.get("collider")
+	var item := (collider.get_parent() if collider is Area3D else collider) as Drop
+	if not item or not _can_reach(start, item):
+		return {}
+	return {"id": item.item_id, "distance": start.distance_to(result.position)}
+
+
+func mobile_item_action(item_id: int) -> void:
+	if not is_instance_valid(local_player) or not local_player.can_use_items():
+		return
+	if item_id > 0:
+		local_actions.append({"type": Action.PICKUP, "slot": selected_slot, "item": item_id})
+	else:
+		local_actions.append({"type": Action.RELOAD, "slot": selected_slot})
 
 
 @rpc("any_peer", "call_remote", "reliable")

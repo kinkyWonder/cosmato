@@ -9,6 +9,7 @@ extends Control
 
 signal look_dragged(turn: Vector2)
 signal chat_close_requested
+signal interaction_changed(held: bool)
 
 const Controls := preload("res://game/ui/room_controls.gd")
 const Catalog := preload("res://game/items/item_catalog.gd")
@@ -35,18 +36,16 @@ const BUTTONS := [
 		"corner": Corner.BOTTOM_RIGHT, "at": Vector2(-104, -128), "radius": 54.0},
 	{"id": "aim", "icon": "aim", "action": "weapon_aim", "text": "Прицел", "mode": Mode.TOGGLE,
 		"corner": Corner.BOTTOM_RIGHT, "at": Vector2(-104, -262), "radius": 38.0},
-	{"id": "reload", "icon": "reload", "action": "weapon_reload", "text": "Перезар.", "mode": Mode.HOLD,
-		"corner": Corner.BOTTOM_RIGHT, "at": Vector2(-214, -230), "radius": 32.0},
+	{"id": "interact", "icon": "action", "text": "Взаимодействие", "mode": Mode.HOLD,
+		"corner": Corner.BOTTOM_RIGHT, "at": Vector2(-220, -221), "radius": 41.0},
 	{"id": "jump", "icon": "jump", "action": "jump", "text": "Прыжок", "mode": Mode.HOLD,
 		"corner": Corner.BOTTOM_RIGHT, "at": Vector2(-228, -82), "radius": 40.0},
-	{"id": "pickup", "icon": "pickup", "action": "inventory_pickup", "text": "Взять", "mode": Mode.HOLD,
-		"corner": Corner.BOTTOM_RIGHT, "at": Vector2(-318, -172), "radius": 31.0},
 	{"id": "crouch", "icon": "crouch", "action": "crouch", "text": "Присесть", "mode": Mode.TOGGLE,
 		"corner": Corner.BOTTOM_RIGHT, "at": Vector2(-344, -62), "radius": 32.0},
 	{"id": "drop", "icon": "drop", "action": "inventory_drop", "text": "Сбросить", "mode": Mode.HOLD,
 		"corner": Corner.BOTTOM_RIGHT, "at": Vector2(-212, -336), "radius": 28.0},
 	{"id": "sprint", "icon": "sprint", "action": "sprint", "text": "Бег", "mode": Mode.TOGGLE,
-		"corner": Corner.BOTTOM_LEFT, "at": Vector2(64, -292), "radius": 32.0},
+		"corner": Corner.BOTTOM_LEFT, "at": Vector2(174, -292), "radius": 32.0},
 	{"id": "pause", "icon": "pause", "action": "game_pause", "text": "II", "mode": Mode.TAP,
 		"corner": Corner.TOP_RIGHT, "at": Vector2(-38, 38), "radius": 26.0},
 	{"id": "chat", "icon": "chat", "action": "chat_open", "text": "Чат", "mode": Mode.TAP,
@@ -110,7 +109,7 @@ func set_state(is_playing: bool, is_chat: bool) -> void:
 
 func set_item(kind: int) -> void:
 	match kind:
-		Catalog.Kind.PISTOL:
+		Catalog.Kind.PISTOL, Catalog.Kind.AUTOMATIC:
 			fire_text = "Огонь"
 			fire_icon = "fire"
 		Catalog.Kind.DYNAMITE:
@@ -123,6 +122,8 @@ func set_item(kind: int) -> void:
 
 
 func release_all() -> void:
+	if finger_buttons.values().has("interact"):
+		interaction_changed.emit(false)
 	finger_buttons.clear()
 	latched.clear()
 	stick_finger = -1
@@ -332,7 +333,10 @@ func _touch_ended(index: int) -> bool:
 		finger_buttons.erase(index)
 		var button := _button(id)
 		if int(button.mode) == Mode.HOLD and not finger_buttons.values().has(id):
-			Controls.touch_action(button.action, false)
+			if id == "interact":
+				interaction_changed.emit(false)
+			else:
+				Controls.touch_action(button.action, false)
 		queue_redraw()
 		return true
 	return false
@@ -342,8 +346,13 @@ func _press_button(index: int, id: String) -> void:
 	var button := _button(id)
 	match int(button.mode):
 		Mode.HOLD:
+			var first := not finger_buttons.values().has(id)
 			finger_buttons[index] = id
-			Controls.touch_action(button.action, true)
+			if id == "interact":
+				if first:
+					interaction_changed.emit(true)
+			else:
+				Controls.touch_action(button.action, true)
 		Mode.TOGGLE:
 			finger_buttons[index] = id
 			var on: bool = not latched.get(id, false)

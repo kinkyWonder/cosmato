@@ -54,6 +54,10 @@ var prewarm: Prewarm
 var map_id := "arena"
 var max_players := 2
 var room_prepared := false
+var touch_interaction_pending := false
+var touch_interaction_held := false
+var touch_drag_started := false
+
 var admissions: Dictionary[int, Dictionary] = {}
 
 
@@ -108,6 +112,7 @@ func _connect_touch() -> void:
 	if not ui.touch.look_dragged.is_connected(_touch_look):
 		ui.touch.look_dragged.connect(_touch_look)
 		ui.touch.chat_close_requested.connect(_set_chat_open.bind(false))
+		ui.touch.interaction_changed.connect(_touch_interaction)
 	ui.set_touch_settings(mobile.look, mobile.button_scale, mobile.opacity)
 
 
@@ -115,6 +120,37 @@ func _touch_look(drag: Vector2) -> void:
 	if is_instance_valid(local_player):
 		local_player.turn_view(mobile.look_turn(drag))
 
+
+
+func _touch_interaction(held: bool) -> void:
+	touch_interaction_held = held
+	if held:
+		touch_interaction_pending = true
+	elif touch_drag_started:
+		touch_drag_started = false
+		arena.set_local_drag(false)
+
+
+func _physics_process(_delta: float) -> void:
+	if not touch_interaction_pending:
+		return
+	touch_interaction_pending = false
+	if not is_instance_valid(local_player) or not local_player.input_enabled:
+		return
+	if local_player.posture == Player.Posture.RAGDOLL:
+		# A carried pilot can decline with the same button as H on desktop.
+		arena.set_local_drag(true, 0)
+		return
+	if not local_player.can_use_items():
+		return
+	var item: Dictionary = inventory.aimed_pickup()
+	var body: Dictionary = arena.aimed_drag_target(local_player)
+	if not body.is_empty() and float(body.distance) < float(item.get("distance", INF)):
+		if touch_interaction_held:
+			touch_drag_started = true
+			arena.set_local_drag(true, int(body.id))
+		return
+	inventory.mobile_item_action(int(item.get("id", 0)))
 
 func _notification(what: int) -> void:
 	match what:
@@ -510,6 +546,9 @@ func _leave_room(message := "") -> void:
 		multiplayer.multiplayer_peer.close()
 		multiplayer.multiplayer_peer = null
 	local_player = null
+	touch_interaction_pending = false
+	touch_interaction_held = false
+	touch_drag_started = false
 	if is_instance_valid(prewarm):
 		prewarm.queue_free()
 		_finish_prewarm()
@@ -572,6 +611,8 @@ func _set_chat_open(value: bool) -> void:
 func _update_player_input() -> void:
 	var playable := not paused and not chat_open and not loading
 	local_player.input_enabled = playable
+	if not playable:
+		touch_interaction_pending = false
 	if ui.touch:
 		ui.touch.set_state(playable, chat_open and not paused)
 	if not playable:

@@ -1092,7 +1092,7 @@ func _apply_state(peer_id: int, mask: int, life: int, held: bool) -> void:
 
 
 # Press H to hold, release H to let go. A downed player can press H to decline.
-func set_local_drag(held: bool) -> void:
+func set_local_drag(held: bool, target := -1) -> void:
 	if not multiplayer.has_multiplayer_peer():
 		return
 	var peer_id := multiplayer.get_unique_id()
@@ -1100,18 +1100,18 @@ func set_local_drag(held: bool) -> void:
 	if not pilot:
 		return
 	if multiplayer.is_server():
-		_request_drag(peer_id, pilot.arena_life, held)
+		_request_drag(peer_id, pilot.arena_life, held, target)
 	else:
-		request_drag.rpc_id(1, pilot.arena_life, held)
+		request_drag.rpc_id(1, pilot.arena_life, held, target)
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func request_drag(life: int, held: bool) -> void:
+func request_drag(life: int, held: bool, target: int) -> void:
 	if multiplayer.is_server():
-		_request_drag(multiplayer.get_remote_sender_id(), life, held)
+		_request_drag(multiplayer.get_remote_sender_id(), life, held, target)
 
 
-func _request_drag(peer_id: int, life: int, held: bool) -> void:
+func _request_drag(peer_id: int, life: int, held: bool, target := -1) -> void:
 	var carrier := _pilot(peer_id)
 	if not carrier or carrier.arena_life != life:
 		return
@@ -1122,14 +1122,16 @@ func _request_drag(peer_id: int, life: int, held: bool) -> void:
 		if int(drags[active_id].target) == peer_id:
 			_stop_drag(active_id)
 			return
-	if drags.has(peer_id) or not carrier.can_use_items() or carrier.posture != Player.Posture.UPRIGHT:
+	if target == 0 or target < -1 or drags.has(peer_id) or not carrier.can_use_items() or carrier.posture != Player.Posture.UPRIGHT:
 		return
 	var at := carrier.arena_position()
 	var space := get_world_3d().direct_space_state
 	for other_id in falling:
+		if target > 0 and other_id != target:
+			continue
 		var injured := _pilot(other_id)
 		var rig := falling[other_id]
-		if not injured or _is_critical(other_id, injured) or not _cannot_recover(other_id, injured) or not rig.available_for_drag():
+		if not injured or _is_critical(other_id, injured) or not _cannot_recover(other_id, injured) or not rig.available_for_drag(space):
 			continue
 		var point := rig.bodies[Limbs.Part.PELVIS].global_position
 		if at.distance_to(point) > DRAG_REACH or not _drag_clear(space, point, at + Vector3.UP * 0.32):
@@ -1143,6 +1145,42 @@ func _request_drag(peer_id: int, life: int, held: bool) -> void:
 		drag_state.rpc(peer_id, life, true)
 		return
 
+
+
+# Mobile aim uses the displayed torso/pelvis and gives priority to the closest
+# visible target. The host checks real position, eligibility and clear reach.
+func aimed_drag_target(carrier: Player) -> Dictionary:
+	if carrier.posture != Player.Posture.UPRIGHT:
+		return {}
+	var origin_and_direction := carrier.interaction_ray()
+	var eye: Vector3 = origin_and_direction[0]
+	var direction: Vector3 = origin_and_direction[1]
+	var space := get_world_3d().direct_space_state
+	var at := carrier.arena_position()
+	var best := {}
+	var nearest := INF
+	for child in players.get_children():
+		var injured := child as Player
+		if not injured or injured == carrier or injured.critical or injured.posture != Player.Posture.RAGDOLL:
+			continue
+		var other_id := str(injured.name).to_int()
+		var lost_support := Limbs.supports(injured.limb_mask) <= 0 and not Prone.can_prone(injured.limb_mask)
+		if not (lost_support or injured.blood_loss >= Damage.INCAPACITATED_AT):
+			continue
+		var frame := _current_frame(other_id, injured)
+		if frame.size() != Limbs.PART_COUNT or at.distance_to(frame[Limbs.Part.PELVIS].origin) > DRAG_REACH:
+			continue
+		for part in [Limbs.Part.TORSO, Limbs.Part.PELVIS]:
+			var point := frame[part].origin
+			var projected := (point - eye).dot(direction)
+			if projected <= 0.0 or projected >= nearest or projected > 2.45:
+				continue
+			if (eye + direction * projected).distance_squared_to(point) > 0.30 * 0.30:
+				continue
+			if _drag_clear(space, eye, point):
+				nearest = projected
+				best = {"id": other_id, "distance": projected}
+	return best
 
 func _drag_clear(space: PhysicsDirectSpaceState3D, at: Vector3, destination: Vector3) -> bool:
 	if at.distance_squared_to(destination) < 0.001:

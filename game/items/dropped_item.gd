@@ -4,6 +4,9 @@ const Catalog := preload("res://game/items/item_catalog.gd")
 const Focus := preload("res://game/items/item_focus.gdshader")
 const RoomSound := preload("res://game/audio/room_sound.gd")
 
+const PICKUP_LAYER := 16
+const PICKUP_MARGIN := Vector3(0.25, 0.18, 0.22)
+
 @export var net_transform := Transform3D.IDENTITY
 
 var item_id := 0
@@ -37,6 +40,19 @@ func _ready() -> void:
 	if kind == Catalog.Kind.AUTOMATIC:
 		shape.size.z = 0.59
 	$Collision.shape = shape
+	# A wider target for aiming, not a larger solid body. Drop motion and
+	# contact with floors, bullets and other objects keep their old shape.
+	var target := Area3D.new()
+	target.collision_layer = PICKUP_LAYER
+	target.collision_mask = 0
+	target.monitoring = false
+	target.monitorable = false
+	add_child(target)
+	var hitbox := CollisionShape3D.new()
+	var pickup_shape := BoxShape3D.new()
+	pickup_shape.size = shape.size + PICKUP_MARGIN
+	hitbox.shape = pickup_shape
+	target.add_child(hitbox)
 
 
 func _physics_process(delta: float) -> void:
