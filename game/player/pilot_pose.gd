@@ -5,6 +5,10 @@ const Limbs := preload("res://game/player/pilot_limbs.gd")
 const Catalog := preload("res://game/items/item_catalog.gd")
 const ItemMotion := preload("res://game/items/item_motion.gd")
 const MAX_HEAD_YAW := deg_to_rad(56.0)
+# Anchors on the visible game meshes, measured at the rear pad.
+const AUTO_BUTT := Vector3(0, 0.012, 0.143)
+const RIFLE_BUTT := Vector3(0, -0.035, 0.340)
+
 
 var model: Node3D
 var hips: Node3D
@@ -44,6 +48,11 @@ var crouch_weight := 0.0
 var aim_weight := 0.0
 var reaction := Vector3.ZERO
 var reaction_velocity := Vector3.ZERO
+var brace_target := 0.0
+var brace_weight := 0.0
+var brace_side := 1.0
+var held_look := Vector2.ZERO
+
 
 
 func _init(pilot: Node3D, body_yaw: float) -> void:
@@ -93,6 +102,11 @@ func present_item(kind: int, view: Transform3D, hand: int, visible_item: bool, w
 		held_kind = kind
 		model.add_child(held_visual)
 	held_visual.visible = visible_item and kind != Catalog.Kind.NONE and hand >= 0
+	var shoulder_weapon := kind == Catalog.Kind.AUTOMATIC or kind == Catalog.Kind.RIFLE
+	if shoulder_weapon and hand >= 0:
+		brace_side = 1.0 if hand == 1 else -1.0
+	brace_target = smoothstep(0.06, 0.92, aim_weight) if held_visual.visible and shoulder_weapon \
+		and phase == Catalog.Phase.READY and not support_locked else 0.0
 	if not held_visual.visible:
 		return
 	var world := head.global_transform.translated_local(Vector3(0, 0.155, -0.035)) * view
@@ -109,6 +123,15 @@ func present_item(kind: int, view: Transform3D, hand: int, visible_item: bool, w
 		world.origin = shoulder_at + (world.origin - shoulder_at).limit_length(0.385)
 		if coordinated:
 			world.origin = off_at + (world.origin - off_at).limit_length(0.385)
+	var brace := brace_weight if shoulder_weapon and not support_locked else 0.0
+	var braced_support := anchors[1]
+	if brace > 0.001:
+		var braced := _shoulder_pose(kind, hand, kick, anchors[0])
+		# The support hand slides back along the visible item if the
+		# old extended pose would pull it outside the suit's arm reach.
+		if coordinated and phase == Catalog.Phase.READY:
+			braced_support = _reachable_support(braced, offhand, anchors[1])
+		world = world.interpolate_with(braced, brace)
 	held_visual.global_transform = world
 	if kind == Catalog.Kind.DYNAMITE:
 		ItemMotion.show_held_charge(held_visual, phase, age)
@@ -117,6 +140,8 @@ func present_item(kind: int, view: Transform3D, hand: int, visible_item: bool, w
 	elif Catalog.is_firearm(kind):
 		ItemMotion.move_pistol_parts(held_visual, phase, age, hand, kick, magazine, kind)
 	var targets := ItemMotion.arm_targets(world, kind, hand, phase, age)
+	if coordinated and brace > 0.001 and phase == Catalog.Phase.READY:
+		targets[1] = world * anchors[1].lerp(braced_support, brace)
 	var grip_basis := world.basis.orthonormalized()
 	for side in range(2):
 		if side != hand and (support_locked or not two_handed_item or Limbs.loss(limb_mask, side) != Limbs.Loss.INTACT):
@@ -125,7 +150,10 @@ func present_item(kind: int, view: Transform3D, hand: int, visible_item: bool, w
 		var target := targets[0 if side == hand else 1]
 		var reach := target - shoulder
 		var wrist := shoulder + reach.limit_length(0.392)
-		var elbow := ItemMotion.elbow_at(shoulder, wrist, torso.global_basis * Vector3(side * 2.0 - 1.0, -0.8, 0.25), 0.215, 0.188)
+		var sign := side * 2.0 - 1.0
+		var pole := Vector3(sign, -0.8, 0.25).lerp(
+			Vector3(sign * (0.65 if side == hand else 0.24), -0.93, 0.34), brace)
+		var elbow := ItemMotion.elbow_at(shoulder, wrist, torso.global_basis * pole, 0.215, 0.188)
 		var arm_basis := ItemMotion.aim_down(elbow - shoulder, torso.global_basis.x)
 		var elbow_basis := ItemMotion.aim_down(wrist - elbow, torso.global_basis.x)
 		var grip := hands[side]
@@ -133,6 +161,34 @@ func present_item(kind: int, view: Transform3D, hand: int, visible_item: bool, w
 		elbows[side].global_basis = elbows[side].global_basis.orthonormalized().slerp(elbow_basis.orthonormalized(), weight).orthonormalized()
 		grip.global_basis = grip.global_basis.orthonormalized().slerp(grip_basis, weight).orthonormalized()
 
+
+
+# External model pose only. Drawing the stock to the shoulder does not
+# move the camera, aim ray or first-person optic.
+func _shoulder_pose(kind: int, hand: int, kick: float, primary: Vector3) -> Transform3D:
+	var rifle := kind == Catalog.Kind.RIFLE
+	var side := 1.0 if hand == 1 else -1.0
+	var pad := RIFLE_BUTT if rifle else AUTO_BUTT
+	var rotation := Basis.from_euler(Vector3(held_look.y + kick * 0.024, held_look.x, side * -0.029))
+	var pocket := arms[hand].global_position + torso.global_basis * Vector3(-0.109 * side,
+		0.060 if rifle else 0.102, -0.077 + kick * 0.005)
+	var at := pocket - rotation * pad
+	var shoulder := arms[hand].global_position
+	var reach := at + rotation * primary - shoulder
+	# Keep the pad anchored even at high angles. Only let the item
+	# settle a few centimeters if the primary hand is at full stretch.
+	at += (reach.limit_length(0.392) - reach).limit_length(0.038)
+	return Transform3D(rotation, at)
+
+
+func _reachable_support(item: Transform3D, offhand: int, authored: Vector3) -> Vector3:
+	var root := arms[offhand].global_position
+	var receiver := Vector3(authored.x * 0.84, authored.y - 0.016, 0.014)
+	for sample in range(9):
+		var contact := authored.lerp(receiver, float(sample) / 8.0)
+		if root.distance_squared_to(item * contact) <= 0.397 * 0.397:
+			return contact
+	return receiver
 
 
 # Take the falling visual from the same world pose as the support hand.
@@ -167,6 +223,8 @@ func wound_position(limb: int) -> Vector3:
 
 
 func restore_rest() -> void:
+	brace_target = 0.0
+	brace_weight = 0.0
 	model.transform = Transform3D.IDENTITY
 	for index in range(parts.size()):
 		parts[index].transform = rest[index]
@@ -189,12 +247,20 @@ func update_pose(
 		speed: float, grounded: bool, vertical_speed: float, bank: float,
 		stagger := Vector2.ZERO, crouched := false) -> void:
 	var blend := 1.0 - exp(-17.0 * delta)
+	held_look = Vector2(look_yaw, look_pitch)
+	brace_weight = lerpf(brace_weight, brace_target if grounded else 0.0, 1.0 - exp(-19.0 * delta))
 	var previous_body_yaw := displayed_body_yaw
 	displayed_body_yaw = wrapf(lerp_angle(displayed_body_yaw, body_yaw, blend), -PI, PI)
 	model.rotation.y = angle_difference(look_yaw, displayed_body_yaw)
 	var head_yaw := clampf(angle_difference(displayed_body_yaw, look_yaw), -MAX_HEAD_YAW, MAX_HEAD_YAW)
-	head.rotation.y = lerpf(head.rotation.y, head_yaw, blend)
-	head.rotation.x = lerpf(head.rotation.x, look_pitch - torso.rotation.x * 0.6, blend)
+	# Keep looking along the visor, while the torso presents the shoulder
+	# and the helmet gradually dips across toward the visual sight line.
+	var side_on := -brace_side * brace_weight * 0.62
+	head.position = head.position.lerp(rest[Limbs.Part.HEAD].origin
+		+ Vector3(brace_side * 0.057, -0.064, -0.019) * brace_weight, blend)
+	head.rotation.y = lerpf(head.rotation.y, head_yaw - side_on * 0.64, blend)
+	head.rotation.x = lerpf(head.rotation.x, look_pitch - torso.rotation.x * 0.6 - 0.17 * brace_weight, blend)
+	head.rotation.z = lerpf(head.rotation.z, -brace_side * 0.21 * brace_weight, blend)
 	clock += delta
 
 	if not grounded and was_grounded:
@@ -243,7 +309,7 @@ func update_pose(
 	# Hips turn with the leading leg and the chest turns the other way.
 	var twist := gait * lerpf(0.10, 0.17, run) * (1.0 - aim_weight * 0.7)
 	hips.rotation.y = lerpf(hips.rotation.y, 0.0 if limping or low else twist, blend)
-	torso.rotation.y = lerpf(torso.rotation.y, (0.0 if limping or low else -twist * 1.2) + reaction.z, blend)
+	torso.rotation.y = lerpf(torso.rotation.y, (0.0 if limping or low else -twist * 1.2) + reaction.z + side_on, blend)
 	var hips_y := rest_hips_height - Limbs.height_drop(limb_mask) + bounce - landing_weight * 0.08
 	var support_side := 1.0 if Limbs.loss(limb_mask, Limbs.Limb.LEFT_LEG) == Limbs.Loss.INTACT else -1.0
 	var limp_lean := (0.055 + 0.115 * absf(gait)) * support_side if limping else 0.0
