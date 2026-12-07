@@ -1,6 +1,9 @@
 extends Node
 
 signal rooms_changed(rooms: Array)
+signal scan_state_changed(state: int)
+
+enum ScanState { SEARCHING, READY, FAILED }
 
 const Interfaces := preload("res://game/network/lan_interfaces.gd")
 const AndroidWifi := preload("res://game/mobile/android_wifi.gd")
@@ -11,6 +14,7 @@ const RESPONSE := "roomlink/2"
 const GAMEPLAY_PROTOCOL := "3"
 const PROTOCOL_SEPARATOR := "+net."
 const EXPIRY_MS := 3600
+const SCAN_SECONDS := 1.0
 const FALLBACK_BROADCAST := "255.255.255.255"
 
 var occupied := false
@@ -22,6 +26,8 @@ var probes: Dictionary[String, PacketPeerUDP] = {}
 var host_id := ""
 var browsing := false
 var probe_remaining := 0.0
+var scan_remaining := 0.0
+var scan_state := ScanState.SEARCHING
 var local_addresses := PackedStringArray()
 var mask_thread := Thread.new()
 var mask_addresses := PackedStringArray()
@@ -46,12 +52,30 @@ static func is_compatible(version: String) -> bool:
 	return fields.size() == 2 and not fields[0].is_empty() and fields[1] == GAMEPLAY_PROTOCOL
 
 
-func start_browser() -> Error:
+func start_browser() -> void:
 	stop()
 	browsing = true
 	AndroidWifi.hold_multicast(true)
+	refresh_now()
+
+
+func refresh_now() -> void:
+	if not browsing or suspended:
+		return
 	_refresh_interfaces()
-	return ERR_CANT_CREATE if probes.is_empty() else OK
+	probe_remaining = SCAN_SECONDS
+	if probes.is_empty():
+		scan_remaining = 0.0
+		_set_scan_state(ScanState.FAILED)
+		return
+	scan_remaining = SCAN_SECONDS
+	_set_scan_state(ScanState.SEARCHING)
+	_send_probes()
+
+
+func _set_scan_state(value: int) -> void:
+	scan_state = value
+	scan_state_changed.emit(value)
 
 
 func start_host() -> Error:
@@ -75,6 +99,7 @@ func stop() -> void:
 	occupied = false
 	browsing = false
 	probe_remaining = 0.0
+	scan_remaining = 0.0
 	AndroidWifi.hold_multicast(false)
 	if not rooms.is_empty():
 		rooms.clear()
@@ -107,13 +132,21 @@ func _exit_tree() -> void:
 func _process(delta: float) -> void:
 	if not host_id.is_empty():
 		_answer_probes()
-	if not browsing:
+	if not browsing or suspended:
 		return
 	probe_remaining -= delta
 	if probe_remaining <= 0.0:
-		probe_remaining = 1.0
+		probe_remaining = SCAN_SECONDS
 		_refresh_interfaces()
-		_send_probes()
+		if probes.is_empty():
+			if scan_state != ScanState.FAILED:
+				scan_remaining = 0.0
+				_set_scan_state(ScanState.FAILED)
+		else:
+			if scan_state == ScanState.FAILED:
+				scan_remaining = SCAN_SECONDS
+				_set_scan_state(ScanState.SEARCHING)
+			_send_probes()
 
 	var changed := false
 	var now := Time.get_ticks_msec()
@@ -129,6 +162,10 @@ func _process(delta: float) -> void:
 			changed = true
 	if changed:
 		rooms_changed.emit(rooms.values())
+	if scan_remaining > 0.0:
+		scan_remaining = maxf(0.0, scan_remaining - delta)
+		if scan_remaining == 0.0:
+			_set_scan_state(ScanState.READY)
 
 
 func _refresh_interfaces() -> void:

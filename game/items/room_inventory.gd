@@ -81,27 +81,41 @@ func add_player(peer_id: int) -> void:
 		equipment[peer_id].charges_used = disconnected_guest.charges_used
 		disconnected_guest.clear()
 	else:
-		_issue_loadout(peer_id, equipment[peer_id])
+		_restore_loadout(peer_id, equipment[peer_id])
 
 
-func _issue_loadout(peer_id: int, state: Dictionary) -> void:
+func _restore_loadout(peer_id: int, state: Dictionary) -> void:
 	var seat := 0 if peer_id == 1 else 1
-	inventories[peer_id] = PackedInt32Array([_register_item(Catalog.Kind.DYNAMITE, seat),
-		_register_item(Catalog.Kind.PISTOL, seat), 0])
-	state.spares = _full_spares()
-	state.charges_used = 0
-
-
-func _retire_loadout(peer_id: int) -> void:
-	for id in inventories[peer_id]:
-		items.erase(id)
-	var seat := 0 if peer_id == 1 else 1
+	var slots: PackedInt32Array = inventories.get(peer_id, PackedInt32Array([0, 0, 0]))
+	for slot in range(slots.size()):
+		var entry: Dictionary = items.get(slots[slot], {})
+		if entry.get("kind") != Catalog.Kind.PISTOL:
+			items.erase(slots[slot])
+			slots[slot] = 0
 	for id in world_items.keys():
-		if items[id].seat != seat:
+		var entry := items[id]
+		if entry.seat != seat:
 			continue
+		if entry.kind == Catalog.Kind.PISTOL:
+			var slot := int(entry.slot)
+			if slot < 0 or slots[slot] != 0:
+				slot = slots.find(0)
+			slots[slot] = id
+		else:
+			items.erase(id)
 		world_items[id].queue_free()
 		world_items.erase(id)
-		items.erase(id)
+	if slots.count(0) == SLOT_COUNT:
+		slots[1] = _register_item(Catalog.Kind.PISTOL, seat)
+	for id in slots:
+		if id > 0:
+			items[id].ammo = Catalog.MAGAZINE
+			items[id].loaded = true
+	# Leave a place for the life-limited grenades even if both weapons were dropped.
+	slots[slots.find(0)] = _register_item(Catalog.Kind.DYNAMITE, seat)
+	inventories[peer_id] = slots
+	state.spares = _full_spares()
+	state.charges_used = 0
 
 
 func _full_spares() -> PackedInt32Array:
@@ -126,9 +140,8 @@ func remove_player(peer_id: int, died: bool) -> void:
 	if state.phase == Catalog.Phase.THROW_LIT:
 		_release_lit_charge(peer_id, state, false)
 	if died:
-		_retire_loadout(peer_id)
-	else:
-		disconnected_guest = {"slots": inventories[peer_id], "spares": state.spares, "charges_used": state.charges_used}
+		_restore_loadout(peer_id, state)
+	disconnected_guest = {"slots": inventories[peer_id], "spares": state.spares, "charges_used": state.charges_used}
 	inventories.erase(peer_id)
 	equipment.erase(peer_id)
 
@@ -141,8 +154,7 @@ func respawn(peer_id: int) -> void:
 		_release_lit_charge(peer_id, state, false)
 	_begin(peer_id, state, Catalog.Phase.EMPTY, 0, 0.0)
 	state.cooldown = 0.0
-	_retire_loadout(peer_id)
-	_issue_loadout(peer_id, state)
+	_restore_loadout(peer_id, state)
 	_send_slots(peer_id)
 
 
@@ -314,12 +326,13 @@ func _send_slots(peer_id: int) -> void:
 		var unloaded: bool = entry.get("kind") == Catalog.Kind.PISTOL and not entry.get("loaded", false)
 		rounds.append(-1 if unloaded else entry.get("ammo", 0))
 	var loaded := -1
-	for id in slots:
-		var entry: Dictionary = items.get(id, {})
-		if entry.get("kind") == Catalog.Kind.PISTOL:
-			loaded = int(entry.ammo) if entry.get("loaded", true) else -1
-			break
-	var spares: PackedInt32Array = equipment.get(peer_id, {}).get("spares", PackedInt32Array())
+	var state := equipment[peer_id]
+	var weapon_slot := int(state.wish)
+	if kinds[weapon_slot] != Catalog.Kind.PISTOL:
+		weapon_slot = kinds.find(Catalog.Kind.PISTOL)
+	if weapon_slot >= 0:
+		loaded = rounds[weapon_slot]
+	var spares: PackedInt32Array = state.spares
 	if peer_id == 1:
 		receive_slots(slots, kinds, rounds)
 		receive_magazines(loaded, spares)
@@ -348,6 +361,7 @@ func _apply_action(peer_id: int, life: int, action: int, slot: int, item_id: int
 	var slots := inventories[peer_id]
 	if action == Action.SELECT:
 		state.wish = slot
+		_send_slots(peer_id)
 		return
 	if action == Action.CANCEL:
 		if state.phase == Catalog.Phase.RELOAD:
@@ -516,6 +530,16 @@ func _pickup(peer_id: int, pilot: Player, slots: PackedInt32Array, slot: int, id
 				capacity -= int(entry.ammo)
 		if int(items[id].ammo) > capacity:
 			return
+	elif item.kind == Catalog.Kind.PISTOL:
+		var seat := 0 if peer_id == 1 else 1
+		if items[id].seat != seat:
+			var owned := 0
+			for entry in items.values():
+				if entry.kind == Catalog.Kind.PISTOL and entry.seat == seat:
+					owned += 1
+			if owned >= SLOT_COUNT - 1:
+				return
+			items[id].seat = seat
 	world_items.erase(id)
 	item_sound.rpc("pickup", item.global_position)
 	# Deactivate immediately so a second pickup in the same tick sees the new owner.
@@ -698,6 +722,7 @@ func _release_item(peer_id: int, pilot: Player, state: Dictionary, slots: Packed
 	var at: Variant = _drop_position(pilot)
 	var heading := Vector3.FORWARD.rotated(Vector3.UP, pilot.net_yaw)
 	if at is Vector3 and _spawn_drop(state.id, at, heading * 1.15 + Vector3.UP * 0.34):
+		items[state.id].slot = state.slot
 		item_sound.rpc("throw", at)
 		slots[state.slot] = 0
 		inventories[peer_id] = slots
@@ -797,7 +822,7 @@ func _register_item(kind: int, seat := -1) -> int:
 		ammo = Catalog.MAGAZINE
 	elif kind == Catalog.Kind.DYNAMITE:
 		ammo = 1 if seat < 0 else Catalog.CHARGES_PER_LIFE
-	items[id] = {"kind": kind, "ammo": ammo, "loaded": kind == Catalog.Kind.PISTOL, "seat": seat}
+	items[id] = {"kind": kind, "ammo": ammo, "loaded": kind == Catalog.Kind.PISTOL, "seat": seat, "slot": -1}
 	return id
 
 

@@ -26,6 +26,9 @@ func run() -> void:
 	var args := OS.get_cmdline_user_args()
 	var ui: Node = game.get_node("Interface")
 	expect((ui.mobile != null) == args.has("--touch-preview"), "platform layer")
+	game.discovery.stop()
+	await check_menu_details(ui)
+	game.discovery.start_browser()
 	expect(Lan.is_compatible(Lan.wire_version()), "current wire version")
 	expect(Lan.is_compatible("0.15.99+net." + Lan.GAMEPLAY_PROTOCOL), "same protocol, another release")
 	expect(not Lan.is_compatible("0.15.0-alpha.5"), "legacy version is not a protocol")
@@ -74,7 +77,22 @@ func run() -> void:
 			if failures == 0:
 				print("HOST_READY")
 		else:
-			game._join_direct("127.0.0.1", 1)
+			if args.has("--round-rules"):
+				ui.room_refresh.pressed.emit()
+				var room_id := ""
+				for attempt in range(60):
+					for room: Dictionary in game.discovery.rooms.values():
+						if room.address == "127.0.0.1":
+							room_id = room.id
+							break
+					if not room_id.is_empty():
+						break
+					await create_timer(0.05).timeout
+				expect(not room_id.is_empty(), "refresh discovered the live loopback room")
+				if not room_id.is_empty():
+					game._join_room(room_id, 1)
+			else:
+				game._join_direct("127.0.0.1", 1)
 		if failures == 0:
 			var paired := false
 			for i in range(120):
@@ -86,7 +104,7 @@ func run() -> void:
 					expect(names.has("Check Host") and names.has("Check Guest"), "both peers have the same roster")
 					break
 				await create_timer(0.1).timeout
-			expect(paired, "direct join between desktop and touch preview")
+			expect(paired, "desktop and touch preview joined the same room")
 			if paired and args.has("--hit-diagnostics"):
 				await hit_cases(game, host)
 			if paired and args.has("--round-rules"):
@@ -109,6 +127,58 @@ func press(game: Node, action: StringName) -> void:
 	event.action = action
 	event.pressed = true
 	expect(game.inventory.handle_input(event), "test action accepted: " + action)
+
+
+func check_menu_details(ui: Node) -> void:
+	ui.set_rooms([])
+	ui.set_room_scan_state(Lan.ScanState.SEARCHING)
+	expect(ui.room_list.get_item_text(0).begins_with("Ищем"), "room search message")
+	ui.set_room_scan_state(Lan.ScanState.READY)
+	expect(ui.room_list.get_item_text(0) == "Нет доступных серверов", "empty room search message")
+	ui.set_room_scan_state(Lan.ScanState.FAILED)
+	expect(ui.room_list.get_item_text(0).begins_with("Ошибка"), "failed room search message")
+	var rooms: Array[Dictionary] = []
+	for index in range(16):
+		rooms.append({"id": str(index), "name": "Room %02d" % index, "seats": 1, "version": Lan.wire_version()})
+	ui.set_rooms(rooms)
+	await process_frame
+	var scrollbar: VScrollBar = ui.room_list.get_v_scroll_bar()
+	ui.room_list.select(9)
+	scrollbar.value = 120.0
+	var before := scrollbar.value
+	ui.set_room_scan_state(Lan.ScanState.SEARCHING)
+	rooms[4].seats = 2
+	ui.set_rooms(rooms)
+	await process_frame
+	expect(ui._selected_room() == "9", "refresh keeps selected room by ID")
+	expect(before > 0.0 and is_equal_approx(scrollbar.value, before), "refresh keeps room list scroll")
+	ui.set_rooms([])
+
+	var body = ui.body_status
+	body.wounds.fill(3)
+	body.severity.resize(Limbs.PART_COUNT)
+	body.severity.fill(0.9)
+	body._update_report()
+	ui.set_body_expanded(true)
+	ui.hud.show()
+	await process_frame
+	await process_frame
+	expect(body.report_label.get_line_count() > body.report().size(), "long injury descriptions wrap")
+	var page_down := InputEventKey.new()
+	page_down.physical_keycode = KEY_PAGEDOWN
+	page_down.pressed = true
+	expect(body.scroll_report(page_down) and body.report_scroll.scroll_vertical > 0, "injury list can scroll to lower entries")
+	if ui.mobile:
+		var touch = ui.touch
+		touch.set_state(true, false)
+		var inside: Vector2 = body.report_scroll.get_global_rect().get_center()
+		expect(not touch._touch_began(42, touch.get_global_transform().affine_inverse() * inside), "injury scroll area receives touches")
+		touch.set_state(false, false)
+	body.wounds.fill(0)
+	body.severity.clear()
+	body._update_report()
+	ui.set_body_expanded(false)
+	ui.hud.hide()
 
 
 func rendezvous(marker: String, host: bool, attempts := 120) -> bool:
@@ -194,18 +264,41 @@ func round_cases(game: Node, host: bool) -> void:
 		game._join_direct("127.0.0.1", 1)
 		expect(await wait_until(func() -> bool: return game.local_player != null and inventory.local_loaded >= 0), "guest rejoined")
 		expect(inventory.local_kinds[0] == Catalog.Kind.NONE and inventory.local_loaded == 7 and inventory.local_spares.is_empty(), "reconnect preserved consumed equipment")
-		press(game, &"inventory_slot_2")
-		expect(await wait_until(func() -> bool: return game.local_player.held_kind == Catalog.Kind.PISTOL and game.local_player.held_phase == Catalog.Phase.READY), "pistol drawn after reconnect")
-		press(game, &"inventory_drop")
-		expect(await wait_until(func() -> bool: return inventory.local_loaded == -1), "guest dropped the pistol")
 	if not await rendezvous(marker + "_rejoined", host):
 		expect(false, "reconnect checks completed")
+		return
+	var first_pistol := 0
+	var second_pistol := 0
+	if host:
+		var guest = game.players.get_child(1)
+		var guest_id := str(guest.name).to_int()
+		first_pistol = inventory.inventories[guest_id][1]
+		second_pistol = inventory.place_item(guest.arena_position() + Vector3(0.75, 0.35, 0), Catalog.Kind.PISTOL)
+		await create_timer(0.5).timeout
+		await physics_frame
+		inventory._pickup(guest_id, guest, inventory.inventories[guest_id], 2, second_pistol)
+		expect(inventory.inventories[guest_id][2] == second_pistol, "guest acquired a second pistol")
+	else:
+		expect(await wait_until(func() -> bool: return inventory.local_kinds[2] == Catalog.Kind.PISTOL), "guest sees second pistol")
+		press(game, &"inventory_slot_3")
+		expect(await wait_until(func() -> bool: return inventory.local_loaded == 8 and game.local_player.held_phase == Catalog.Phase.READY), "gauge shows the selected pistol")
+		press(game, &"inventory_throw")
+		expect(await wait_until(func() -> bool: return inventory.local_rounds[2] == 7), "second pistol spent one round")
+		press(game, &"inventory_drop")
+		expect(await wait_until(func() -> bool: return inventory.local_kinds[2] == Catalog.Kind.NONE), "guest dropped second pistol")
+		press(game, &"inventory_slot_2")
+		expect(await wait_until(func() -> bool: return game.local_player.held_kind == Catalog.Kind.PISTOL and game.local_player.held_phase == Catalog.Phase.READY), "first pistol drawn")
+		press(game, &"inventory_drop")
+		expect(await wait_until(func() -> bool: return inventory.local_loaded == -1), "guest dropped both pistols")
+	if not await rendezvous(marker + "_dropped", host):
+		expect(false, "both peers reached the recovery check")
 		return
 	if host:
 		var host_pilot = game.local_player
 		var guest = game.players.get_child(1)
 		var guest_id := str(guest.name).to_int()
 		var life: int = guest.arena_life
+		expect(inventory.world_items.has(first_pistol) and inventory.world_items.has(second_pistol), "both spent pistols are on the floor")
 		host_pilot.global_position = guest.arena_position() + Vector3(0, 0.03, 1.8)
 		host_pilot.velocity = Vector3.ZERO
 		press(game, &"inventory_slot_2")
@@ -229,6 +322,9 @@ func round_cases(game: Node, host: bool) -> void:
 		expect(arena.score == PackedInt32Array([0, 0]) and inventory.inventories[guest_id][1] == 0, "score and kit wait for death")
 		book.critical_left = 0.20
 		expect(await wait_until(func() -> bool: return guest.arena_life == life + 1), "guest automatically respawned")
+		var restored: PackedInt32Array = inventory.inventories[guest_id]
+		expect(restored[1] == first_pistol and restored[2] == second_pistol, "both original weapons returned to their slots")
+		expect(not inventory.world_items.has(first_pistol) and not inventory.world_items.has(second_pistol), "no returned weapon remains on the floor")
 		arena._respawn_peer(guest_id, life)
 		expect(arena.score == PackedInt32Array([1, 0]), "one frag after confirmed death")
 		var host_book = arena._book(1, host_pilot)
@@ -242,6 +338,8 @@ func round_cases(game: Node, host: bool) -> void:
 	var confirmed := await wait_until(func() -> bool: return arena.score == PackedInt32Array([1, 1]))
 	expect(confirmed, "both peers see the same two awarded frags")
 	expect(inventory.local_rounds[0] == 3 and inventory.local_loaded == 8 and inventory.local_spares == PackedInt32Array([8]), "respawn restored a full loadout")
+	if not host:
+		expect(inventory.local_rounds == PackedInt32Array([3, 8, 8]), "both returned pistols are fully loaded on the guest")
 	await process_frame
 	expect(game.ui.score_counts[0].text == "1" and game.ui.score_counts[1].text == "1", "HUD displays both scores")
 	expect(await rendezvous(marker + "_complete", host), "round checks completed on both peers")

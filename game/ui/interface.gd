@@ -6,6 +6,7 @@ signal direct_requested(address: String, color_id: int)
 signal cancel_requested
 signal resume_requested
 signal respawn_requested
+signal room_refresh_requested
 signal exit_requested
 signal sensitivity_changed(value: float)
 signal fov_changed(value: float)
@@ -50,6 +51,8 @@ var main_menu: Control
 var overlay: Control
 var hud: Control
 var room_list: ItemList
+var room_refresh: Button
+var room_scan_state := LanDiscovery.ScanState.SEARCHING
 var aim_dot: Panel
 var hotbar: HBoxContainer
 var ammo_gauge: AmmoGauge
@@ -171,6 +174,7 @@ func set_linking(linking: bool, message: String) -> void:
 	status.visible = not message.is_empty()
 	linking_room = linking
 	host_button.disabled = linking
+	room_refresh.disabled = linking
 	ears_toggle.disabled = linking
 	direct_toggle.disabled = linking
 	direct_row.visible = not linking and direct_toggle.button_pressed
@@ -183,10 +187,11 @@ func set_linking(linking: bool, message: String) -> void:
 
 func set_rooms(rooms: Array) -> void:
 	var selected := _selected_room()
+	var scrollbar := room_list.get_v_scroll_bar()
+	var scroll := scrollbar.value
 	room_list.clear()
 	if rooms.is_empty():
-		room_list.add_item("Поиск комнат в Wi-Fi и VPN…", null, false)
-		room_list.set_item_custom_fg_color(0, MUTED)
+		_show_room_placeholder()
 	else:
 		rooms.sort_custom(func(a: Dictionary, b: Dictionary):
 			if a.seats != b.seats:
@@ -204,7 +209,29 @@ func set_rooms(rooms: Array) -> void:
 			room_list.set_item_disabled(index, room.seats >= 2 or not compatible)
 			if room.id == selected and compatible and room.seats < 2:
 				room_list.select(index)
+		room_list.force_update_list_size()
+		scrollbar.value = scroll
 	_update_join_button()
+
+
+func set_room_scan_state(state: int) -> void:
+	room_scan_state = state
+	room_refresh.text = "Ищем…" if state == LanDiscovery.ScanState.SEARCHING else "Обновить"
+	if room_list.item_count == 0 or (room_list.item_count == 1 and room_list.get_item_metadata(0) == null):
+		_show_room_placeholder()
+
+
+func _show_room_placeholder() -> void:
+	var message := "Нет доступных серверов"
+	if room_scan_state == LanDiscovery.ScanState.SEARCHING:
+		message = "Ищем комнаты…"
+	elif room_scan_state == LanDiscovery.ScanState.FAILED:
+		message = "Ошибка поиска комнат"
+	if room_list.item_count == 0:
+		room_list.add_item(message, null, false)
+		room_list.set_item_custom_fg_color(0, MUTED)
+	else:
+		room_list.set_item_text(0, message)
 
 
 func _selected_room() -> String:
@@ -334,7 +361,11 @@ func _build_menu() -> void:
 
 	host_button = _button(menu, "Создать комнату", true)
 	host_button.pressed.connect(func(): host_requested.emit(selected_color))
-	_label(menu, "Локальные комнаты", 18)
+	var room_header := HBoxContainer.new()
+	menu.add_child(room_header)
+	_label(room_header, "Локальные комнаты", 18).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	room_refresh = _button(room_header, "Обновить")
+	room_refresh.pressed.connect(func(): room_refresh_requested.emit())
 	room_list = ItemList.new()
 	room_list.custom_minimum_size = Vector2(0, 88)
 	room_list.add_theme_font_size_override("font_size", 16)

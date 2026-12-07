@@ -85,6 +85,8 @@ func _ready() -> void:
 	inventory.slots_changed.connect(ui.set_inventory)
 	inventory.magazines_changed.connect(ui.set_magazines)
 	discovery.rooms_changed.connect(ui.set_rooms)
+	discovery.scan_state_changed.connect(ui.set_room_scan_state)
+	ui.room_refresh_requested.connect(discovery.refresh_now)
 	add_child(discovery)
 	_browse_rooms()
 
@@ -191,6 +193,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.is_action_pressed("body_status"):
 			get_viewport().set_input_as_handled()
 			_set_body_expanded(not body_expanded)
+		elif ui.body_status.scroll_report(event):
+			get_viewport().set_input_as_handled()
 		elif inventory.handle_input(event):
 			get_viewport().set_input_as_handled()
 
@@ -398,8 +402,7 @@ func _leave_room(message := "") -> void:
 
 
 func _browse_rooms() -> void:
-	if discovery.start_browser() != OK:
-		ui.show_menu("Не удалось начать поиск локальных комнат.")
+	discovery.start_browser()
 
 
 func _on_arena_respawn(peer_id: int) -> void:
