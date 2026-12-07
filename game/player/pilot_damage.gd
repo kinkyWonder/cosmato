@@ -31,7 +31,8 @@ var blood_loss := 0.0
 var sent_loss := 0.0
 var critical := false
 var critical_left := 0.0
-var respawn_sent := false
+var death_confirmed := false
+var killer_seat := -1
 
 
 func reset(next_life: int) -> void:
@@ -42,7 +43,8 @@ func reset(next_life: int) -> void:
 	sent_loss = 0.0
 	critical = false
 	critical_left = 0.0
-	respawn_sent = false
+	death_confirmed = false
+	killer_seat = -1
 
 
 func damaged() -> bool:

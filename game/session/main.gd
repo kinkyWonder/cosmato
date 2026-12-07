@@ -140,6 +140,14 @@ func _process(delta: float) -> void:
 	if is_instance_valid(local_player):
 		ui.show_sight((local_player.sight_weight > 0.54 and not local_player.third_person) or local_player.critical)
 		ui.body_status.present(local_player)
+		var host_name := Profile.DEFAULT_HOST
+		var guest_name := Profile.DEFAULT_GUEST
+		for player in players.get_children():
+			if player.name == &"1":
+				host_name = player.display_name()
+			else:
+				guest_name = player.display_name()
+		ui.set_score(host_name, guest_name, arena.score)
 		sound.set_concussion(local_player.blast_feedback.impairment if local_player.blast_feedback else 0.0)
 	else:
 		sound.set_concussion(0.0)
@@ -309,8 +317,8 @@ func _on_peer_disconnected(peer_id: int) -> void:
 	if session == Session.HOST:
 		var player := players.get_node_or_null(str(peer_id))
 		if player:
-			inventory.remove_player(peer_id, player)
-			arena.untrack(peer_id)
+			var died: bool = arena.untrack(peer_id)
+			inventory.remove_player(peer_id, died)
 			player.queue_free()
 
 

@@ -40,7 +40,7 @@ var items: Dictionary[int, Dictionary] = {}
 var equipment: Dictionary[int, Dictionary] = {}
 var world_items: Dictionary[int, Drop] = {}
 var next_item_id := 1
-var departure: Array[Dictionary] = []
+var disconnected_guest: Dictionary = {}
 
 var clearance := SphereShape3D.new()
 var local_actions: Array[Dictionary] = []
@@ -73,10 +73,35 @@ func enter(player: Player) -> void:
 
 
 func add_player(peer_id: int) -> void:
-	inventories[peer_id] = PackedInt32Array([_register_item(Catalog.Kind.DYNAMITE),
-		_register_item(Catalog.Kind.PISTOL), 0])
 	equipment[peer_id] = {"wish": 0, "slot": 0, "id": 0, "phase": Catalog.Phase.EMPTY,
-		"left": 0.0, "serial": 0, "aim": false, "cooldown": 0.0, "spares": _full_spares(), "last_shot": 0}
+		"left": 0.0, "serial": 0, "aim": false, "cooldown": 0.0, "last_shot": 0}
+	if peer_id != 1 and not disconnected_guest.is_empty():
+		inventories[peer_id] = disconnected_guest.slots
+		equipment[peer_id].spares = disconnected_guest.spares
+		equipment[peer_id].charges_used = disconnected_guest.charges_used
+		disconnected_guest.clear()
+	else:
+		_issue_loadout(peer_id, equipment[peer_id])
+
+
+func _issue_loadout(peer_id: int, state: Dictionary) -> void:
+	var seat := 0 if peer_id == 1 else 1
+	inventories[peer_id] = PackedInt32Array([_register_item(Catalog.Kind.DYNAMITE, seat),
+		_register_item(Catalog.Kind.PISTOL, seat), 0])
+	state.spares = _full_spares()
+	state.charges_used = 0
+
+
+func _retire_loadout(peer_id: int) -> void:
+	for id in inventories[peer_id]:
+		items.erase(id)
+	var seat := 0 if peer_id == 1 else 1
+	for id in world_items.keys():
+		if items[id].seat != seat:
+			continue
+		world_items[id].queue_free()
+		world_items.erase(id)
+		items.erase(id)
 
 
 func _full_spares() -> PackedInt32Array:
@@ -94,14 +119,18 @@ func send_roster(peer_id: int) -> void:
 		equip_update.rpc_id(peer_id, id, pilot.arena_life, _presentation(state, _duration(state.phase) - state.left))
 
 
-func remove_player(peer_id: int, player: Player) -> void:
-	var slots: PackedInt32Array = inventories.get(peer_id, PackedInt32Array())
-	var state: Dictionary = equipment.get(peer_id, {})
-	if state.get("phase") == Catalog.Phase.THROW_LIT:
+func remove_player(peer_id: int, died: bool) -> void:
+	if not equipment.has(peer_id):
+		return
+	var state := equipment[peer_id]
+	if state.phase == Catalog.Phase.THROW_LIT:
 		_release_lit_charge(peer_id, state, false)
+	if died:
+		_retire_loadout(peer_id)
+	else:
+		disconnected_guest = {"slots": inventories[peer_id], "spares": state.spares, "charges_used": state.charges_used}
 	inventories.erase(peer_id)
 	equipment.erase(peer_id)
-	departure.append({"slots": slots, "position": player.arena_position()})
 
 
 func respawn(peer_id: int) -> void:
@@ -111,13 +140,9 @@ func respawn(peer_id: int) -> void:
 	if state.phase == Catalog.Phase.THROW_LIT:
 		_release_lit_charge(peer_id, state, false)
 	_begin(peer_id, state, Catalog.Phase.EMPTY, 0, 0.0)
-	# A new life starts with both magazines again; the pistol keeps its slot.
-	state.spares = _full_spares()
-	for id in inventories.get(peer_id, PackedInt32Array()):
-		var entry: Dictionary = items.get(id, {})
-		if entry.get("kind") == Catalog.Kind.PISTOL:
-			entry.ammo = Catalog.MAGAZINE
-			entry.loaded = true
+	state.cooldown = 0.0
+	_retire_loadout(peer_id)
+	_issue_loadout(peer_id, state)
 	_send_slots(peer_id)
 
 
@@ -128,7 +153,7 @@ func stop() -> void:
 	predicted_shots.clear()
 	predicted_cooldown = 0.0
 	next_shot_id = 1
-	departure.clear()
+	disconnected_guest.clear()
 	inventories.clear()
 	equipment.clear()
 	items.clear()
@@ -206,7 +231,6 @@ func _physics_process(delta: float) -> void:
 	requested_actions.clear()
 	for peer_id in equipment:
 		_advance(peer_id, delta)
-	_release_departing_items()
 
 
 func _flush_input() -> void:
@@ -287,7 +311,8 @@ func _send_slots(peer_id: int) -> void:
 		var entry: Dictionary = items.get(id, {})
 		kinds.append(entry.get("kind", Catalog.Kind.NONE))
 		# A pistol without a magazine reports -1 so the slot shows a dash.
-		rounds.append(entry.get("ammo", 0) if entry.get("loaded", true) else -1)
+		var unloaded: bool = entry.get("kind") == Catalog.Kind.PISTOL and not entry.get("loaded", false)
+		rounds.append(-1 if unloaded else entry.get("ammo", 0))
 	var loaded := -1
 	for id in slots:
 		var entry: Dictionary = items.get(id, {})
@@ -483,6 +508,14 @@ func _pickup(peer_id: int, pilot: Player, slots: PackedInt32Array, slot: int, id
 	var eyes := pilot.arena_position() + Vector3.UP * pilot.inventory_eye_height()
 	if free < 0 or not item or not _can_reach(eyes, item):
 		return
+	if item.kind == Catalog.Kind.DYNAMITE:
+		var capacity := Catalog.CHARGES_PER_LIFE - int(equipment[peer_id].charges_used)
+		for held_id in slots:
+			var entry: Dictionary = items.get(held_id, {})
+			if entry.get("kind") == Catalog.Kind.DYNAMITE:
+				capacity -= int(entry.ammo)
+		if int(items[id].ammo) > capacity:
+			return
 	world_items.erase(id)
 	item_sound.rpc("pickup", item.global_position)
 	# Deactivate immediately so a second pickup in the same tick sees the new owner.
@@ -507,6 +540,7 @@ func _advance(peer_id: int, delta: float) -> void:
 	if not pilot.can_use_items():
 		if state.phase == Catalog.Phase.THROW_LIT:
 			_release_lit_charge(peer_id, state, false)
+			_send_slots(peer_id)
 		if state.phase != Catalog.Phase.EMPTY:
 			_begin(peer_id, state, Catalog.Phase.EMPTY, 0, 0.0)
 		return
@@ -540,7 +574,7 @@ func _advance(peer_id: int, delta: float) -> void:
 
 
 func _start_throw(peer_id: int, pilot: Player, state: Dictionary) -> void:
-	if arena.active_charges.has(peer_id):
+	if arena.has_active_charge(peer_id) or state.charges_used >= Catalog.CHARGES_PER_LIFE or items[state.id].ammo <= 0:
 		return
 	var release: Dictionary = arena.charge_release_pose(pilot)
 	if release.is_empty():
@@ -562,6 +596,7 @@ func _advance_throw(peer_id: int, pilot: Player, state: Dictionary, delta: float
 			_begin(peer_id, state, Catalog.Phase.THROW_LIT, state.id, Catalog.THROW_LIT_TIME)
 		Catalog.Phase.THROW_LIT:
 			_release_lit_charge(peer_id, state, true)
+			_send_slots(peer_id)
 			_begin(peer_id, state, Catalog.Phase.THROW_RECOVER, state.id, Catalog.THROW_RECOVER_TIME)
 		Catalog.Phase.THROW_RECOVER:
 			_begin(peer_id, state, Catalog.Phase.EMPTY, 0, 0.0)
@@ -569,7 +604,17 @@ func _advance_throw(peer_id: int, pilot: Player, state: Dictionary, delta: float
 
 func _release_lit_charge(peer_id: int, state: Dictionary, thrown: bool) -> void:
 	var lit_for := Catalog.THROW_LIT_TIME - float(state.left)
-	arena.release_charge(peer_id, state.charge_release, lit_for, thrown)
+	if not arena.release_charge(peer_id, state.charge_release, lit_for, thrown):
+		return
+	var id := int(state.id)
+	state.charges_used += 1
+	items[id].ammo -= 1
+	if items[id].ammo == 0:
+		var slots := inventories[peer_id]
+		slots[state.slot] = 0
+		inventories[peer_id] = slots
+		items.erase(id)
+		state.id = 0
 
 
 func _advance_reload(peer_id: int, pilot: Player, state: Dictionary, desired: int, delta: float) -> void:
@@ -675,12 +720,13 @@ func _begin(peer_id: int, state: Dictionary, phase: int, id: int, seconds: float
 
 func _presentation(state: Dictionary, age: float) -> Dictionary:
 	var entry: Dictionary = items.get(state.id, {})
+	var kind := Catalog.Kind.DYNAMITE if state.phase == Catalog.Phase.THROW_RECOVER else int(entry.get("kind", Catalog.Kind.NONE))
 	var magazine := 0
 	if entry.get("loaded", true):
 		magazine |= Catalog.MAG_LOADED
 	if state.phase != Catalog.Phase.RELOAD or state.get("had_magazine", true):
 		magazine |= Catalog.MAG_HAD
-	return {"kind": int(entry.get("kind", Catalog.Kind.NONE)),
+	return {"kind": kind,
 		"phase": state.phase, "age": maxf(0.0, age), "serial": state.serial, "aim": state.aim, "mag": magazine}
 
 
@@ -743,11 +789,15 @@ func _clearance_query(at: Vector3) -> PhysicsShapeQueryParameters3D:
 	return query
 
 
-func _register_item(kind: int) -> int:
+func _register_item(kind: int, seat := -1) -> int:
 	var id := next_item_id
 	next_item_id += 1
-	items[id] = {"kind": kind, "ammo": Catalog.MAGAZINE if kind == Catalog.Kind.PISTOL else 0,
-		"loaded": kind == Catalog.Kind.PISTOL}
+	var ammo := 0
+	if kind == Catalog.Kind.PISTOL:
+		ammo = Catalog.MAGAZINE
+	elif kind == Catalog.Kind.DYNAMITE:
+		ammo = 1 if seat < 0 else Catalog.CHARGES_PER_LIFE
+	items[id] = {"kind": kind, "ammo": ammo, "loaded": kind == Catalog.Kind.PISTOL, "seat": seat}
 	return id
 
 
@@ -781,24 +831,6 @@ func _make_drop(data: Dictionary) -> Node:
 func _forget_drop(item_id: int, item: Drop) -> void:
 	if world_items.get(item_id) == item:
 		world_items.erase(item_id)
-
-
-func _release_departing_items() -> void:
-	if departure.is_empty():
-		return
-	var space := get_world_3d().direct_space_state
-	for player in departure:
-		var slots: PackedInt32Array = player.slots
-		for i in range(SLOT_COUNT):
-			if slots[i] <= 0:
-				continue
-			var at := Vector3(player.position) + Vector3((i - 1) * 0.39, 0.30, 0.0)
-			if not space.intersect_shape(_clearance_query(at), 1).is_empty():
-				at = Vector3((i - 1) * 0.43, 0.72, 0.0)
-			if _spawn_drop(slots[i], at):
-				slots[i] = 0
-		player.slots = slots
-	departure = departure.filter(func(player: Dictionary): return player.slots.count(0) != SLOT_COUNT)
 
 
 func _pilot(id: int) -> Player:

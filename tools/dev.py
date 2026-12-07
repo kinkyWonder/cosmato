@@ -97,7 +97,7 @@ def report_hit_cases(host_log, guest_log):
                     raise SystemExit(f"Host did not use a historical pose for {scenario}.")
 
 
-def smoke(base, network, hit_diagnostics):
+def smoke(base, network, hit_diagnostics, round_rules=False):
     with tempfile.TemporaryDirectory(prefix="roomlink-check-") as tmp:
         location = Path(tmp)
         desktop = isolated_env(location / "pc")
@@ -107,12 +107,15 @@ def smoke(base, network, hit_diagnostics):
         for env, args in [(desktop, ["--desktop-preview"]), (phone, ["--touch-preview"])]:
             if "ROOMLINK_CHECK_OK" not in run(entry + args, env=env, capture=True, timeout=30):
                 raise SystemExit("Smoke check did not reach completion")
-        if not network and not hit_diagnostics:
+        if not network and not hit_diagnostics and not round_rules:
             return
         print("Checking direct PC to touch-preview connection on loopback (UDP 7000/7001).", flush=True)
-        if hit_diagnostics:
+        if hit_diagnostics or round_rules:
             desktop["ROOMLINK_HIT_CASES_DIR"] = phone["ROOMLINK_HIT_CASES_DIR"] = str(location)
+        if hit_diagnostics:
             entry = entry + ["--hit-diagnostics"]
+        if round_rules:
+            entry = entry + ["--round-rules"]
         log_path = location / "host.log"
         with log_path.open("w", encoding="utf-8") as log:
             host = subprocess.Popen(entry + ["--desktop-preview", "--host"], cwd=ROOT, env=desktop, stdout=log, stderr=subprocess.STDOUT)
@@ -125,7 +128,8 @@ def smoke(base, network, hit_diagnostics):
                     time.sleep(0.1)
                 else:
                     raise SystemExit("Host did not become ready.")
-                guest_log = run(entry + ["--touch-preview", "--guest"], env=phone, capture=True, timeout=35)
+                timeout = 80 if round_rules else 45 if hit_diagnostics else 35
+                guest_log = run(entry + ["--touch-preview", "--guest"], env=phone, capture=True, timeout=timeout)
                 if host.wait(timeout=10) or "ROOMLINK_CHECK_OK" not in guest_log:
                     raise SystemExit("Pair smoke check failed.")
                 host_log = log_path.read_text(encoding="utf-8", errors="replace")
@@ -133,6 +137,8 @@ def smoke(base, network, hit_diagnostics):
                     raise SystemExit("Host smoke check did not reach completion.")
                 if hit_diagnostics:
                     report_hit_cases(host_log, guest_log)
+                if round_rules and any("ROOMLINK_ROUND_RULES_OK" not in output for output in (host_log, guest_log)):
+                    raise SystemExit("Round rules did not reach completion on both peers.")
             finally:
                 if host.poll() is None:
                     host.terminate()
@@ -153,6 +159,7 @@ def main():
     check = commands.add_parser("check", help="import and smoke-test both layouts; optionally test a two-peer room")
     check.add_argument("--network", action="store_true", help="also open a local test room; UDP 7000/7001 must be free")
     check.add_argument("--hit-diagnostics", action="store_true", help="compare shots in a local two-peer room")
+    check.add_argument("--round-rules", action="store_true", help="verify score, loadouts and reconnect in a local two-peer room")
     build = commands.add_parser("build", help="export builds with the installed Godot templates and Android SDK")
     build.add_argument("target", choices=["all", *OUTPUTS])
     args = parser.parse_args()
@@ -167,7 +174,7 @@ def main():
             godot = str(console)
     base = [godot, "--path", str(ROOT)]
     if args.command == "check":
-        smoke(base, args.network, args.hit_diagnostics)
+        smoke(base, args.network, args.hit_diagnostics, args.round_rules)
     elif args.command == "build":
         run(base + ["--headless", "--editor", "--import"], capture=True, timeout=120)
         folder = ROOT / "build"

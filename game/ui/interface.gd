@@ -53,6 +53,9 @@ var room_list: ItemList
 var aim_dot: Panel
 var hotbar: HBoxContainer
 var ammo_gauge: AmmoGauge
+var score_panel: PanelContainer
+var score_names: Array[Label] = []
+var score_counts: Array[Label] = []
 var slot_panels: Array[Panel] = []
 var slot_icons: Array[ItemIcon] = []
 var slot_counts: Array[Label] = []
@@ -271,11 +274,10 @@ func _fit_layout() -> void:
 # The desktop HUD is anchored in the scene; the phone layer moves it clear of
 # the touch controls and the safe area.
 func _fit_hud() -> void:
-	if not mobile:
-		return
-	mobile.fit_hud()
+	if mobile:
+		mobile.fit_hud()
+		_place_magazines()
 	_place_status()
-	_place_magazines()
 
 
 func _fit_center(center: CenterContainer) -> void:
@@ -454,6 +456,69 @@ func _build_hud() -> void:
 	ammo_gauge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	ammo_gauge.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	set_magazines(-1, PackedInt32Array())
+	_build_score()
+
+
+func _build_score() -> void:
+	score_panel = PanelContainer.new()
+	score_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	score_panel.add_theme_stylebox_override("panel", _style(INK, BORDER))
+	hud.add_child(score_panel)
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 14)
+	score_panel.add_child(row)
+	for seat in range(2):
+		var side := HBoxContainer.new()
+		side.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(side)
+		var count := _label(side, "0", 18, ACCENT)
+		count.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		score_counts.append(count)
+		var pilot_name := _label(side, "", 14)
+		pilot_name.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pilot_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pilot_name.clip_text = true
+		pilot_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		score_names.append(pilot_name)
+
+
+func set_score(host_name: String, guest_name: String, score: PackedInt32Array) -> void:
+	if score_names[0].text != host_name:
+		score_names[0].text = host_name
+	if score_names[1].text != guest_name:
+		score_names[1].text = guest_name
+	for seat in range(2):
+		var value := str(score[seat])
+		if score_counts[seat].text != value:
+			score_counts[seat].text = value
+
+
+func _place_score() -> void:
+	var safe := touch.safe_rect() if mobile else get_viewport().get_visible_rect()
+	var body := body_status.get_rect()
+	var left := maxf(safe.position.x + 12.0, body.end.x + 8.0)
+	var right := safe.end.x - 12.0
+	var top := safe.position.y + 16.0
+	if mobile:
+		for id in ["view", "chat", "pause"]:
+			if touch.centers.has(id):
+				right = minf(right, Vector2(touch.centers[id]).x - float(touch.radii[id]) * 1.12 - 8.0)
+	if right - left < 160.0:
+		left = safe.position.x + 12.0
+		right = safe.end.x - 12.0
+		top = body.end.y + 8.0
+		if mobile:
+			top = maxf(top, touch.top_row_bottom() + 8.0)
+	var width := minf(276.0, maxf(0.0, right - left))
+	var height := score_panel.get_combined_minimum_size().y
+	var x := clampf(safe.get_center().x - width * 0.5, left, maxf(left, right - width))
+	var hot := hotbar.get_rect()
+	if Rect2(x, top, width, height).intersects(hot.grow(6.0)):
+		top = hot.end.y + 8.0
+	score_panel.position = Vector2(x, top)
+	score_panel.size = Vector2(width, height)
 
 
 # The body panel takes the top-left corner; the chat starts right below it.
@@ -461,6 +526,8 @@ func _place_status() -> void:
 	var corner := status_corner()
 	body_status.position = corner
 	chat_view.position = Vector2(corner.x, corner.y + body_status.size.y + 10.0)
+	if score_panel:
+		_place_score()
 
 
 func status_corner() -> Vector2:
@@ -562,7 +629,7 @@ func set_inventory(slots: PackedInt32Array, selected: int, rounds: PackedInt32Ar
 		slot_icons[index].set_kind(slots[index])
 		slot_icons[index].visible = slots[index] != 0
 		slot_counts[index].visible = dynamite or pistol
-		slot_counts[index].text = "∞" if dynamite else ("—" if rounds[index] < 0 else str(rounds[index]))
+		slot_counts[index].text = "—" if rounds[index] < 0 else str(rounds[index])
 	if mobile and selected >= 0 and selected < slots.size():
 		touch.set_item(slots[selected])
 

@@ -30,6 +30,7 @@ func run() -> void:
 	expect(Lan.is_compatible("0.15.99+net." + Lan.GAMEPLAY_PROTOCOL), "same protocol, another release")
 	expect(not Lan.is_compatible("0.15.0-alpha.5"), "legacy version is not a protocol")
 	expect(not Lan.is_compatible("0.15.0-alpha.6+net.1"), "old shot protocol rejected")
+	expect(not Lan.is_compatible("0.15.0-alpha.6+net.2"), "old room rules protocol rejected")
 	expect(not Lan.is_compatible("0.15.0+net.999"), "different protocol rejected")
 	var browser := Lan.new()
 	expect(browser._receive_room("roomlink/2|0123456789abcdef|1|" + Lan.wire_version(), "127.0.0.1", 1), "discovery response parses")
@@ -47,7 +48,15 @@ func run() -> void:
 			var touch = ui.touch
 			touch.safe_override = Rect2(Vector2.ZERO, dimensions)
 			touch.configure(1.5, 0.75)
-			touch.layout()
+			ui._fit_hud()
+			await process_frame
+			var score_rect: Rect2 = ui.score_panel.get_rect()
+			expect(touch.safe_override.encloses(score_rect), "score fits the safe area at %s" % dimensions)
+			expect(not score_rect.intersects(ui.body_status.get_rect()), "score is clear of body status at %s" % dimensions)
+			for id in ["view", "chat", "pause"]:
+				var center: Vector2 = touch.centers[id]
+				var nearest := center.clamp(score_rect.position, score_rect.end)
+				expect(nearest.distance_to(center) >= touch.radii[id], "score is clear of %s at %s" % [id, dimensions])
 			for id in ["pickup", "crouch", "jump", "fire", "sprint", "aim", "reload", "drop"]:
 				var distance: float = touch.stick_home.distance_to(touch.centers[id])
 				expect(distance > touch.stick_radius() + touch.radii[id] * 1.12, "joystick clear of %s at %s" % [id, dimensions])
@@ -80,8 +89,14 @@ func run() -> void:
 			expect(paired, "direct join between desktop and touch preview")
 			if paired and args.has("--hit-diagnostics"):
 				await hit_cases(game, host)
+			if paired and args.has("--round-rules"):
+				game.arena.log_hits = false
+				await round_cases(game, host)
+			if paired and (args.has("--hit-diagnostics") or args.has("--round-rules")):
 				game._leave_room()
-				await process_frame
+				game.queue_free()
+				# Let the audio server release playback before the process exits.
+				await create_timer(0.25).timeout
 			elif paired:
 				await create_timer(2.0).timeout
 	if failures == 0:
@@ -96,17 +111,142 @@ func press(game: Node, action: StringName) -> void:
 	expect(game.inventory.handle_input(event), "test action accepted: " + action)
 
 
-func rendezvous(marker: String, host: bool) -> bool:
+func rendezvous(marker: String, host: bool, attempts := 120) -> bool:
 	var local := FileAccess.open(marker + (".host" if host else ".guest"), FileAccess.WRITE)
 	if local == null:
 		return false
 	local.close()
 	var remote := marker + (".guest" if host else ".host")
-	for attempt in range(120):
+	for attempt in range(attempts):
 		if FileAccess.file_exists(remote):
 			return true
 		await create_timer(0.05).timeout
 	return false
+
+
+func wait_until(condition: Callable, attempts := 100) -> bool:
+	for attempt in range(attempts):
+		if condition.call():
+			return true
+		await create_timer(0.05).timeout
+	return false
+
+
+func round_cases(game: Node, host: bool) -> void:
+	var folder := OS.get_environment("ROOMLINK_HIT_CASES_DIR")
+	var inventory = game.inventory
+	var arena = game.arena
+	var ready := await wait_until(func() -> bool: return game.local_player != null and game.local_player.input_enabled and inventory.local_loaded >= 0)
+	if not ready or folder.is_empty():
+		expect(false, "room is ready for loadout checks")
+		return
+	var marker := folder.path_join("round")
+	game.room.set_cover(PackedVector3Array())
+	if OS.get_cmdline_user_args().has("--hit-diagnostics"):
+		arena.respawn_local()
+		await create_timer(0.7).timeout
+	expect(inventory.local_rounds[0] == 3 and inventory.local_loaded == 8 and inventory.local_spares == PackedInt32Array([8]), "fresh loadout")
+	expect(game.ui.slot_counts[0].text == "3", "grenade count on HUD")
+	if not host:
+		press(game, &"inventory_slot_2")
+		expect(await wait_until(func() -> bool: return game.local_player.held_kind == Catalog.Kind.PISTOL and game.local_player.held_phase == Catalog.Phase.READY), "pistol ready")
+		press(game, &"inventory_throw")
+		expect(await wait_until(func() -> bool: return inventory.local_loaded == 7), "guest fired one round")
+		press(game, &"weapon_reload")
+		expect(await wait_until(func() -> bool: return inventory.local_spares.is_empty() and game.local_player.held_phase == Catalog.Phase.READY), "guest spent spare magazine")
+		press(game, &"inventory_throw")
+		expect(await wait_until(func() -> bool: return inventory.local_loaded == 7), "guest used the replacement magazine")
+		press(game, &"inventory_slot_1")
+		for remaining in [2, 1, 0]:
+			expect(await wait_until(func() -> bool: return game.local_player.held_kind == Catalog.Kind.DYNAMITE and game.local_player.held_phase == Catalog.Phase.READY), "grenade ready")
+			press(game, &"inventory_throw")
+			expect(await wait_until(func() -> bool: return inventory.local_rounds[0] == remaining), "one charge consumed")
+			expect(await wait_until(func() -> bool: return arena.charges.get_child_count() == 0), "charge detonated")
+		press(game, &"inventory_throw")
+		await create_timer(0.7).timeout
+		expect(inventory.local_kinds[0] == Catalog.Kind.NONE, "fourth charge unavailable")
+	if not await rendezvous(marker + "_used", host, 520):
+		expect(false, "spent-loadout checks on both peers")
+		return
+	if host:
+		var guest = game.players.get_child(1)
+		var guest_id := str(guest.name).to_int()
+		expect(arena.next_charge == 4, "host spawned exactly three charges")
+		var item_id: int = inventory.place_item(guest.arena_position() + Vector3(0, 0.35, -0.75), Catalog.Kind.DYNAMITE)
+		await create_timer(0.5).timeout
+		var item: Node3D = inventory.world_items.get(item_id)
+		var eye: Vector3 = guest.arena_position() + Vector3.UP * guest.inventory_eye_height()
+		await physics_frame
+		expect(item != null and inventory._can_reach(eye, item), "pickup candidate in reach")
+		inventory._pickup(guest_id, guest, inventory.inventories[guest_id], 0, item_id)
+		expect(inventory.world_items.has(item_id) and inventory.inventories[guest_id][0] == 0, "pickup cannot replenish an exhausted life")
+	if not await rendezvous(marker + "_pickup", host):
+		expect(false, "pickup check completed")
+		return
+	if host:
+		expect(await wait_until(func() -> bool: return not inventory.disconnected_guest.is_empty()), "guest loadout retained on disconnect")
+	else:
+		game._leave_room()
+	if not await rendezvous(marker + "_left", host):
+		expect(false, "room ready to reconnect")
+		return
+	if not host:
+		game._join_direct("127.0.0.1", 1)
+		expect(await wait_until(func() -> bool: return game.local_player != null and inventory.local_loaded >= 0), "guest rejoined")
+		expect(inventory.local_kinds[0] == Catalog.Kind.NONE and inventory.local_loaded == 7 and inventory.local_spares.is_empty(), "reconnect preserved consumed equipment")
+		press(game, &"inventory_slot_2")
+		expect(await wait_until(func() -> bool: return game.local_player.held_kind == Catalog.Kind.PISTOL and game.local_player.held_phase == Catalog.Phase.READY), "pistol drawn after reconnect")
+		press(game, &"inventory_drop")
+		expect(await wait_until(func() -> bool: return inventory.local_loaded == -1), "guest dropped the pistol")
+	if not await rendezvous(marker + "_rejoined", host):
+		expect(false, "reconnect checks completed")
+		return
+	if host:
+		var host_pilot = game.local_player
+		var guest = game.players.get_child(1)
+		var guest_id := str(guest.name).to_int()
+		var life: int = guest.arena_life
+		host_pilot.global_position = guest.arena_position() + Vector3(0, 0.03, 1.8)
+		host_pilot.velocity = Vector3.ZERO
+		press(game, &"inventory_slot_2")
+		expect(await wait_until(func() -> bool: return host_pilot.held_kind == Catalog.Kind.PISTOL and host_pilot.held_phase == Catalog.Phase.READY), "host pistol ready")
+		var head: Transform3D = guest.pose.parts[Limbs.Part.HEAD].global_transform
+		var aim: Vector3 = host_pilot.shot_eye().direction_to(head * Rig.PADDING[Limbs.Part.HEAD])
+		host_pilot.look_yaw = atan2(-aim.x, -aim.z)
+		host_pilot.look_pitch = asin(aim.y)
+		host_pilot.view_yaw = host_pilot.look_yaw
+		host_pilot.view_pitch = host_pilot.look_pitch
+		arena.rng.seed = 1
+		for attempt in range(80):
+			var state: int = arena.rng.state
+			if arena.rng.randf() < 0.15:
+				arena.rng.state = state
+				break
+		press(game, &"inventory_throw")
+		expect(await wait_until(func() -> bool: return guest.critical), "host shot caused a critical head injury")
+		var book = arena._book(guest_id, guest)
+		arena._make_critical(guest_id, guest, book, guest_id)
+		expect(arena.score == PackedInt32Array([0, 0]) and inventory.inventories[guest_id][1] == 0, "score and kit wait for death")
+		book.critical_left = 0.20
+		expect(await wait_until(func() -> bool: return guest.arena_life == life + 1), "guest automatically respawned")
+		arena._respawn_peer(guest_id, life)
+		expect(arena.score == PackedInt32Array([1, 0]), "one frag after confirmed death")
+		var host_book = arena._book(1, host_pilot)
+		arena._make_critical(1, host_pilot, host_book, 1)
+		arena.respawn_local()
+		arena.respawn_local()
+		expect(arena.score == PackedInt32Array([1, 0]), "self-inflicted death and manual respawn give no frag")
+		host_book = arena._book(1, host_pilot)
+		arena._make_critical(1, host_pilot, host_book, guest_id)
+		host_book.critical_left = 0.20
+	var confirmed := await wait_until(func() -> bool: return arena.score == PackedInt32Array([1, 1]))
+	expect(confirmed, "both peers see the same two awarded frags")
+	expect(inventory.local_rounds[0] == 3 and inventory.local_loaded == 8 and inventory.local_spares == PackedInt32Array([8]), "respawn restored a full loadout")
+	await process_frame
+	expect(game.ui.score_counts[0].text == "1" and game.ui.score_counts[1].text == "1", "HUD displays both scores")
+	expect(await rendezvous(marker + "_complete", host), "round checks completed on both peers")
+	if failures == 0:
+		print("ROOMLINK_ROUND_RULES_OK")
 
 
 func hit_cases(game: Node, host: bool) -> void:

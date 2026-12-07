@@ -30,6 +30,7 @@ const HIT_HISTORY_TICKS := 12
 @onready var room = $"../Room"
 
 var states: Dictionary[int, Dictionary] = {}
+var score := PackedInt32Array([0, 0])
 var active_charges: Dictionary[int, Charge] = {}
 var next_charge := 1
 var next_puncture := 1
@@ -62,10 +63,13 @@ func track_spawn(pilot: Player) -> void:
 	pilot.apply_arena_state(state.mask, state.life, state.held)
 
 
-func untrack(peer_id: int) -> void:
+func untrack(peer_id: int) -> bool:
+	var pilot := _pilot(peer_id)
+	var died := pilot != null and _confirm_death(peer_id, pilot)
 	states.erase(peer_id)
 	damage_books.erase(peer_id)
 	_discard_body(peer_id)
+	return died
 
 
 func send_roster(peer_id: int) -> void:
@@ -79,6 +83,7 @@ func send_roster(peer_id: int) -> void:
 			bodies[id] = {"epoch": pilot.body_epoch, "mode": pilot.posture,
 				"frame": _current_frame(id, pilot), "heading": pilot.body_heading, "at": pilot.global_position}
 	receive_roster.rpc_id(peer_id, states, bodies, blood.marks.values(), punctures)
+	receive_score.rpc_id(peer_id, score[0], score[1])
 	for id in damage_books:
 		var book := damage_books[id]
 		if book.blood_loss > 0.0 or book.damaged():
@@ -105,6 +110,7 @@ func receive_roster(roster: Dictionary, bodies: Dictionary, marks: Array, punctu
 
 func clear() -> void:
 	states.clear()
+	score.fill(0)
 	damage_books.clear()
 	host_pose_history.clear()
 	active_charges.clear()
@@ -329,9 +335,13 @@ func charge_release_pose(pilot: Player) -> Dictionary:
 	return {"pose": release, "motion": -view.basis.z * 9.2 + Vector3.UP * 1.55, "clear": travel >= 0.25}
 
 
-func release_charge(peer_id: int, release: Dictionary, lit_for: float, thrown: bool) -> void:
-	if release.is_empty() or active_charges.has(peer_id):
-		return
+func has_active_charge(peer_id: int) -> bool:
+	return active_charges.has(0 if peer_id == 1 else 1)
+
+
+func release_charge(peer_id: int, release: Dictionary, lit_for: float, thrown: bool) -> bool:
+	if release.is_empty() or has_active_charge(peer_id):
+		return false
 	var launched: bool = thrown and release.clear
 	var charge := charge_spawner.spawn({"id": next_charge, "owner": peer_id, "pose": release.pose,
 		"motion": release.motion if launched else Vector3.ZERO,
@@ -340,6 +350,7 @@ func release_charge(peer_id: int, release: Dictionary, lit_for: float, thrown: b
 		next_charge += 1
 		if launched:
 			throw_feedback.rpc(peer_id)
+	return charge != null
 
 
 func _make_charge(data: Dictionary) -> Node:
@@ -350,7 +361,7 @@ func _make_charge(data: Dictionary) -> Node:
 	charge.remaining = data.remaining
 	charge.net_transform = charge.transform
 	if multiplayer.is_server():
-		active_charges[charge.owner_id] = charge
+		active_charges[0 if charge.owner_id == 1 else 1] = charge
 		charge.linear_velocity = data.motion
 		charge.angular_velocity = charge.basis.x * 0.65
 		charge.burned_out.connect(_detonate)
@@ -368,9 +379,10 @@ func throw_feedback(peer_id: int) -> void:
 
 func _detonate(body: RigidBody3D) -> void:
 	var charge := body as Charge
-	if active_charges.get(charge.owner_id) != charge:
+	var seat := 0 if charge.owner_id == 1 else 1
+	if active_charges.get(seat) != charge:
 		return
-	active_charges.erase(charge.owner_id)
+	active_charges.erase(seat)
 	var point := charge.global_position
 	play_blast.rpc(point)
 	var origin := point + Vector3.UP * 0.07
@@ -417,7 +429,7 @@ func _detonate(body: RigidBody3D) -> void:
 		var contacts := _blast_losses(book, pilot.limb_mask, parts)
 		var critical := _blast_head_critical(book, parts)
 		if critical:
-			_make_critical(peer_id, pilot, book)
+			_make_critical(peer_id, pilot, book, charge.owner_id)
 		apply_hit(pilot, point, impulse, contacts, shock, critical or Wave.damage_at(distance) * body_open >= 2.4, echo)
 		if not parts.is_empty():
 			_send_vitals(peer_id, book)
@@ -561,7 +573,7 @@ func _point_impact(hit: Dictionary, profile: Dictionary, distance: float) -> voi
 		force_down = true
 	if part == Limbs.Part.HEAD and not book.critical \
 			and rng.randf() < Damage.head_critical_chance(distance, book.severity(part), profile):
-		_make_critical(peer, victim, book)
+		_make_critical(peer, victim, book, hit.shooter)
 	if book.critical:
 		force_down = true
 	var current_point: Vector3 = _current_frame(peer, victim)[part] * Vector3(hit.entry)
@@ -592,12 +604,32 @@ func _point_losses(book: Damage, mask: int, hit: Dictionary, profile: Dictionary
 	return contacts
 
 
-func _make_critical(peer_id: int, pilot: Player, book: Damage) -> void:
+func _make_critical(peer_id: int, pilot: Player, book: Damage, attacker_id: int) -> void:
 	if book.critical:
 		return
 	book.critical = true
 	book.critical_left = Damage.CRITICAL_RESPAWN
+	if attacker_id != peer_id and _pilot(attacker_id):
+		book.killer_seat = 0 if attacker_id == 1 else 1
 	critical_state.rpc(peer_id, pilot.arena_life)
+
+
+func _confirm_death(peer_id: int, pilot: Player) -> bool:
+	if not _is_critical(peer_id, pilot):
+		return false
+	var book := damage_books[peer_id]
+	if not book.death_confirmed:
+		book.death_confirmed = true
+		if book.killer_seat >= 0:
+			score[book.killer_seat] += 1
+			receive_score.rpc(score[0], score[1])
+	return true
+
+
+@rpc("authority", "call_local", "reliable")
+func receive_score(host_frags: int, guest_frags: int) -> void:
+	score[0] = host_frags
+	score[1] = guest_frags
 
 
 func _is_critical(peer_id: int, pilot: Player) -> bool:
@@ -609,12 +641,11 @@ func _tick_critical(delta: float) -> void:
 	for peer_id in damage_books.keys():
 		var book := damage_books[peer_id]
 		var pilot := _pilot(peer_id)
-		if not pilot or not book.critical or book.respawn_sent or book.life != pilot.arena_life:
+		if not pilot or not book.critical or book.death_confirmed or book.life != pilot.arena_life:
 			continue
 		book.critical_left -= delta
 		if book.critical_left <= 0.0:
-			book.respawn_sent = true
-			_respawn_peer(peer_id)
+			_respawn_peer(peer_id, book.life)
 
 
 @rpc("authority", "call_local", "reliable")
@@ -857,22 +888,27 @@ func _discard_body(peer_id: int) -> void:
 
 
 func respawn_local() -> void:
+	var peer_id := multiplayer.get_unique_id()
+	var pilot := _pilot(peer_id)
+	if not pilot:
+		return
 	if multiplayer.is_server():
-		_respawn_peer(1)
+		_respawn_peer(peer_id, pilot.arena_life)
 	else:
-		request_respawn.rpc_id(1)
+		request_respawn.rpc_id(1, pilot.arena_life)
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func request_respawn() -> void:
+func request_respawn(life: int) -> void:
 	if multiplayer.is_server():
-		_respawn_peer(multiplayer.get_remote_sender_id())
+		_respawn_peer(multiplayer.get_remote_sender_id(), life)
 
 
-func _respawn_peer(peer_id: int) -> void:
+func _respawn_peer(peer_id: int, life: int) -> void:
 	var pilot := _pilot(peer_id)
-	if pilot and states.has(peer_id):
-		sync_state.rpc(peer_id, 0, pilot.arena_life + 1, pilot.charge_selected)
+	if pilot and pilot.arena_life == life and states.has(peer_id):
+		_confirm_death(peer_id, pilot)
+		sync_state.rpc(peer_id, 0, life + 1, pilot.charge_selected)
 
 
 @rpc("authority", "call_local", "reliable")

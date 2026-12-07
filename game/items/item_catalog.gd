@@ -6,6 +6,7 @@ enum Phase { EMPTY, DRAW, READY, HOLSTER, DROP, RELOAD, THROW_WINDUP, THROW_LIT,
 const Models := preload("res://game/player/models.gd")
 const Charge := preload("res://game/arena/arena_charge.gd")
 const MAGAZINE := 8
+const CHARGES_PER_LIFE := 3
 const DRAW_TIME := 0.34
 const HOLSTER_TIME := 0.25
 const DROP_TIME := 0.23
