@@ -38,6 +38,15 @@ func run() -> void:
 	expect(not Lan.is_compatible("0.15.0-alpha.6+net.1"), "old shot protocol rejected")
 	expect(not Lan.is_compatible("0.15.0-alpha.6+net.2"), "old room rules protocol rejected")
 	expect(not Lan.is_compatible("0.15.0-alpha.6+net.3"), "old death sequence protocol rejected")
+	expect(not Lan.is_compatible("0.15.0-alpha.6+net.4"), "older combat balance protocol rejected")
+	const Pistol := preload("res://game/arena/arena_projectile.gd")
+	var near := Damage.head_critical_chance(2.0, 0.20, Pistol.PISTOL)
+	var medium := Damage.head_critical_chance(7.0, 0.20, Pistol.PISTOL)
+	var far := Damage.head_critical_chance(20.0, 0.20, Pistol.PISTOL)
+	expect(near > medium and medium > far and near < 0.50 and far < 0.075,
+		"pistol headshot balance drops with game distance and stays below old rates")
+	expect(Damage.head_critical_chance(2.0, 100.0, Pistol.PISTOL) < 0.67,
+		"repeated head damage cannot make the pistol roll certain")
 	expect(is_zero_approx(Vision.lids_at(2.0)) and Vision.lids_at(2.55) > Vision.lids_at(3.10)
 		and Vision.lids_at(3.95) > Vision.lids_at(4.52), "two uneven blinks follow the floor pause")
 	expect(Vision.black_at(4.65) == 0.0 and Vision.black_at(5.2) > 0.0 and Vision.black_at(Damage.CRITICAL_BLACK_AT) == 1.0,
@@ -109,6 +118,8 @@ func run() -> void:
 					var names := PackedStringArray()
 					for player in game.get_node("Players").get_children():
 						names.append(str(player.get("net_nickname")))
+						expect(player.find_children("*", "Label3D", true, false).is_empty(),
+							"no floating nickname during a match")
 					expect(names.has("Check Host") and names.has("Check Guest"), "both peers have the same roster")
 					break
 				await create_timer(0.1).timeout
@@ -385,7 +396,13 @@ func round_cases(game: Node, host: bool) -> void:
 		var host_book = arena._book(1, host_pilot)
 		arena._make_critical(1, host_pilot, host_book, 1)
 		arena.respawn_local()
+		var protected_life: int = host_pilot.arena_life
+		expect(arena.spawn_protected(1, protected_life), "new life gets spawn protection")
+		expect(not arena._point_impact({"peer": 1}, {}, 0.0),
+			"damage is rejected before recording impact for a protected life")
+		expect(not arena._book(1, host_pilot).damaged(), "blocked damage does not change vitals")
 		arena.respawn_local()
+		expect(host_pilot.arena_life == protected_life, "manual respawn cannot renew spawn protection early")
 		expect(arena.score == PackedInt32Array([1, 0]), "self-inflicted death and manual respawn give no frag")
 		seed_critical_hit(arena)
 		game.local_player.global_position = Vector3(0, 0.03, -0.5)
@@ -397,7 +414,9 @@ func round_cases(game: Node, host: bool) -> void:
 		game.local_player.set_third_person(false)
 		game.local_player.global_position = Vector3(0, 0.03, 1.3)
 	game.local_player.velocity = Vector3.ZERO
-	await create_timer(0.65).timeout
+	await create_timer(1.65).timeout
+	if host:
+		expect(not arena.spawn_protected(1, game.local_player.arena_life), "protection expires before the next fatal shot")
 	if not await rendezvous(marker + "_reverse_roles", host, 220):
 		expect(false, "both peers reached the reversed fatal shot")
 		return

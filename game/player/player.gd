@@ -133,8 +133,6 @@ var was_grounded := true
 var airborne_low := 0.0
 var cue_age := 0.0
 var hurt_cooldown := 0.0
-var breath: AudioStreamPlayer3D
-var name_tag: Label3D
 # First-person hand sway from turning, steps and landings.
 var hand_sway := Vector2.ZERO
 var sway_yaw := 0.0
@@ -148,6 +146,8 @@ var view_pitch := 0.0
 var previous_position := Vector3.ZERO
 var gait_phase := 0.0
 var gait_amount := 0.0
+var strafe_weight := 0.0
+var shock_fov := 0.0
 var landing_impulse := 0.0
 var landing_dip := 0.0
 var following_head := false
@@ -169,7 +169,6 @@ func _ready() -> void:
 	collider.shape = collider.shape.duplicate()
 	standing_clearance.radius = (collider.shape as CapsuleShape3D).radius
 	if not local:
-		_build_name_tag()
 		return
 
 	look_yaw = rotation.y
@@ -193,11 +192,6 @@ func _ready() -> void:
 	add_child(blast_feedback)
 	vision = Vision.new()
 	add_child(vision)
-
-
-func _exit_tree() -> void:
-	if breath:
-		breath.stop()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -349,7 +343,6 @@ func _follow_head(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	_sound_cues(delta)
-	_update_name_tag()
 	impact_age += delta
 	if critical:
 		critical_age += delta
@@ -378,7 +371,6 @@ func _update_camera(delta: float) -> void:
 	var look_blend := 1.0 - exp(-27.0 * delta)
 	var kick := ItemMotion.kick_at(pistol_age) * shot_recoil
 	shot_turn = Vector2(pistol_twist * kick * 0.016, kick * 0.067)
-	camera.fov = aimed_fov()
 	view_yaw = wrapf(lerp_angle(view_yaw, look_yaw, look_blend), -PI, PI)
 	view_pitch = lerpf(view_pitch, look_pitch, look_blend)
 
@@ -389,6 +381,9 @@ func _update_camera(delta: float) -> void:
 	if step_speed > 0.10:
 		gait_phase = fposmod(gait_phase + TAU * step_speed * 0.25 * delta, TAU)
 
+	var lateral_speed := absf(net_motion.dot(Vector3.RIGHT.rotated(Vector3.UP, view_yaw)))
+	var strafe := smoothstep(0.15, WALK_SPEED, lateral_speed) if step_speed > 0.10 else 0.0
+	strafe_weight = lerpf(strafe_weight, strafe, 1.0 - exp(-10.0 * delta))
 	var sway := sin(gait_phase)
 	var rise := -cos(gait_phase * 2.0) * gait_amount
 	landing_dip = lerpf(landing_dip, landing_impulse, 1.0 - exp(-32.0 * delta))
@@ -396,14 +391,16 @@ func _update_camera(delta: float) -> void:
 	camera_bank = lerpf(camera_bank, net_bank if input_enabled else 0.0, 1.0 - exp(-24.0 * delta))
 
 	var camera_origin := previous_position.lerp(global_position, Engine.get_physics_interpolation_fraction())
-	var sideways := Vector3.RIGHT.rotated(Vector3.UP, view_yaw) * (sway * gait_amount * 0.53 - camera_bank * 0.023)
+	var sideways := Vector3.RIGHT.rotated(Vector3.UP, view_yaw) * (sway * gait_amount * (0.53 + 0.37 * strafe_weight) - camera_bank * 0.023)
 	eye_height = lerpf(eye_height, inventory_eye_height(), 1.0 - exp(-16.0 * delta))
 	if crouched:
 		eye_height = minf(eye_height, inventory_eye_height() + 0.045)
 	blast_feedback.advance(delta)
+	_update_shock_fov(delta)
+	camera.fov = aimed_fov()
 	throw_recoil = move_toward(throw_recoil, 0.0, delta * 5.2)
 	var height := eye_height + rise - landing_dip - absf(camera_bank) * 0.022
-	var roll := -sway * gait_amount * 0.65 * (1.0 - absf(camera_bank)) + deg_to_rad(3.0) * camera_bank
+	var roll := -sway * gait_amount * (0.65 + 0.37 * strafe_weight) * (1.0 - absf(camera_bank)) + deg_to_rad(3.0) * camera_bank
 	var shock_offset := Basis(Vector3.UP, view_yaw) * blast_feedback.displacement
 	var target_position := camera_origin + Vector3.UP * height + sideways + shock_offset
 	var target_rotation := Vector3(view_pitch - landing_dip * 0.43 + throw_recoil * 0.025 + stagger.x * 0.45,
@@ -417,7 +414,14 @@ func _update_camera(delta: float) -> void:
 
 # Vertical FOV for the current sight blend: aiming narrows the chosen angle by 9°.
 func aimed_fov() -> float:
-	return lerpf(base_fov, base_fov - AIM_NARROWING, sight_weight)
+	return maxf(24.0, base_fov - AIM_NARROWING * sight_weight - shock_fov)
+
+
+func _update_shock_fov(delta: float) -> void:
+	var target := 11.0 * smoothstep(0.12, 1.0, blast_feedback.impairment) if not critical else 0.0
+	shock_fov = lerpf(shock_fov, target, 1.0 - exp(-delta * (10.0 if target > shock_fov else 5.0)))
+	if shock_fov < 0.01:
+		shock_fov = 0.0
 
 
 func set_base_fov(value: float) -> void:
@@ -655,11 +659,14 @@ func _display_physical_pose(delta: float) -> void:
 	if not camera:
 		return
 	blast_feedback.advance(delta)
-	camera.fov = lerpf(camera.fov, base_fov, blend)
+	_update_shock_fov(delta)
+	camera.fov = lerpf(camera.fov, maxf(24.0, base_fov - shock_fov), blend)
 	shot_turn = Vector2.ZERO
 	var helmet := pose.parts[Limbs.Part.HEAD].global_transform
 	# Keep control relative to the resting helmet, with less roll during the tumble.
-	var desired := helmet.basis if settled_body or critical else Basis.from_euler(Vector3(pitch * 0.45, yaw, 0)).slerp(helmet.basis, 0.40)
+	# Network-interpolated ragdoll transforms can carry tiny basis drift.
+	var helmet_rotation := helmet.basis.orthonormalized()
+	var desired := helmet_rotation if settled_body or critical else Basis.from_euler(Vector3(pitch * 0.45, yaw, 0)).slerp(helmet_rotation, 0.40)
 	var gaze := -desired.z
 	if settled_body and absf(gaze.y) < 0.98:
 		desired = desired.slerp(Basis.looking_at(gaze, Vector3.UP), 0.32).orthonormalized()
@@ -672,7 +679,7 @@ func _display_physical_pose(delta: float) -> void:
 		eye = hit.position + hit.normal * 0.045
 	view_xform.origin = view_xform.origin.lerp(eye + desired * blast_feedback.displacement, blend)
 	var camera_basis := desired * Basis.from_euler(blast_feedback.rotation_kick + _point_camera_kick())
-	view_xform.basis = view_xform.basis.slerp(camera_basis, blend).orthonormalized()
+	view_xform.basis = view_xform.basis.orthonormalized().slerp(camera_basis.orthonormalized(), blend).orthonormalized()
 	_place_camera(delta)
 
 
@@ -698,6 +705,7 @@ func _display_prone(delta: float) -> void:
 	if not camera:
 		return
 	blast_feedback.advance(delta)
+	_update_shock_fov(delta)
 	view_yaw = yaw
 	view_pitch = pitch
 	camera.fov = aimed_fov()
@@ -844,6 +852,8 @@ func apply_arena_state(mask: int, life: int, held: bool) -> void:
 		previous_position = global_position
 		gait_phase = 0.0
 		gait_amount = 0.0
+		strafe_weight = 0.0
+		shock_fov = 0.0
 		camera_bank = 0.0
 		display_bank = 0.0
 		if blast_feedback:
@@ -986,7 +996,6 @@ func hurt_sound() -> void:
 
 func _sound_cues(delta: float) -> void:
 	hurt_cooldown = maxf(0.0, hurt_cooldown - delta)
-	_breathing()
 	if posture != Posture.UPRIGHT or net_life != arena_life:
 		stride_before = pose.stride_phase
 		was_grounded = true
@@ -1042,55 +1051,14 @@ func _cue_at(moment: float, cue: String, at: Vector3, gain := 0.0) -> void:
 		RoomSound.play(cue, at, gain)
 
 
-# Heavy breathing once blood loss darkens the view, louder near the end.
-func _breathing() -> void:
-	var dim := Damage.vision_dim(blood_loss)
-	var level := 0.0 if critical else smoothstep(0.08, 0.6, dim)
-	if level <= 0.01:
-		if breath and breath.playing:
-			breath.stop()
-		return
-	if not breath:
-		breath = RoomSound.loop(self, "breath")
-		breath.position = Vector3.UP * 1.55
-	breath.volume_db = -20.0 + 14.0 * level
-	if not breath.playing:
-		breath.play()
-
-
-
 # --- nickname ---
 
 func display_name() -> String:
 	return Profile.display_name(net_nickname, str(name).to_int())
 
 
-func _build_name_tag() -> void:
-	name_tag = Label3D.new()
-	name_tag.top_level = true
-	name_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	name_tag.pixel_size = 0.0032
-	name_tag.font_size = 40
-	name_tag.outline_size = 12
-	name_tag.modulate = Color("#edeff0")
-	name_tag.outline_modulate = Color("#1b1e20")
-	name_tag.fixed_size = false
-	name_tag.no_depth_test = false
-	add_child(name_tag)
-
-
-func _update_name_tag() -> void:
-	if not name_tag:
-		return
-	name_tag.text = display_name()
-	var head := pose.head.global_position if pose else global_position + Vector3.UP * 1.6
-	name_tag.global_position = head + Vector3.UP * 0.55
-	name_tag.visible = not critical
-
-
-
 # Hands trail the view a little when it turns, dip on each step and on
-# landing, and stay steady while aiming down the sight.
+# landing. An aimed stance steadies the hands only while standing still.
 func _sway_hands(view: Transform3D, delta: float) -> Transform3D:
 	if delta <= 0.0:
 		return view
@@ -1103,4 +1071,9 @@ func _sway_hands(view: Transform3D, delta: float) -> Transform3D:
 	var step := absf(sin(gait_phase)) * gait_amount
 	var offset := Vector3(-hand_sway.x * 0.6, hand_sway.y * 0.5 - step * 0.45 - landing_dip * 0.30, 0.0) * steady
 	var tilt := Vector3(hand_sway.y * 1.1, hand_sway.x * 1.3, hand_sway.x * 1.6) * steady
+	# Both hands and the held model move together. No extra rotation is sent
+	# into the aim direction; the effect eases to zero when gait stops.
+	var aimed_step := gait_amount * sight_weight
+	offset += Vector3(sin(gait_phase) * (0.32 + 0.35 * strafe_weight),
+		-cos(gait_phase * 2.0) * 0.60, absf(sin(gait_phase)) * 0.25) * aimed_step
 	return Transform3D(Basis.from_euler(tilt), offset) * view

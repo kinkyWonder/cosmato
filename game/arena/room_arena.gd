@@ -20,6 +20,7 @@ const Prone := preload("res://game/player/pilot_prone.gd")
 const RoomSound := preload("res://game/audio/room_sound.gd")
 const BODY_INTERVAL := 0.05
 const BLOOD_INTERVAL := 0.26
+const RESPAWN_GUARD_MS := 1500
 # About 200 ms at the project's 60 physics ticks per second.
 const HIT_HISTORY_TICKS := 12
 
@@ -42,6 +43,8 @@ var rising: Dictionary[int, Recovery] = {}
 var body_time := 0.0
 var blood_time := 0.0
 var damage_books: Dictionary[int, Damage] = {}
+# Host only; a timer belongs to a particular life, never to a gun or effect.
+var spawn_guards: Dictionary[int, Vector2i] = {}
 var rng := RandomNumberGenerator.new()
 var log_hits := OS.get_cmdline_user_args().has("--hit-diagnostics")
 var host_pose_history: Array[Dictionary] = []
@@ -68,6 +71,7 @@ func untrack(peer_id: int) -> bool:
 	var died := pilot != null and _confirm_death(peer_id, pilot)
 	states.erase(peer_id)
 	damage_books.erase(peer_id)
+	spawn_guards.erase(peer_id)
 	_discard_body(peer_id)
 	return died
 
@@ -394,6 +398,8 @@ func _detonate(body: RigidBody3D) -> void:
 		if not pilot or pilot.is_queued_for_deletion():
 			continue
 		var peer_id := str(pilot.name).to_int()
+		if spawn_protected(peer_id, pilot.arena_life):
+			continue
 		var frame := _current_frame(peer_id, pilot)
 		var center := frame[Limbs.Part.TORSO] * Vector3(0, 0.27, 0)
 		var radial := center - point
@@ -495,7 +501,8 @@ func fire_point(shooter: Player, eye: Vector3, muzzle: Vector3, aim: Vector3, pr
 	if log_hits:
 		_log_shot_trace("host_trace", shooter, eye, aim, targets, shot, shot_id, pose_tick)
 	if not hit.is_empty():
-		_point_impact(hit, profile, eye.distance_to(hit.world))
+		if not _point_impact(hit, profile, eye.distance_to(hit.world)):
+			shot.hit = {}
 	return shot
 
 
@@ -552,11 +559,11 @@ func log_hit_event(event: String, fields: Dictionary) -> void:
 	print("ROOMLINK_HIT ", JSON.stringify(fields))
 
 
-func _point_impact(hit: Dictionary, profile: Dictionary, distance: float) -> void:
+func _point_impact(hit: Dictionary, profile: Dictionary, distance: float) -> bool:
 	var peer := int(hit.peer)
 	var victim := _pilot(peer)
-	if not victim:
-		return
+	if not victim or spawn_protected(peer, victim.arena_life):
+		return false
 	var part := int(hit.part)
 	var direction: Vector3 = hit.direction
 	var lateral := Vector3(direction.x, 0, direction.z)
@@ -586,6 +593,7 @@ func _point_impact(hit: Dictionary, profile: Dictionary, distance: float) -> voi
 		"shooter": hit.shooter, "shot_id": hit.shot_id}
 	point_damage.rpc(peer, victim.arena_life, record, impulse)
 	_send_vitals(peer, book)
+	return true
 
 
 # The part found by the shot trace accumulates damage. A limb segment may give
@@ -923,10 +931,16 @@ func request_respawn(life: int) -> void:
 		_respawn_peer(multiplayer.get_remote_sender_id(), life)
 
 
+func spawn_protected(peer_id: int, life: int) -> bool:
+	var guard: Vector2i = spawn_guards.get(peer_id, Vector2i(-1, 0))
+	return guard.x == life and Time.get_ticks_msec() < guard.y
+
+
 func _respawn_peer(peer_id: int, life: int) -> void:
 	var pilot := _pilot(peer_id)
-	if pilot and pilot.arena_life == life and states.has(peer_id):
+	if pilot and pilot.arena_life == life and states.has(peer_id) and not spawn_protected(peer_id, life):
 		_confirm_death(peer_id, pilot)
+		spawn_guards[peer_id] = Vector2i(life + 1, Time.get_ticks_msec() + RESPAWN_GUARD_MS)
 		sync_state.rpc(peer_id, 0, life + 1, pilot.charge_selected)
 
 

@@ -33,6 +33,11 @@ static func build(color_id: int, ears_enabled := false) -> Node3D:
 	var visor := _ellipsoid(head, Vector3(0.382, 0.216, 0.245), Vector3(0, 0.17, -0.136), DARK)
 	var visor_material := visor.material_override as StandardMaterial3D
 	visor_material.roughness = 0.30
+	# Helmet brow and chest badge are visual only; all original joints stay put.
+	var brow := box(head, Vector3(0.23, 0.027, 0.032), Vector3(0, 0.278, -0.170), trim)
+	brow.rotation.x = -0.12
+	box(torso, Vector3(0.093, 0.040, 0.015), Vector3(0.025, 0.386, -0.174), webbing)
+	box(torso, Vector3(0.054, 0.009, 0.008), Vector3(0.025, 0.389, -0.183), suit.lightened(0.27))
 	if ears_enabled:
 		_add_ears(head, suit)
 
@@ -54,6 +59,7 @@ static func build(color_id: int, ears_enabled := false) -> Node3D:
 		capsule(elbow, 0.080, 0.224, Vector3(0, -0.069, -0.006), suit)
 		var hand := _pivot(elbow, "Hand", Vector3(0, -0.188, -0.013))
 		_ellipsoid(hand, Vector3(0.157, 0.161, 0.149), Vector3.ZERO, DARK)
+		box(hand, Vector3(0.087, 0.025, 0.038), Vector3(0.0, 0.049, 0.054), trim)
 
 		var thigh := _pivot(hips, "Thigh" + suffix, Vector3(side * 0.128, -0.025, 0))
 		PilotLeg.build(thigh, trim)

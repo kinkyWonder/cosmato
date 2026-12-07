@@ -35,9 +35,8 @@ const CUES := {
 	"hit_body": [["hit_body_0", "hit_body_1"], 0.0, 3.0, 30.0, 0.07, 2.0],
 	"hit_wall": [["hit_wall_0", "hit_wall_1"], -1.0, 3.4, 40.0, 0.08, 2.0],
 	"pain": [["pain_0", "pain_1"], -4.0, 2.4, 22.0, 0.06, -1.0],
-	"breath": [["breath_heavy"], -14.0, 1.4, 10.0, 0.0, -6.0],
 }
-const LOOPS := ["fuse", "breath_heavy", "tinnitus"]
+const LOOPS := ["fuse", "tinnitus"]
 
 static var instance
 static var streams: Dictionary[String, AudioStream] = {}

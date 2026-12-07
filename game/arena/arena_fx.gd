@@ -23,7 +23,7 @@ static func explosion(parent: Node3D, at: Vector3, radius: float) -> void:
 	var shell := _shell(effect)
 	var floor_wave := Wave.DURATION
 	var tween := effect.create_tween().set_parallel(true)
-	tween.tween_property(light, "light_energy", 0.0, 0.36).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
+	tween.tween_property(light, "light_energy", 0.0, 0.24).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
 	tween.tween_property(cradle, "scale", Vector3.ONE * 2.8, 0.15)
 	var flash_material := cradle.material_override as StandardMaterial3D
 	flash_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -40,8 +40,10 @@ static func explosion(parent: Node3D, at: Vector3, radius: float) -> void:
 		var cue := effect.create_tween()
 		cue.tween_interval(contact.delay)
 		cue.tween_callback(_wall_dust.bind(effect, contact.point, contact.normal, contact.strength))
-	_particles(effect, Vector3.ZERO, Color("#ffad55"), 58, 0.84, Vector3.UP, 165, 4.0, 14.0, 0.047)
-	_particles(effect, Vector3.ZERO, Color("#756e69"), 23, 1.65, Vector3.UP, 82, 1.3, 5.1, 0.19)
+	_particles(effect, Vector3.ZERO, Color("#ffad55"), 44, 0.64, Vector3.UP, 165, 4.0, 14.0, 0.043)
+	# Split the existing particle budget into a rolling floor wash and slower rising dust.
+	_particles(effect, Vector3.UP * 0.07, Color("#928577"), 18, 0.92, Vector3.UP, 165, 1.8, 4.2, 0.17)
+	_particles(effect, Vector3.UP * 0.16, Color("#635c59"), 19, 1.85, Vector3.UP, 48, 0.45, 1.65, 0.26)
 	_remove_later(effect, 2.45)
 
 
