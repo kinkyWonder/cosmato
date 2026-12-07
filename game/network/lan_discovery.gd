@@ -8,7 +8,7 @@ const PORT := 7001
 const PROBE := "roomlink/2?"
 const RESPONSE := "roomlink/2"
 # Bump only when the RPC/spawn schema or other wire data becomes incompatible.
-const GAMEPLAY_PROTOCOL := "1"
+const GAMEPLAY_PROTOCOL := "2"
 const PROTOCOL_SEPARATOR := "+net."
 const EXPIRY_MS := 3600
 const FALLBACK_BROADCAST := "255.255.255.255"

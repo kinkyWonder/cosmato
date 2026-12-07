@@ -253,7 +253,7 @@ func register_guest(color_id: int, client_version: String, ears := false, guest_
 	if peer_id <= 1 or players.has_node(str(peer_id)):
 		return
 	if not LanDiscovery.is_compatible(client_version):
-		join_rejected.rpc_id(peer_id, LanDiscovery.game_version())
+		join_rejected.rpc_id(peer_id, LanDiscovery.wire_version())
 		return
 	if color_id < 0 or color_id >= Models.COLOR_NAMES.size():
 		color_id = 0
@@ -276,7 +276,8 @@ func receive_cover(layout: PackedVector3Array) -> void:
 @rpc("authority", "call_remote", "reliable")
 func join_rejected(host_version: String) -> void:
 	if session == Session.JOINING:
-		_leave_room("У хоста версия %s. Обнови обе версии RoomLink до совместимых." % host_version)
+		_leave_room("Несовместимый сетевой протокол. У хоста %s, у тебя %s. Запусти совместимые сборки RoomLink."
+			% [host_version, LanDiscovery.wire_version()])
 
 
 func _make_player(data: Dictionary) -> Node:

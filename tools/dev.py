@@ -43,6 +43,9 @@ def run(cmd, *, env=None, capture=False, timeout=None):
 
 
 def report_hit_cases(host_log, guest_log):
+    scenarios = ("stationary", "moving", "cover edge", "blocked", "delayed moving")
+    shots_per_peer = len(scenarios)
+
     def read_events(log):
         records = {}
         for line in log.splitlines():
@@ -52,27 +55,46 @@ def report_hit_cases(host_log, guest_log):
         return records
 
     def impacts(records):
-        return [(record["impact_id"], record["target"], record["part"], record["current_life"])
+        return [(record["shooter"], record["shot_id"], record["impact_id"], record["target"], record["part"], record["current_life"])
                 for record in records.get("impact_report", [])]
 
     host = read_events(host_log)
     guest = read_events(guest_log)
     authority = host.get("host_trace", [])
+    shot_keys = {(shot["shooter"], shot["shot_id"]) for shot in authority}
+    if len(shot_keys) != 2 * shots_per_peer or len(authority) != len(shot_keys):
+        raise SystemExit("The host must resolve each shot exactly once.")
+    replays = {(shot["shooter"], shot["shot_id"]) for shot in host.get("duplicate_shot", [])}
+    if len(replays) != 2 or not replays <= shot_keys:
+        raise SystemExit("The host did not discard both repeated requests.")
     for records in (host, guest):
-        if (len(records.get("input", [])) != 3 or len(records.get("display_trace", [])) != 3
-                or len(records.get("fire_report", [])) != 6):
-            raise SystemExit("Hit diagnostics did not record all six shots.")
-    confirmed = [(shot["impact_id"], shot["target"], shot["part"], True)
+        inputs = records.get("input", [])
+        views = records.get("display_trace", [])
+        reports = records.get("fire_report", [])
+        if (len(inputs) != shots_per_peer or len(views) != shots_per_peer
+                or len(reports) != len(shot_keys)
+                or {(shot["shooter"], shot["shot_id"]) for shot in reports if shot["fired"]} != shot_keys):
+            raise SystemExit("Hit diagnostics did not record the same shots on both peers.")
+    confirmed = [(shot["shooter"], shot["shot_id"], shot["impact_id"], shot["target"], shot["part"], True)
                  for shot in authority if shot["impact_id"] is not None]
     if impacts(host) != confirmed or impacts(guest) != confirmed:
         raise SystemExit("Host and guest did not receive the same confirmed impacts.")
     for role, records in (("host", host), ("guest", guest)):
         cases = records["display_trace"]
-        traces = [shot for shot in authority if shot["shooter"] == cases[0]["shooter"]]
-        if len(traces) != 3:
-            raise SystemExit(f"Hit diagnostics did not record three host decisions for the {role} shooter.")
-        for scenario, view, accepted in zip(("stationary", "moving", "cover edge"), cases, traces):
+        traces = {shot["shot_id"]: shot for shot in authority if shot["shooter"] == cases[0]["shooter"]}
+        for scenario, view in zip(scenarios, cases):
+            accepted = traces.get(view["shot_id"])
+            if not accepted:
+                raise SystemExit(f"No host decision for {role} / {scenario}.")
             print(f"HIT CASE {role} / {scenario}: displayed part={view['part']}, host part={accepted['part']}")
+            if scenario == "blocked":
+                if view["part"] is not None or accepted["part"] is not None or not accepted["wall"]:
+                    raise SystemExit(f"Solid cover did not stop the shot from {role}.")
+            elif view["part"] != 1 or accepted["part"] != view["part"]:
+                raise SystemExit(f"Shot registration differs from the displayed torso for {role} / {scenario}.")
+            if role == "guest" and scenario in {"moving", "cover edge", "delayed moving"}:
+                if not accepted["targets"][0]["rewound"]:
+                    raise SystemExit(f"Host did not use a historical pose for {scenario}.")
 
 
 def smoke(base, network, hit_diagnostics):

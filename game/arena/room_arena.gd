@@ -20,6 +20,8 @@ const Prone := preload("res://game/player/pilot_prone.gd")
 const RoomSound := preload("res://game/audio/room_sound.gd")
 const BODY_INTERVAL := 0.05
 const BLOOD_INTERVAL := 0.26
+# About 200 ms at the project's 60 physics ticks per second.
+const HIT_HISTORY_TICKS := 12
 
 @onready var players: Node3D = $"../Players"
 @onready var charges: Node3D = $Charges
@@ -41,6 +43,7 @@ var blood_time := 0.0
 var damage_books: Dictionary[int, Damage] = {}
 var rng := RandomNumberGenerator.new()
 var log_hits := OS.get_cmdline_user_args().has("--hit-diagnostics")
+var host_pose_history: Array[Dictionary] = []
 
 
 func _ready() -> void:
@@ -103,6 +106,7 @@ func receive_roster(roster: Dictionary, bodies: Dictionary, marks: Array, punctu
 func clear() -> void:
 	states.clear()
 	damage_books.clear()
+	host_pose_history.clear()
 	active_charges.clear()
 	falling.clear()
 	rising.clear()
@@ -115,6 +119,46 @@ func clear() -> void:
 			child.queue_free()
 	next_charge = 1
 	next_puncture = 1
+
+
+func _process(_delta: float) -> void:
+	if not multiplayer.has_multiplayer_peer() or not multiplayer.is_server():
+		return
+	var host := _pilot(1)
+	if not host or host.posture != Player.Posture.UPRIGHT:
+		host_pose_history.clear()
+		return
+	var tick := host.net_pose_tick
+	if tick <= 0 or (not host_pose_history.is_empty() and host_pose_history.back().tick == tick):
+		return
+	host_pose_history.append({"tick": tick, "life": host.arena_life, "epoch": host.body_epoch, "frame": host.pose.frame()})
+	while tick - int(host_pose_history.front().tick) > HIT_HISTORY_TICKS:
+		host_pose_history.pop_front()
+
+
+func _host_pose_at(host: Player, tick: float) -> Array[Transform3D]:
+	if not is_finite(tick) or tick <= 0.0 or tick > host.net_pose_tick or host.net_pose_tick - tick > HIT_HISTORY_TICKS:
+		return []
+	for index in range(host_pose_history.size() - 1, -1, -1):
+		var before := host_pose_history[index]
+		if before.tick > tick:
+			continue
+		if before.life != host.arena_life or before.epoch != host.body_epoch:
+			return []
+		var frame: Array[Transform3D] = before.frame
+		if before.tick == tick:
+			return frame
+		if index == host_pose_history.size() - 1:
+			return []
+		var after := host_pose_history[index + 1]
+		if after.life != before.life or after.epoch != before.epoch:
+			return []
+		var weight := inverse_lerp(float(before.tick), float(after.tick), tick)
+		var blended: Array[Transform3D] = []
+		for part in range(frame.size()):
+			blended.append(frame[part].interpolate_with(after.frame[part], weight))
+		return blended
+	return []
 
 
 func _physics_process(delta: float) -> void:
@@ -423,52 +467,65 @@ func play_blast(point: Vector3) -> void:
 	RoomSound.play("explosion", point)
 
 
-func fire_point(shooter: Player, eye: Vector3, muzzle: Vector3, aim: Vector3, profile: Dictionary) -> Dictionary:
+func fire_point(shooter: Player, eye: Vector3, muzzle: Vector3, aim: Vector3, profile: Dictionary,
+		shot_id: int, pose_tick: float) -> Dictionary:
 	assert(multiplayer.is_server())
-	var targets := _shot_targets(shooter)
+	var targets := _shot_targets(shooter, false, pose_tick)
 	var shot := Projectile.trace(get_world_3d().direct_space_state, targets, eye, muzzle, aim, profile)
 	var hit: Dictionary = shot.hit
 	if not hit.is_empty():
 		hit.id = next_puncture
+		hit.shot_id = shot_id
+		hit.shooter = str(shooter.name).to_int()
 		next_puncture += 1
 	if log_hits:
-		_log_shot_trace("host_trace", shooter, eye, aim, targets, shot)
+		_log_shot_trace("host_trace", shooter, eye, aim, targets, shot, shot_id, pose_tick)
 	if not hit.is_empty():
 		_point_impact(hit, profile, eye.distance_to(hit.world))
 	return shot
 
 
-func _shot_targets(shooter: Player, displayed := false) -> Array[Dictionary]:
+func _shot_targets(shooter: Player, displayed: bool, pose_tick: float) -> Array[Dictionary]:
 	var targets: Array[Dictionary] = []
 	for child in players.get_children():
 		var victim := child as Player
 		if not victim or victim == shooter or victim.is_queued_for_deletion():
 			continue
 		var peer := str(victim.name).to_int()
-		var frame := victim.pose.frame() if displayed else _current_frame(peer, victim)
-		targets.append({"peer": peer, "mask": victim.limb_mask, "frame": frame})
+		var rewound := false
+		var frame: Array[Transform3D] = []
+		if displayed or (shooter.is_multiplayer_authority() and victim.posture == Player.Posture.UPRIGHT):
+			frame = victim.pose.frame()
+		elif peer == 1 and victim.posture == Player.Posture.UPRIGHT:
+			frame = _host_pose_at(victim, pose_tick)
+			rewound = not frame.is_empty()
+		if frame.is_empty():
+			frame = _current_frame(peer, victim)
+		targets.append({"peer": peer, "mask": victim.limb_mask, "frame": frame, "rewound": rewound})
 	return targets
 
 
 # Run the same geometry test against the pose displayed on the shooting peer.
 # This probe runs during physics processing and never applies damage or cues.
-func log_shot_view(shooter: Player, eye: Vector3, muzzle: Vector3, aim: Vector3, profile: Dictionary) -> void:
-	var targets := _shot_targets(shooter, true)
+func log_shot_view(shooter: Player, eye: Vector3, muzzle: Vector3, aim: Vector3, profile: Dictionary,
+		shot_id: int, pose_tick: float) -> void:
+	var targets := _shot_targets(shooter, true, pose_tick)
 	var shot := Projectile.trace(get_world_3d().direct_space_state, targets, eye, muzzle, aim, profile)
-	_log_shot_trace("display_trace", shooter, eye, aim, targets, shot)
+	_log_shot_trace("display_trace", shooter, eye, aim, targets, shot, shot_id, pose_tick)
 
 
-func _log_shot_trace(event: String, shooter: Player, eye: Vector3, aim: Vector3, targets: Array[Dictionary], shot: Dictionary) -> void:
+func _log_shot_trace(event: String, shooter: Player, eye: Vector3, aim: Vector3, targets: Array[Dictionary],
+		shot: Dictionary, shot_id: int, pose_tick: float) -> void:
 	var poses: Array[Dictionary] = []
 	for target in targets:
 		var pilot := _pilot(target.peer)
 		var torso: Transform3D = target.frame[Limbs.Part.TORSO]
 		poses.append({"peer": target.peer, "life": pilot.arena_life, "posture": pilot.posture,
-			"mask": target.mask, "speed": pilot.net_speed, "displayed_root": pilot.global_position,
+			"mask": target.mask, "speed": pilot.net_speed, "displayed_root": pilot.global_position, "rewound": target.rewound,
 			"replicated_root": pilot.net_position, "sampled_torso": torso.origin})
 	var contact: Dictionary = shot.hit
 	log_hit_event(event, {"shooter": str(shooter.name).to_int(), "life": shooter.arena_life,
-		"targets": poses, "eye": eye, "aim": aim, "muzzle": shot.muzzle, "direction": shot.direction,
+		"shot_id": shot_id, "pose_tick": pose_tick, "targets": poses, "eye": eye, "aim": aim, "muzzle": shot.muzzle, "direction": shot.direction,
 		"wall": shot.surface.get("position"), "target": contact.get("peer"), "part": contact.get("part"),
 		"contact": contact.get("world"), "impact_id": contact.get("id")})
 
@@ -507,10 +564,12 @@ func _point_impact(hit: Dictionary, profile: Dictionary, distance: float) -> voi
 		_make_critical(peer, victim, book)
 	if book.critical:
 		force_down = true
-	apply_hit(victim, hit.world, impulse, contacts, 0.0, force_down)
+	var current_point: Vector3 = _current_frame(peer, victim)[part] * Vector3(hit.entry)
+	apply_hit(victim, current_point, impulse, contacts, 0.0, force_down)
 	var record := {"id": hit.id, "profile": hit.profile, "part": part, "entry": hit.entry,
 		"inner": hit.inner, "exit": hit.exit, "outer": hit.outer, "result": hit.result,
-		"energy": hit.energy, "remaining": hit.remaining, "direction": direction}
+		"energy": hit.energy, "remaining": hit.remaining, "direction": direction,
+		"shooter": hit.shooter, "shot_id": hit.shot_id}
 	point_damage.rpc(peer, victim.arena_life, record, impulse)
 	_send_vitals(peer, book)
 
@@ -624,6 +683,7 @@ func point_damage(peer_id: int, life: int, record: Dictionary, impulse: Vector3)
 	var victim := _pilot(peer_id)
 	if log_hits:
 		log_hit_event("impact_report", {"target": peer_id, "life": life, "impact_id": record.id,
+			"shooter": record.shooter, "shot_id": record.shot_id,
 			"part": record.part, "current_life": victim != null and victim.arena_life == life})
 	if victim and victim.arena_life == life:
 		victim.punctures.record(record, victim.pose.parts)

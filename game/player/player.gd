@@ -65,6 +65,7 @@ const AIM_REACH := 60.0
 @export var net_body_epoch := 0
 @export var net_sprinting := false
 @export var net_crouched := false
+@export var net_pose_tick := 0
 # Chosen by the owning peer; every view cleans it with Profile.sanitize.
 @export var net_nickname := ""
 
@@ -93,6 +94,7 @@ var camera: Camera3D
 var pose: PilotPose
 var posture := Posture.UPRIGHT
 var body_epoch := 0
+var displayed_pose_tick := 0.0
 var physical_frame: Array[Transform3D] = []
 var target_frame: Array[Transform3D] = []
 var body_heading := 0.0
@@ -224,6 +226,7 @@ func _physics_process(delta: float) -> void:
 			_set_crouched(net_crouched)
 		return
 
+	net_pose_tick = Engine.get_physics_frames()
 	if posture != Posture.UPRIGHT:
 		net_yaw = look_yaw
 		net_pitch = look_pitch
@@ -429,6 +432,11 @@ func _update_remote_model(delta: float) -> void:
 		return
 	var pose_blend := 1.0 - exp(-14.0 * delta)
 	position = position.lerp(net_position, pose_blend)
+	# Track the time represented by the displayed root with the same blend.
+	if net_pose_tick > 0:
+		if displayed_pose_tick == 0.0:
+			displayed_pose_tick = float(net_pose_tick)
+		displayed_pose_tick = lerpf(displayed_pose_tick, float(net_pose_tick), pose_blend)
 	rotation.y = wrapf(lerp_angle(rotation.y, net_yaw, pose_blend), -PI, PI)
 	display_bank = lerpf(display_bank, clampf(net_bank, -1.0, 1.0), pose_blend)
 	pose.update_pose(delta, net_body_yaw, rotation.y, clampf(net_pitch, -MAX_PITCH, MAX_PITCH),
@@ -549,6 +557,7 @@ func receive_impact(impulse: Vector3, strength: float, echo: Dictionary, use_cha
 func set_body_phase(epoch: int, mode: int, frame: Array[Transform3D], at: Vector3, facing: float) -> void:
 	if epoch < body_epoch:
 		return
+	displayed_pose_tick = 0.0
 	if mode == Posture.UPRIGHT:
 		posture = mode
 		physical_frame.clear()
@@ -767,6 +776,7 @@ func apply_arena_state(mask: int, life: int, held: bool) -> void:
 	charge_selected = held
 	if renewed:
 		arena_life = life
+		displayed_pose_tick = 0.0
 		posture = Posture.UPRIGHT
 		pose.support_locked = false
 		prone_raise = 0.0

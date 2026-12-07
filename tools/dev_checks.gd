@@ -4,6 +4,8 @@ const Lan := preload("res://game/network/lan_discovery.gd")
 const Catalog := preload("res://game/items/item_catalog.gd")
 const Limbs := preload("res://game/player/pilot_limbs.gd")
 const Rig := preload("res://game/player/pilot_ragdoll.gd")
+const Inventory := preload("res://game/items/room_inventory.gd")
+const HIT_CASE_COUNT := 5
 var failures := 0
 
 
@@ -27,6 +29,7 @@ func run() -> void:
 	expect(Lan.is_compatible(Lan.wire_version()), "current wire version")
 	expect(Lan.is_compatible("0.15.99+net." + Lan.GAMEPLAY_PROTOCOL), "same protocol, another release")
 	expect(not Lan.is_compatible("0.15.0-alpha.5"), "legacy version is not a protocol")
+	expect(not Lan.is_compatible("0.15.0-alpha.6+net.1"), "old shot protocol rejected")
 	expect(not Lan.is_compatible("0.15.0+net.999"), "different protocol rejected")
 	var browser := Lan.new()
 	expect(browser._receive_room("roomlink/2|0123456789abcdef|1|" + Lan.wire_version(), "127.0.0.1", 1), "discovery response parses")
@@ -121,15 +124,17 @@ func hit_cases(game: Node, host: bool) -> void:
 		expect(false, "hit diagnostics are ready on both peers")
 		return
 	press(game, &"inventory_slot_2")
-	for index in range(6):
-		var shooter := host == (index < 3)
-		var scenario := index % 3
+	for index in range(HIT_CASE_COUNT * 2):
+		var shooter := host == (index < HIT_CASE_COUNT)
+		var scenario := index % HIT_CASE_COUNT
+		var walking := scenario in [1, 2, 4]
 		var marker := folder.path_join("shot_%d" % index)
 		var layout := PackedVector3Array()
-		if scenario == 2:
-			layout = PackedVector3Array([Vector3(-0.95, 1, 1), Vector3(2, 2, 0.35)])
+		if scenario == 2 or scenario == 3:
+			var wall_x := -0.95 if scenario == 2 else 0.0
+			layout = PackedVector3Array([Vector3(wall_x, 1, 1), Vector3(2, 2, 0.35)])
 		game.room.set_cover(layout)
-		local.global_position = Vector3(0, 0.03, 3.8) if shooter else Vector3(-1.35 if scenario else 0.0, 0.03, -3.8)
+		local.global_position = Vector3(0, 0.03, 3.8) if shooter else Vector3(-1.35 if walking else 0.0, 0.03, -3.8)
 		local.velocity = Vector3.ZERO
 		local.look_yaw = 0.0
 		local.look_pitch = 0.0
@@ -137,8 +142,14 @@ func hit_cases(game: Node, host: bool) -> void:
 		if not await rendezvous(marker + "_ready", host):
 			expect(false, "both peers reached case %d" % index)
 			return
+		if host and index == 0:
+			var latest: int = game.arena.host_pose_history.back().tick
+			expect(not game.arena._host_pose_at(local, latest).is_empty(), "current-life pose retained")
+			expect(game.arena._host_pose_at(local, latest - 60).is_empty(), "expired pose ignored")
+			expect(game.arena._host_pose_at(local, latest + 60).is_empty(), "future pose ignored")
+			expect(game.arena._host_pose_at(local, NAN).is_empty(), "invalid pose ignored")
 		if shooter:
-			if scenario > 0:
+			if walking:
 				for attempt in range(105):
 					if other.position.x >= 0.13:
 						break
@@ -151,11 +162,29 @@ func hit_cases(game: Node, host: bool) -> void:
 			local.view_yaw = local.look_yaw
 			local.view_pitch = local.look_pitch
 			expect(local.held_phase == Catalog.Phase.READY, "pistol is equipped")
+			var delay_request := scenario == 4 and not host
+			if delay_request:
+				game.inventory.set_physics_process(false)
 			press(game, &"inventory_throw")
-		elif scenario > 0:
+			if delay_request:
+				await create_timer(0.035).timeout
+				game.inventory.set_physics_process(true)
+			if scenario == 0:
+				var request: Dictionary = game.inventory.local_actions.back()
+				await create_timer(0.55).timeout
+				# Replay after the normal cooldown so the ID check has to reject it.
+				if host:
+					game.inventory._apply_action(1, request.life, Inventory.Action.USE, request.slot,
+						request.item, request.look, request.shot_id, request.pose_tick)
+				else:
+					game.inventory.request_action.rpc_id(1, request.life, Inventory.Action.USE, request.slot,
+						request.item, request.look, request.shot_id, request.pose_tick)
+		elif walking:
 			Input.action_press("move_right")
 		await create_timer(1.0).timeout
 		Input.action_release("move_right")
+		if shooter:
+			expect(game.inventory.local_loaded == Catalog.MAGAZINE - scenario - 1, "one round spent per accepted shot")
 		if not await rendezvous(marker + "_done", host):
 			expect(false, "both peers finished case %d" % index)
 			return
