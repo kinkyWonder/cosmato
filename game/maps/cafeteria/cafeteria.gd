@@ -26,23 +26,31 @@ const SPAWNS := [
 ]
 const SPAWN_YAWS := [-1.57080, 2.35619, 0.00000, 3.14159, -1.57080, 2.35619, 0.00000, 3.14159]
 
+const BlastProps := preload("res://game/maps/blast_props.gd")
+var breakables := BlastProps.new()
+
 var cover_layout := PackedVector3Array()
 var cover_states := PackedByteArray()
 
 
 func _ready() -> void:
 	$SkyLight.add_to_group(&"cosmato_quality_shadow")
-	cover_layout = collect_cover()
+	add_child(breakables)
+	for position_yaw: Vector3 in [Vector3(-10.0, -4.25, 0.14), Vector3(10.2, 4.65, -0.16),
+			Vector3(-3.3, 10.1, 0.11), Vector3(3.35, -11.2, -0.13)]:
+		breakables.cafe_crate(Vector3(position_yaw.x, 0.42, position_yaw.y), position_yaw.z)
+	generate_cover()
 
 
 func generate_cover() -> void:
-	cover_layout = collect_cover()
+	cover_layout = breakables.layout
+	cover_states = breakables.states
 
 
-# Cover is part of the map; a layout sent by the host is ignored.
-func set_cover(_layout: PackedVector3Array, _states := PackedByteArray()) -> void:
-	if cover_layout.is_empty():
-		cover_layout = collect_cover()
+func set_cover(_layout: PackedVector3Array, snapshot := PackedByteArray()) -> void:
+	breakables.load_states(snapshot)
+	cover_layout = breakables.layout
+	cover_states = breakables.states
 
 
 func collect_cover() -> PackedVector3Array:
@@ -74,12 +82,13 @@ func spawn_transform(slot: int) -> Transform3D:
 
 
 func active_cover_layout() -> PackedVector3Array:
-	return cover_layout
+	return collect_cover() + breakables.active_layout()
 
 
-func cover_blast_changes(_space: PhysicsDirectSpaceState3D, _origin: Vector3) -> Array[Vector2i]:
-	return []
+func cover_blast_changes(space: PhysicsDirectSpaceState3D, origin: Vector3) -> Array[Vector2i]:
+	return breakables.blast_changes(space, origin)
 
 
-func apply_cover_change(_id: int, _state: int) -> void:
-	pass
+func apply_cover_change(id: int, state: int) -> void:
+	breakables.apply_change(id, state)
+	cover_states = breakables.states

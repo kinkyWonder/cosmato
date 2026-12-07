@@ -7,6 +7,7 @@ const Punctures := preload("res://game/player/pilot_punctures.gd")
 const Catalog := preload("res://game/items/item_catalog.gd")
 const ItemMotion := preload("res://game/items/item_motion.gd")
 const HeldView := preload("res://game/items/held_item_view.gd")
+const Optic := preload("res://game/player/pilot_optic.gd")
 const Blood := preload("res://game/arena/arena_blood.gd")
 const BlastFeedback := preload("res://game/arena/blast_feedback.gd")
 const PilotPose := preload("res://game/player/pilot_pose.gd")
@@ -79,6 +80,7 @@ const AIM_REACH := 60.0
 var color_id := 0
 var ears_enabled := false
 var headgear_id := -1
+var avatar_id := 0
 var arena_spawn_at := Vector3.ZERO
 var arena_spawn_yaw := 0.0
 var limb_mask := 0
@@ -112,6 +114,7 @@ var settled_body := false
 var stagger := Vector2.ZERO
 var camera_return := 0.0
 var held_view: HeldView
+var optic: Optic
 var held_kind := Catalog.Kind.NONE
 var held_phase := Catalog.Phase.EMPTY
 var held_age := 0.0
@@ -176,7 +179,7 @@ var display_bank := 0.0
 
 
 func _ready() -> void:
-	model = Models.build(color_id, ears_enabled, headgear_id)
+	model = Models.build(color_id, ears_enabled, headgear_id, avatar_id)
 	add_child(model)
 	add_child(punctures)
 	var local := is_multiplayer_authority()
@@ -203,7 +206,9 @@ func _ready() -> void:
 	camera.make_current()
 	held_view = HeldView.new()
 	camera.add_child(held_view)
-	held_view.build(color_id)
+	held_view.build(color_id, avatar_id)
+	optic = Optic.new()
+	add_child(optic)
 	set_base_fov(base_fov)
 	blast_feedback = BlastFeedback.new()
 	add_child(blast_feedback)
@@ -619,9 +624,10 @@ func _update_camera(delta: float) -> void:
 	_place_camera(delta)
 
 
-# Vertical FOV for the current sight blend: aiming narrows the chosen angle by 9°.
+# Only unscoped items use the older camera narrowing. A rifle scope zooms its glass only.
 func aimed_fov() -> float:
-	return maxf(24.0, base_fov - AIM_NARROWING * sight_weight - shock_fov)
+	var narrowing := 0.0 if Catalog.has_scope(held_kind) else AIM_NARROWING * sight_weight
+	return maxf(24.0, base_fov - narrowing - shock_fov)
 
 
 func _update_shock_fov(delta: float) -> void:
@@ -694,6 +700,11 @@ func wants_item_sight() -> bool:
 		and held_phase == Catalog.Phase.READY and Controls.held("weapon_aim")
 
 
+func head_concussion() -> void:
+	if camera and blast_feedback:
+		blast_feedback.begin_head_impact()
+
+
 func point_flinch(impulse: Vector3) -> void:
 	if pose and posture == Posture.UPRIGHT:
 		var body_local := Basis(Vector3.UP, net_body_yaw).inverse() * impulse
@@ -738,9 +749,19 @@ func _update_held(delta: float) -> void:
 		# First-person hands only; in third person the body model shows the item.
 		var first_person := not third_person and boom_weight < 0.5
 		if first_person and traversal != Traversal.Mode.NONE:
+			optic.deactivate()
 			held_view.present_traversal(traversal, traversal_age, limb_mask)
 			return
-		held_view.present(held_kind, _sway_hands(view, delta), hand, has_two_hands(), show_item and first_person, held_phase, held_age, kick, held_magazine)
+		var scoped := Catalog.has_scope(held_kind)
+		var scoped_first_person := first_person and scoped
+		var hands := Optic.align_view(view, sight_weight, Catalog.RIFLE_SIGHT_GRIP) if scoped_first_person else view
+		held_view.present(held_kind, _sway_hands(hands, delta), hand, has_two_hands(), show_item and first_person, held_phase, held_age, kick, held_magazine)
+		if scoped_first_person:
+			held_view.set_optic_stock_visible(sight_weight < 0.64)
+		if scoped_first_person and show_item and aiming and sight_weight > 0.70:
+			optic.present(camera, held_view.item, shot_eye(), aim_look(), smoothstep(0.70, 0.93, sight_weight))
+		else:
+			optic.deactivate()
 
 
 

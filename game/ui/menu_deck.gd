@@ -3,7 +3,8 @@ extends Control
 signal tab_changed(tab: int)
 signal room_picked(room_id: String)
 signal play_requested(room_id: String)
-signal appearance_changed(color: int, headgear: int)
+signal loadout_changed(value: Dictionary)
+signal appearance_changed(color: int, headgear: int, avatar: int)
 
 const Maps := preload("res://game/maps/map_catalog.gd")
 const Chrome := preload("res://game/ui/menu_chrome.gd")
@@ -11,6 +12,7 @@ const Models := preload("res://game/player/models.gd")
 const Stage := preload("res://game/ui/menu_stage.gd")
 const Discovery := preload("res://game/network/lan_discovery.gd")
 const Sound := preload("res://game/audio/room_sound.gd")
+const Catalog := preload("res://game/items/item_catalog.gd")
 const HEADGEAR := ["Базовый", "Ушки", "Кепка", "Гарнитура", "Капюшон"]
 
 var stage: Node3D
@@ -37,6 +39,9 @@ var settings_sidebar: VBoxContainer
 var settings_nav: Array[Button] = []
 var color_buttons: Array[Button] = []
 var headgear_buttons: Array[Button] = []
+var avatar_buttons: Array[Button] = []
+var loadout_buttons: Array[Button] = []
+var selected_loadout := Catalog.DEFAULT_LOADOUT.duplicate()
 var row_buttons: Dictionary[String, Button] = {}
 var room_nodes: Dictionary[String, PanelContainer] = {}
 var status: Label
@@ -157,10 +162,19 @@ func _build_gear() -> void:
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_theme_constant_override("separation", 14)
 	gear_page.add_child(box)
-	var title := Chrome.label("Кастомизация космонавта", 26)
+	var title := Chrome.label("Кастомизация персонажа", 26)
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(title)
-	var suits := _gear_block(box, "Цвет костюма")
+	var avatars := _gear_block(box, "Персонаж")
+	for index in range(Models.AVATAR_COUNT):
+		var button := Chrome.button(Models.AVATARS[index], false, 52)
+		button.custom_minimum_size.x = 110
+		button.pressed.connect(func():
+			Sound.ui_click()
+			appearance_changed.emit(_picked_color(), _picked_headgear(), index))
+		avatars.add_child(button)
+		avatar_buttons.append(button)
+	var suits := _gear_block(box, "Цвет")
 	for index in range(Models.COLORS.size()):
 		var button := Chrome.button(Models.COLOR_NAMES[index], false, 52)
 		button.tooltip_text = Models.COLOR_NAMES[index]
@@ -168,7 +182,7 @@ func _build_gear() -> void:
 		button.set_meta("suit_color", Models.COLORS[index])
 		button.pressed.connect(func():
 			Sound.ui_click()
-			appearance_changed.emit(index, _picked_headgear()))
+			appearance_changed.emit(index, _picked_headgear(), _picked_avatar()))
 		suits.add_child(button)
 		color_buttons.append(button)
 	var hats := _gear_block(box, "Головной убор")
@@ -179,9 +193,58 @@ func _build_gear() -> void:
 		button.add_theme_constant_override("h_separation", 6)
 		button.pressed.connect(func():
 			Sound.ui_click()
-			appearance_changed.emit(_picked_color(), key))
+			appearance_changed.emit(_picked_color(), key, _picked_avatar()))
 		hats.add_child(button)
 		headgear_buttons.append(button)
+	_build_loadout(box)
+
+
+func _build_loadout(parent: VBoxContainer) -> void:
+	var card := Chrome.panel(Color("#303544ce"), 14, 14, Color("#52596f"))
+	parent.add_child(card)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 9)
+	card.add_child(column)
+	column.add_child(Chrome.label("Стартовый комплект", 20))
+	_loadout_row(column, "Основное", "primary", [["Автомат", Catalog.Kind.AUTOMATIC],
+		["Винтовка с оптикой", Catalog.Kind.RIFLE]])
+	_loadout_row(column, "Запасное", "secondary", [["Пистолет", Catalog.Kind.PISTOL],
+		["Компактный ПП", Catalog.Kind.COMPACT]])
+	_loadout_row(column, "Граната", "impulse_only", [["Осколочная", false], ["Импульсная", true]])
+	var help := Chrome.label("Комплект выдаётся при входе и возрождении. Три аптечки всегда в третьем слоте.", 14, Chrome.MUTED)
+	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(help)
+	set_loadout(selected_loadout)
+
+
+func _loadout_row(parent: VBoxContainer, title: String, key: String, choices: Array) -> void:
+	parent.add_child(Chrome.label(title, 15, Chrome.MUTED))
+	var grid := HFlowContainer.new()
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 7)
+	parent.add_child(grid)
+	for item: Array in choices:
+		var option: Variant = item[1]
+		var button := Chrome.button(String(item[0]))
+		button.toggle_mode = true
+		button.set_meta("loadout_key", key)
+		button.set_meta("loadout_option", option)
+		button.pressed.connect(func():
+			Sound.ui_click()
+			var next := selected_loadout.duplicate()
+			next[key] = option
+			set_loadout(next)
+			loadout_changed.emit(selected_loadout.duplicate()))
+		grid.add_child(button)
+		loadout_buttons.append(button)
+
+
+func set_loadout(value: Dictionary) -> void:
+	selected_loadout = Catalog.normalize_loadout(value)
+	for button in loadout_buttons:
+		var selected: bool = selected_loadout[button.get_meta("loadout_key")] == button.get_meta("loadout_option")
+		button.set_pressed_no_signal(selected)
+		Chrome.set_button_style(button, selected)
 
 
 func _helmet_icon(id: int) -> Texture2D:
@@ -348,14 +411,21 @@ func set_linking(locked: bool) -> void:
 		tabs[index].disabled = locked
 
 
-func set_appearance(color: int, headgear: int) -> void:
+func set_appearance(color: int, headgear: int, avatar := 0) -> void:
 	set_meta("selected_color", color)
 	set_meta("selected_headgear", headgear)
-	stage.set_appearance(color, headgear)
+	var choice := Models.normalize_avatar(avatar)
+	set_meta("selected_avatar", choice)
+	stage.set_appearance(color, headgear, choice)
+	for index in range(avatar_buttons.size()):
+		Chrome.set_button_style(avatar_buttons[index], index == choice)
+		avatar_buttons[index].text = ("✓  " if index == choice else "") + Models.AVATARS[index]
 	for index in range(color_buttons.size()):
 		var button := color_buttons[index]
-		var suit := Color(button.get_meta("suit_color")).darkened(0.40)
-		button.text = ("✓  " if index == color else "") + Models.COLOR_NAMES[index]
+		var suit := Models.avatar_color(index, choice).darkened(0.40)
+		var title := Models.avatar_color_name(index, choice)
+		button.text = ("✓  " if index == color else "") + title
+		button.tooltip_text = title
 		button.add_theme_stylebox_override("normal", Chrome.style(suit, Chrome.ACCENT if index == color else Chrome.EDGE, 10, 12.0, 2))
 		button.add_theme_stylebox_override("hover", Chrome.style(suit.lightened(0.10), Chrome.ACCENT, 10, 12.0, 2))
 	for index in range(headgear_buttons.size()):
@@ -368,6 +438,10 @@ func _picked_color() -> int:
 
 func _picked_headgear() -> int:
 	return int(get_meta("selected_headgear", 0))
+
+
+func _picked_avatar() -> int:
+	return int(get_meta("selected_avatar", 0))
 
 
 func fit() -> void:
@@ -387,10 +461,12 @@ func fit() -> void:
 			_style_tab(t, i == tab)
 		t.custom_minimum_size.y = touch_height() if is_touch else 44.0
 		t.add_theme_font_size_override("font_size", 15 if compact else (22 if is_touch else 19))
-	for c in color_buttons:
+	for c in color_buttons + avatar_buttons:
 		c.custom_minimum_size.y = touch_height() if is_touch else 55.0
 	for c in headgear_buttons:
 		c.custom_minimum_size.y = maxf(62.0, touch_height()) if is_touch else 70.0
+	for c in loadout_buttons:
+		c.custom_minimum_size.y = touch_height() if is_touch else 46.0
 	settings_host.custom_minimum_size.y = 110.0
 	settings_tabs.add_theme_constant_override("h_separation", 5 if compact else 9)
 	var left := 10.0 if portrait else clampf(size.x * (0.25 if is_touch else 0.31), 128.0, maxf(128.0, size.x - 420.0))

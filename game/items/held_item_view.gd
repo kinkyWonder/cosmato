@@ -1,5 +1,7 @@
 extends Node3D
 
+const VIEWMODEL_LAYER := preload("res://game/player/pilot_optic.gd").HELD_VIEW_LAYER
+
 const Catalog := preload("res://game/items/item_catalog.gd")
 const Models := preload("res://game/player/models.gd")
 const Motion := preload("res://game/items/item_motion.gd")
@@ -12,15 +14,17 @@ var sleeves: Array[MeshInstance3D] = []
 var forearms: Array[MeshInstance3D] = []
 var hands: Array[MeshInstance3D] = []
 var charge_grips: Array[Node3D] = []
+var optic_stock: Array[Node3D] = []
 
 
-func build(color_id: int) -> void:
-	var color: Color = Models.COLORS[color_id]
+func build(color_id: int, avatar := 0) -> void:
+	var color := Models.avatar_color(color_id, avatar)
+	var glove := Models.DARK if Models.normalize_avatar(avatar) == 0 else color.darkened(0.31)
 	for side in range(2):
 		sleeves.append(Models.capsule(self, 0.048, 0.28, Vector3.ZERO, color))
 		forearms.append(Models.capsule(self, 0.043, 0.27, Vector3.ZERO, color))
-		hands.append(Models.sphere(self, 0.041, Vector3.ZERO, Models.DARK))
-		charge_grips.append(_build_charge_grip(side))
+		hands.append(Models.sphere(self, 0.041, Vector3.ZERO, glove))
+		charge_grips.append(_build_charge_grip(side, glove))
 	_hide_shadows(self)
 
 
@@ -34,6 +38,12 @@ func present(next_kind: int, pose: Transform3D, hand: int, two_hands: bool, visi
 		item = Catalog.build(kind)
 		add_child(item)
 		_hide_shadows(item)
+		optic_stock.clear()
+		if Catalog.has_scope(kind):
+			for part in ["Stock", "ButtPad"]:
+				var mesh := item.get_node_or_null(part) as Node3D
+				if mesh:
+					optic_stock.append(mesh)
 	visible = visible_item and kind != Catalog.Kind.NONE and hand >= 0
 	if not visible:
 		return
@@ -68,17 +78,24 @@ func present(next_kind: int, pose: Transform3D, hand: int, two_hands: bool, visi
 		hands[side].rotation = Vector3.ZERO
 
 
-func _build_charge_grip(side: int) -> Node3D:
+func set_optic_stock_visible(show_stock: bool) -> void:
+	# The local eye moves past these parts during ADS. The world model
+	# still draws them; never let the near-clipped viewmodel cover the scene.
+	for part in optic_stock:
+		part.visible = show_stock
+
+
+func _build_charge_grip(side: int, glove_color: Color) -> Node3D:
 	var sign := side * 2.0 - 1.0
 	var glove := Node3D.new()
 	add_child(glove)
-	var palm := Models.sphere(glove, 0.044, Vector3(0.076 * sign, -0.042, 0.082), Models.DARK)
+	var palm := Models.sphere(glove, 0.044, Vector3(0.076 * sign, -0.042, 0.082), glove_color)
 	palm.scale = Vector3(0.83, 0.60, 1.20)
 	for finger in range(4):
 		var curl := Models.capsule(glove, 0.012, 0.058,
-			Vector3(0.059 * sign, -0.045, 0.111 - finger * 0.021), Models.DARK.lightened(0.13))
+			Vector3(0.059 * sign, -0.045, 0.111 - finger * 0.021), glove_color.lightened(0.13))
 		curl.rotation.z = -1.05 * sign
-	var thumb := Models.capsule(glove, 0.013, 0.065, Vector3(0.074 * sign, 0.019, 0.097), Models.DARK)
+	var thumb := Models.capsule(glove, 0.013, 0.065, Vector3(0.074 * sign, 0.019, 0.097), glove_color)
 	thumb.rotation.z = 0.63 * sign
 	return glove
 
@@ -91,6 +108,7 @@ func _fit(mesh: MeshInstance3D, a: Vector3, b: Vector3, length: float) -> void:
 func _hide_shadows(root: Node3D) -> void:
 	for child in root.find_children("*", "MeshInstance3D", true, false):
 		child.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		child.layers = VIEWMODEL_LAYER
 
 
 func present_traversal(mode: int, age: float, mask: int) -> void:

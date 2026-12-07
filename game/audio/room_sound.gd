@@ -15,14 +15,15 @@ const CLEAR_CUTOFF := 6500.0
 const FOREGROUND_BUS := &"Foreground"
 # name: variants, volume dB, unit size, max distance, random pitch spread, max dB.
 const CUES := {
-	"gunshot": [["gunshot_0", "gunshot_1", "gunshot_2", "gunshot_far"], 1.0, 10.0, 80.0, 0.025, 1.0],
-	"automatic": [["automatic_0", "automatic_1", "automatic_2", "automatic_3", "automatic_far"], -5.0, 12.0, 80.0, 0.018, -5.0],
+	"gunshot": [["gunshot_0", "gunshot_1", "gunshot_2", "gunshot_far"], 0.0, 10.0, 80.0, 0.019, 0.0],
+	"automatic": [["automatic_0", "automatic_1", "automatic_2", "automatic_3", "automatic_far"], -4.5, 12.0, 80.0, 0.015, -4.5],
+	"rifle": [["rifle_0", "rifle_1", "rifle_2", "rifle_far"], -3.0, 13.0, 95.0, 0.016, -2.0],
 	"dry_fire": [["dry_fire"], -6.0, 2.0, 14.0, 0.05, 0.0],
-	"explosion": [["explosion"], 5.0, 16.0, 120.0, 0.025, 5.0],
-	"blast_echo": [["blast_echo"], 0.0, 12.0, 80.0, 0.05, 3.0],
-	"step_walk": [["step_walk_0", "step_walk_1", "step_walk_2", "step_walk_3"], -7.5, 2.6, 26.0, 0.035, -2.0],
-	"step_run": [["step_run_0", "step_run_1", "step_run_2", "step_run_3"], -5.0, 3.2, 32.0, 0.036, 0.0],
-	"step_crouch": [["step_crouch_0", "step_crouch_1", "step_crouch_2", "step_crouch_3"], -13.5, 1.8, 16.0, 0.028, -6.0],
+	"explosion": [["explosion"], 2.5, 16.0, 120.0, 0.015, 2.5],
+	"blast_echo": [["blast_echo"], -2.0, 12.0, 80.0, 0.035, 1.0],
+	"step_walk": [["step_walk_0", "step_walk_1", "step_walk_2", "step_walk_3"], -11.5, 2.6, 26.0, 0.027, -5.0],
+	"step_run": [["step_run_0", "step_run_1", "step_run_2", "step_run_3"], -8.0, 3.2, 32.0, 0.031, -3.0],
+	"step_crouch": [["step_crouch_0", "step_crouch_1", "step_crouch_2", "step_crouch_3"], -17.5, 1.8, 16.0, 0.022, -9.0],
 	"jump": [["jump"], -9.0, 2.5, 20.0, 0.06, -3.0],
 	"land": [["land"], -2.0, 3.0, 30.0, 0.06, 2.0],
 	"mag_release": [["mag_release"], -8.0, 1.8, 14.0, 0.04, -2.0],
@@ -219,7 +220,7 @@ func _play(cue: String, at: Vector3, gain_db: float, local: bool) -> AudioStream
 		return null
 	var variants: Array = spec[0]
 	var camera := get_viewport().get_camera_3d()
-	var is_shot := cue in ["gunshot", "automatic"]
+	var is_shot := cue in ["gunshot", "automatic", "rifle"]
 	var is_step := cue.begins_with("step_") or cue == "land"
 	var far := is_shot and not local and camera != null \
 		and camera.global_position.distance_squared_to(at) >= CLOSE_SHOT_DISTANCE * CLOSE_SHOT_DISTANCE

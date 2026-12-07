@@ -13,6 +13,7 @@ const WRAP := Color("#462c2b")
 @export var settled_pose := Transform3D.IDENTITY
 
 var owner_id := 0
+var impulse_only := false
 var bundle: Node3D
 var spark: MeshInstance3D
 var fuse_players: AudioStreamPlayer3D
@@ -29,7 +30,7 @@ func _ready() -> void:
 	else:
 		contact_monitor = true
 		max_contacts_reported = 4
-	bundle = build_bundle()
+	bundle = build_bundle(impulse_only)
 	add_child(bundle)
 	update_fuse(bundle, remaining)
 	spark = bundle.get_node("Spark")
@@ -84,10 +85,10 @@ func _process(_delta: float) -> void:
 		tween.chain().tween_callback(dot.queue_free)
 
 
-static func build_bundle() -> Node3D:
+static func build_bundle(impulse := false) -> Node3D:
 	var model := Node3D.new()
 	for offset in [Vector2(-0.047, -0.032), Vector2(0.047, -0.032), Vector2(0, 0.045)]:
-		var stick := Models.capsule(model, 0.048, 0.32, Vector3(offset.x, offset.y, 0), RED)
+		var stick := Models.capsule(model, 0.048, 0.32, Vector3(offset.x, offset.y, 0), Color("#47787d") if impulse else RED)
 		stick.rotation.x = PI * 0.5
 	for z in [-0.074, 0.071]:
 		Models.box(model, Vector3(0.198, 0.065, 0.036), Vector3(0, -0.025, z), WRAP)

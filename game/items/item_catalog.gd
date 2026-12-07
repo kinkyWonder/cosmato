@@ -1,6 +1,6 @@
 extends RefCounted
 
-enum Kind { NONE, DYNAMITE, PISTOL, AUTOMATIC, MEDKIT }
+enum Kind { NONE, DYNAMITE, PISTOL, AUTOMATIC, MEDKIT, RIFLE, COMPACT }
 enum Phase { EMPTY, DRAW, READY, HOLSTER, DROP, RELOAD, THROW_WINDUP, THROW_LIT, THROW_RECOVER, HEAL }
 
 const Models := preload("res://game/player/models.gd")
@@ -25,6 +25,12 @@ const AUTOMATIC_INTERVAL := 7.0 / 60.0
 const AUTOMATIC_CAMERA_KICK := 0.88
 const AUTOMATIC_MAGAZINE := 24
 const AUTOMATIC_MUZZLE := Vector3(0, 0.040, -0.472)
+const RIFLE_MUZZLE := Vector3(0, 0.024, -0.795)
+const RIFLE_MAGAZINE_ANCHOR := Vector3(0, -0.040, -0.090)
+const RIFLE_SIGHT_GRIP := Vector3(0, -0.078, -0.225)
+const RIFLE_INTERVAL := 0.65
+const COMPACT_SCALE := Vector3(0.94, 0.90, 0.72)
+const DEFAULT_LOADOUT := {"primary": Kind.AUTOMATIC, "secondary": Kind.PISTOL, "impulse_only": false}
 const THROW_WINDUP_TIME := 0.20
 const THROW_LIT_TIME := 0.35
 const THROW_RECOVER_TIME := 0.38
@@ -37,21 +43,60 @@ const SIGHT_DEPTH := 0.37
 const EQUIPMENT_ART := {
 	Kind.PISTOL: "res://assets/equipment/Cosmato-Pistol.glb",
 	Kind.AUTOMATIC: "res://assets/equipment/Cosmato-Automatic.glb",
+	Kind.RIFLE: "res://assets/equipment/Cosmato-Rifle.glb",
+	Kind.COMPACT: "res://assets/equipment/Cosmato-Automatic.glb",
 }
 
 static var equipment_scenes: Dictionary[int, PackedScene] = {}
 
 
+static func normalize_loadout(value: Variant) -> Dictionary:
+	var source: Dictionary = value if value is Dictionary else {}
+	var primary: Variant = source.get("primary", Kind.AUTOMATIC)
+	var secondary: Variant = source.get("secondary", Kind.PISTOL)
+	var impulse: Variant = source.get("impulse_only", false)
+	return {
+		"primary": Kind.RIFLE if primary is int and primary == Kind.RIFLE else Kind.AUTOMATIC,
+		"secondary": Kind.COMPACT if secondary is int and secondary == Kind.COMPACT else Kind.PISTOL,
+		"impulse_only": impulse is bool and impulse,
+	}
+
+
 static func is_firearm(kind: int) -> bool:
-	return kind == Kind.PISTOL or kind == Kind.AUTOMATIC
+	return kind in [Kind.PISTOL, Kind.AUTOMATIC, Kind.RIFLE, Kind.COMPACT]
+
+
+static func is_automatic(kind: int) -> bool:
+	return kind == Kind.AUTOMATIC or kind == Kind.COMPACT
+
+
+static func has_long_grip(kind: int) -> bool:
+	return is_automatic(kind) or kind == Kind.RIFLE
+
+
+static func has_scope(kind: int) -> bool:
+	return kind == Kind.RIFLE
+
+
+static func muzzle(kind: int) -> Vector3:
+	match kind:
+		Kind.RIFLE:
+			return RIFLE_MUZZLE
+		Kind.AUTOMATIC:
+			return AUTOMATIC_MUZZLE
+		Kind.COMPACT:
+			return AUTOMATIC_MUZZLE * COMPACT_SCALE
+	return MUZZLE
 
 
 static func magazine_size(kind: int) -> int:
-	return AUTOMATIC_MAGAZINE if kind == Kind.AUTOMATIC else MAGAZINE
+	return AUTOMATIC_MAGAZINE if is_automatic(kind) else MAGAZINE
 
 
 static func fire_interval(kind: int) -> float:
-	return AUTOMATIC_INTERVAL if kind == Kind.AUTOMATIC else FIRE_INTERVAL
+	if kind == Kind.RIFLE:
+		return RIFLE_INTERVAL
+	return AUTOMATIC_INTERVAL if is_automatic(kind) else FIRE_INTERVAL
 
 
 static func build(kind: int) -> Node3D:
@@ -69,7 +114,16 @@ static func build(kind: int) -> Node3D:
 	var cosmetic := _build_equipment_art(kind)
 	if cosmetic != null:
 		return cosmetic
-	return _build_automatic() if kind == Kind.AUTOMATIC else _build_pistol()
+	var fallback := _build_automatic() if has_long_grip(kind) else _build_pistol()
+	if kind == Kind.COMPACT:
+		_fit_compact(fallback)
+	elif kind == Kind.RIFLE:
+		var scope := Node3D.new()
+		scope.name = "Scope"
+		scope.position.y = 0.078
+		Models.box(scope, Vector3(0.046, 0.05, 0.29), Vector3(0, 0.018, -0.08), Color("#293744"))
+		fallback.add_child(scope)
+	return fallback
 
 
 static func _build_medkit() -> Node3D:
@@ -117,17 +171,29 @@ static func _build_equipment_art(kind: int) -> Node3D:
 	if item == null:
 		return null
 	var magazine := item.get_node_or_null("Magazine") as Node3D
-	var slide := item.get_node_or_null("Slide") as Node3D
+	var slide := item.get_node_or_null("Bolt" if kind == Kind.RIFLE else "Slide") as Node3D
 	if magazine == null or slide == null:
 		item.free()
 		return null
 	_hide_display_round(magazine)
+	if kind == Kind.COMPACT:
+		_fit_compact(item)
 	var loose := magazine.duplicate() as Node3D
 	loose.name = "LooseMagazine"
-	loose.transform = Transform3D.IDENTITY
+	loose.position = Vector3.ZERO
+	loose.rotation = Vector3.ZERO
 	loose.hide()
 	item.add_child(loose)
 	return item
+
+
+static func _fit_compact(item: Node3D) -> void:
+	for child in item.get_children():
+		if child is Node3D:
+			child.position *= COMPACT_SCALE
+			child.scale *= COMPACT_SCALE
+	# A compact game prop reads differently from the primary at a glance.
+	Models.box(item, Vector3(0.084, 0.019, 0.055), Vector3(0, 0.031, -0.198), Color("#3d796f"))
 
 
 static func _hide_display_round(magazine: Node3D) -> void:
@@ -240,6 +306,8 @@ static func build_magazine(kind := Kind.PISTOL) -> Node3D:
 			item.remove_child(magazine)
 			item.free()
 			magazine.transform = Transform3D.IDENTITY
+			if kind == Kind.COMPACT:
+				magazine.scale = COMPACT_SCALE
 			_hide_display_round(magazine)
 			return magazine
 		item.free()

@@ -39,6 +39,17 @@ func begin(strength: float, echo: Dictionary) -> void:
 	_update_visuals()
 
 
+func begin_head_impact() -> void:
+	# Restart the local head-wound indication rather than stacking effects
+	# across rapid hits. No bright flash; camera shake remains optional.
+	for index in range(pulses.size() - 1, -1, -1):
+		if bool(pulses[index].get("head_impact", false)):
+			pulses.remove_at(index)
+	pulses.append({"age": 0.0, "power": 0.56, "duration": 3.2,
+		"shake": 0.17, "direct": false, "head_impact": true})
+	_update_visuals()
+
+
 static func vision_seconds(strength: float) -> float:
 	var heavy := smoothstep(0.55, 1.0, strength)
 	return lerpf(0.5, BASE_VISION_SECONDS, strength) + (MAX_VISION_SECONDS - BASE_VISION_SECONDS) * heavy

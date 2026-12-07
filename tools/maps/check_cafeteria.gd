@@ -83,10 +83,11 @@ func _run() -> void:
 
 	# cover layout
 	var crates := map.get_node("Cover").get_child_count()
-	_ok(map.cover_layout.size() == crates * 2 and crates > 20, "cover_layout lists %d crates" % crates)
+	var static_layout: PackedVector3Array = map.collect_cover()
+	_ok(static_layout.size() == crates * 2 and crates > 20, "static layout lists %d authored crates" % crates)
 	var bounds := true
-	for i in range(0, map.cover_layout.size(), 2):
-		var c: Vector3 = map.cover_layout[i]
+	for i in range(0, static_layout.size(), 2):
+		var c: Vector3 = static_layout[i]
 		if absf(c.x) > map.HALF_WIDTH or absf(c.z) > map.HALF_DEPTH:
 			bounds = false
 	_ok(bounds, "cover inside map bounds")

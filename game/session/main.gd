@@ -1,5 +1,6 @@
 extends Node
 
+const Catalog := preload("res://game/items/item_catalog.gd")
 const Models := preload("res://game/player/models.gd")
 const Graphics := preload("res://game/ui/render_quality.gd")
 const LanDiscovery := preload("res://game/network/lan_discovery.gd")
@@ -103,6 +104,7 @@ func _ready() -> void:
 	ui.third_person_changed.connect(_set_third_person)
 	ui.nickname_submitted.connect(_set_nickname)
 	ui.appearance_changed.connect(_save_appearance)
+	ui.loadout_changed.connect(_save_loadout)
 	ui.theme_changed.connect(_set_mobile_theme)
 	ui.chat_view.submitted.connect(_send_chat)
 	ui.touch_settings_changed.connect(_set_touch_settings)
@@ -331,9 +333,9 @@ func _host_room(color_id: int, selected_map := Maps.DEFAULT, capacity := 2, unli
 		push_warning("LAN discovery port unavailable; direct IP still works.")
 	session = Session.HOST
 	multiplayer.multiplayer_peer = peer
-	var player := spawner.spawn(_spawn_data(1, 0, color_id, ui.selected_headgear, nickname))
+	var player := spawner.spawn(_spawn_data(1, 0, color_id, ui.selected_headgear, nickname, ui.selected_avatar))
 	arena.track_spawn(player)
-	inventory.add_player(1, 0)
+	inventory.add_player(1, 0, ui.selected_loadout)
 	_enter_game(player)
 
 
@@ -396,10 +398,10 @@ func _free_guest_seat() -> int:
 	return -1
 
 
-func _spawn_data(peer_id: int, slot: int, color_id: int, headgear: int, guest_name: String) -> Dictionary:
+func _spawn_data(peer_id: int, slot: int, color_id: int, headgear: int, guest_name: String, avatar := 0) -> Dictionary:
 	var placement := _spawn_transform(slot)
 	return {"peer_id": peer_id, "slot": slot, "color_id": color_id, "headgear": headgear,
-		"nickname": guest_name, "position": placement.origin, "yaw": placement.basis.get_euler().y}
+		"nickname": guest_name, "avatar": Models.normalize_avatar(avatar), "position": placement.origin, "yaw": placement.basis.get_euler().y}
 
 
 func _spawn_transform(slot: int) -> Transform3D:
@@ -447,11 +449,13 @@ func _connect_to_room(address: String, color_id: int) -> void:
 
 func _request_spawn() -> void:
 	if session == Session.JOINING:
-		register_guest.rpc_id(1, guest_color, LanDiscovery.wire_version(), guest_headgear, nickname)
+		register_guest.rpc_id(1, guest_color, LanDiscovery.wire_version(), guest_headgear, nickname,
+			ui.selected_avatar, ui.selected_loadout)
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func register_guest(color_id: int, client_version: String, headgear := 0, guest_name := "") -> void:
+func register_guest(color_id: int, client_version: String, headgear := 0, guest_name := "",
+		avatar := 0, loadout: Variant = {}) -> void:
 	if session != Session.HOST:
 		return
 	var peer_id := multiplayer.get_remote_sender_id()
@@ -465,7 +469,8 @@ func register_guest(color_id: int, client_version: String, headgear := 0, guest_
 		room_unavailable.rpc_id(peer_id)
 		return
 	admissions[peer_id] = {"slot": slot, "color": clampi(color_id, 0, Models.COLOR_NAMES.size() - 1),
-		"headgear": clampi(headgear, 0, Models.HEADGEAR_COUNT - 1), "nickname": Profile.sanitize(guest_name)}
+		"headgear": clampi(headgear, 0, Models.HEADGEAR_COUNT - 1), "nickname": Profile.sanitize(guest_name),
+		"avatar": Models.normalize_avatar(avatar), "loadout": Catalog.normalize_loadout(loadout)}
 	prepare_room.rpc_id(peer_id, map_id, max_players, inventory.infinite_magazines)
 
 
@@ -492,11 +497,11 @@ func room_ready() -> void:
 	# Capture cover at admission, not when the request arrived, so the joining
 	# client gets any gameplay updates occurring while its map was loading.
 	receive_cover.rpc_id(peer_id, room.cover_layout, room.cover_states)
-	var player := spawner.spawn(_spawn_data(peer_id, pending.slot, pending.color, pending.headgear, pending.nickname))
+	var player := spawner.spawn(_spawn_data(peer_id, pending.slot, pending.color, pending.headgear, pending.nickname, pending.avatar))
 	if not player:
 		room_unavailable.rpc_id(peer_id)
 		return
-	inventory.add_player(peer_id, pending.slot)
+	inventory.add_player(peer_id, pending.slot, pending.loadout)
 	arena.track_spawn(player)
 	arena.send_roster(peer_id)
 	inventory.send_roster(peer_id)
@@ -529,6 +534,7 @@ func _make_player(data: Dictionary) -> Node:
 	player.color_id = data.color_id
 	player.headgear_id = clampi(int(data.get("headgear", 0)), 0, Models.HEADGEAR_COUNT - 1)
 	player.ears_enabled = player.headgear_id == 1
+	player.avatar_id = Models.normalize_avatar(int(data.get("avatar", 0)))
 	player.net_nickname = Profile.sanitize(str(data.get("nickname", "")))
 	player.set_meta("seat", slot)
 	if data.has("position"):
@@ -749,7 +755,9 @@ func _load_settings() -> void:
 	ui.set_nickname(nickname)
 	var chosen_color := clampi(int(_stored_float("profile", "suit_color", min(4, Models.COLORS.size() - 1), 0.0, Models.COLORS.size() - 1)), 0, Models.COLORS.size() - 1)
 	var chosen_hat := int(_stored_float("profile", "headgear", 0.0, 0.0, Models.HEADGEAR_COUNT - 1))
-	ui.set_appearance(chosen_color, chosen_hat)
+	var avatar := int(_stored_float("profile", "avatar", 0.0, 0.0, Models.AVATAR_COUNT - 1))
+	ui.set_appearance(chosen_color, chosen_hat, avatar)
+	ui.set_loadout(Catalog.normalize_loadout(settings.get_value("profile", "loadout", {})))
 	ui.set_mobile_theme(mobile.theme)
 	mobile.theme = ui.mobile_theme
 	ui.refresh_bindings()
@@ -783,9 +791,15 @@ func _store_host_defaults(selected_map: String, capacity: int, unlimited: bool) 
 	_save_settings()
 
 
-func _save_appearance(color_id: int, headgear_id: int) -> void:
+func _save_appearance(color_id: int, headgear_id: int, avatar := 0) -> void:
 	settings.set_value("profile", "suit_color", color_id)
 	settings.set_value("profile", "headgear", headgear_id)
+	settings.set_value("profile", "avatar", Models.normalize_avatar(avatar))
+	_save_settings()
+
+
+func _save_loadout(value: Dictionary) -> void:
+	settings.set_value("profile", "loadout", Catalog.normalize_loadout(value))
 	_save_settings()
 
 

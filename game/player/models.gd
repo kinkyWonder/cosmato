@@ -1,6 +1,15 @@
 extends RefCounted
 
 const PilotLeg := preload("res://game/player/pilot_leg.gd")
+const AvatarRig := preload("res://game/player/avatar_rig.gd")
+const AVATAR_SCENES := [
+	preload("res://assets/avatars/Cosmato-Astronaut.glb"),
+	preload("res://assets/avatars/Cosmato-Alien.glb"),
+]
+const AVATAR_COUNT := 2
+const AVATARS := ["Космонавт", "Пришелец"]
+const ALIEN_COLOR_NAMES := ["Зелёный", "Мятный", "Оливковый", "Сланцевый", "Светлый", "Сиреневый"]
+const ALIEN_COLORS := [Color("#80ae63"), Color("#74a996"), Color("#a49d59"), Color("#808a91"), Color("#bacabb"), Color("#947fb1")]
 
 const COLOR_NAMES := ["Оранжевый", "Голубой", "Оливковый", "Серый", "Белый", "Сиреневый"]
 const COLORS := [Color("#cf7e49"), Color("#679cb8"), Color("#8d9560"), Color("#a3a4a8"), Color("#ded7ce"), Color("#8973b3")]
@@ -8,9 +17,23 @@ const HEADGEAR_COUNT := 5
 const DARK := Color("#24272d")
 
 
-static func build(color_id: int, ears_enabled := false, headgear := -1) -> Node3D:
+static func normalize_avatar(avatar: int) -> int:
+	return clampi(avatar, 0, AVATAR_COUNT - 1)
+
+
+static func avatar_color(color_id: int, avatar: int) -> Color:
+	var colors: Array = COLORS if normalize_avatar(avatar) == 0 else ALIEN_COLORS
+	return colors[clampi(color_id, 0, colors.size() - 1)]
+
+
+static func avatar_color_name(color_id: int, avatar: int) -> String:
+	var names: Array = COLOR_NAMES if normalize_avatar(avatar) == 0 else ALIEN_COLOR_NAMES
+	return names[clampi(color_id, 0, names.size() - 1)]
+
+
+static func build(color_id: int, ears_enabled := false, headgear := -1, avatar := 0) -> Node3D:
 	var model := Node3D.new()
-	var suit: Color = COLORS[clampi(color_id, 0, COLORS.size() - 1)]
+	var suit := avatar_color(color_id, avatar)
 	var trim := suit.darkened(0.26)
 	var webbing := Color("#343c40")
 	var hips := _pivot(model, "Hips", Vector3(0, 0.79, 0))
@@ -84,6 +107,21 @@ static func build(color_id: int, ears_enabled := false, headgear := -1) -> Node3
 		_ellipsoid(boot, Vector3(0.194, 0.144, 0.265), Vector3(0, -0.044, -0.042), DARK)
 		box(boot, Vector3(0.183, 0.023, 0.235), Vector3(0, -0.117, -0.050), webbing)
 		box(boot, Vector3(0.137, 0.022, 0.020), Vector3(0, -0.064, -0.159), trim)
+	var driver := AvatarRig.new()
+	if driver.configure(model, AVATAR_SCENES[normalize_avatar(avatar)], suit):
+		# Preserve the existing pivots and ragdoll/gameplay anchors. They are
+		# not visually rendered except for the chosen hat accessory.
+		for child in model.find_children("*", "MeshInstance3D", true, false):
+			var mesh := child as MeshInstance3D
+			var cursor := mesh.get_parent()
+			while cursor != null and cursor != model and not String(cursor.name) in ["Ears", "Cap", "Headset", "Hood"]:
+				cursor = cursor.get_parent()
+			if cursor == model or cursor == null:
+				mesh.layers = 0
+				mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		model.add_child(driver)
+	else:
+		driver.free()
 	return model
 
 

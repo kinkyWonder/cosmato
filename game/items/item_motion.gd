@@ -38,6 +38,8 @@ static func carry(kind: int, phase: int, age: float, hand: int, stride: float,
 	var advance := Catalog.eased(age / Catalog.DROP_TIME) if phase == Catalog.Phase.DROP else 0.0
 	var focus := smoothstep(0.0, 1.0, aim) * weight if Catalog.is_firearm(kind) else 0.0
 	var sight := Vector3(SIGHT.x, SIGHT.y, -PISTOL_EYE_RELIEF) if kind == Catalog.Kind.PISTOL else SIGHT
+	if Catalog.has_scope(kind):
+		sight = Catalog.RIFLE_SIGHT_GRIP
 	var ingress := sin(focus * PI)
 	var base := rest.lerp(up, weight).lerp(sight, focus)
 	base += Vector3(0.025 * side, -0.023, 0.024) * ingress
@@ -49,7 +51,7 @@ static func carry(kind: int, phase: int, age: float, hand: int, stride: float,
 	if kind == Catalog.Kind.DYNAMITE:
 		angle += Vector3(0.0, CHARGE_READY_YAW * side, -0.18 * side)
 	if Catalog.is_firearm(kind):
-		var automatic := kind == Catalog.Kind.AUTOMATIC
+		var automatic := Catalog.has_long_grip(kind)
 		match phase:
 			Catalog.Phase.DRAW:
 				var p := clampf(age / Catalog.DRAW_TIME, 0.0, 1.0)
@@ -136,15 +138,19 @@ static func arm_targets(pose: Transform3D, kind: int, hand: int,
 		var wrap := sin(age * TAU * 1.15) * smoothstep(0.3, 0.75, age) if phase == Catalog.Phase.HEAL else 0.0
 		return [pose * Vector3(0.030 * side, -0.028, 0.028),
 			pose * Vector3((-0.076 + wrap * 0.030) * side, 0.010 + wrap * 0.026, -0.008)]
-	var automatic := kind == Catalog.Kind.AUTOMATIC
+	var automatic := Catalog.has_long_grip(kind)
 	var rest := AUTO_SUPPORT_GRIP if automatic else SUPPORT_GRIP
+	if kind == Catalog.Kind.RIFLE:
+		rest = Vector3(-0.027, -0.035, -0.224)
+	elif kind == Catalog.Kind.COMPACT:
+		rest *= Catalog.COMPACT_SCALE
 	var support := Vector3(rest.x * side, rest.y, rest.z)
 	if phase == Catalog.Phase.RELOAD:
 		var mag_grip := Vector3(-0.026 * side, -0.022, 0.019) if automatic else Vector3(-0.029 * side, -0.016, 0.021)
 		var stage := Catalog.RELOAD_INSERT
 		if age < 0.31:
 			var release := smoothstep(0.07, 0.31, age)
-			support = support.lerp(MAG_SEAT + mag_grip, release)
+			support = support.lerp(_magazine_seat(kind) + mag_grip, release)
 			support += Vector3(-0.042 * side, -0.040, 0.024) * sin(release * PI)
 		elif age < stage:
 			support = magazine_position(age, side, kind) + mag_grip
@@ -153,7 +159,7 @@ static func arm_targets(pose: Transform3D, kind: int, hand: int,
 			var grab := smoothstep(stage + 0.025, 1.16, age)
 			var return_to_grip := smoothstep(1.20, Catalog.RELOAD_TIME, age)
 			lever.z += _pulse(age, 1.13, 1.22, 1.33) * 0.041
-			support = (MAG_SEAT + mag_grip).lerp(lever, grab).lerp(support, return_to_grip)
+			support = (_magazine_seat(kind) + mag_grip).lerp(lever, grab).lerp(support, return_to_grip)
 	elif phase == Catalog.Phase.DRAW:
 		var close := smoothstep(0.0, Catalog.DRAW_TIME * (0.94 if automatic else 0.81), age)
 		var waiting := Vector3(-0.12 * side, -0.13, 0.038)
@@ -162,26 +168,35 @@ static func arm_targets(pose: Transform3D, kind: int, hand: int,
 
 
 static func magazine_position(age: float, side: float, kind := Catalog.Kind.PISTOL) -> Vector3:
-	var automatic := kind == Catalog.Kind.AUTOMATIC
+	var automatic := Catalog.has_long_grip(kind)
 	var pocket := Vector3(-0.18 * side, -0.23, -0.005) if automatic else Vector3(-0.17 * side, -0.19, -0.031)
-	var clear := MAG_SEAT + Vector3(-0.035 * side, -0.081, 0.030)
+	var seat := _magazine_seat(kind)
+	var clear := seat + Vector3(-0.035 * side, -0.081, 0.030)
 	if age < 0.58:
 		var remove := smoothstep(0.31, Catalog.RELOAD_EJECT, age)
-		return MAG_SEAT.lerp(clear, remove).lerp(pocket, smoothstep(Catalog.RELOAD_EJECT, 0.58, age))
+		return seat.lerp(clear, remove).lerp(pocket, smoothstep(Catalog.RELOAD_EJECT, 0.58, age))
 	var fetch := smoothstep(0.62, 0.88, age)
 	var align := smoothstep(0.88, Catalog.RELOAD_INSERT, age)
-	return pocket.lerp(clear, fetch).lerp(MAG_SEAT, align)
+	return pocket.lerp(clear, fetch).lerp(seat, align)
+
+
+static func _magazine_seat(kind: int) -> Vector3:
+	if kind == Catalog.Kind.RIFLE:
+		return Catalog.RIFLE_MAGAZINE_ANCHOR
+	return MAG_SEAT * Catalog.COMPACT_SCALE if kind == Catalog.Kind.COMPACT else MAG_SEAT
 
 
 static func move_pistol_parts(item: Node3D, phase: int, age: float, hand: int, kick: float,
 		magazine := Catalog.MAG_LOADED | Catalog.MAG_HAD, kind := Catalog.Kind.PISTOL) -> void:
 	var clip := item.get_node_or_null("Magazine") as Node3D
 	var loose := item.get_node_or_null("LooseMagazine") as Node3D
-	var slide := item.get_node_or_null("Slide") as Node3D
+	var slide := item.get_node_or_null("Bolt" if kind == Catalog.Kind.RIFLE else "Slide") as Node3D
+	if slide == null and kind == Catalog.Kind.RIFLE:
+		slide = item.get_node_or_null("Slide") as Node3D
 	if not clip or not slide or not loose:
 		return
 	var reloading := phase == Catalog.Phase.RELOAD
-	var automatic := kind == Catalog.Kind.AUTOMATIC
+	var automatic := Catalog.has_long_grip(kind)
 	var had := magazine & Catalog.MAG_HAD != 0
 	if reloading:
 		clip.visible = (age < 0.31 and had) or age >= Catalog.RELOAD_INSERT

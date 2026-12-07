@@ -37,6 +37,7 @@ var _left_arm: Node3D
 var _right_boot: Node3D
 var _color_id := 4
 var _headgear_id := 0
+var _avatar_id := 0
 var _phase := 0.0
 var _last_frame_size := Vector2.ZERO
 var _compact_portrait := false
@@ -57,13 +58,15 @@ func _ready() -> void:
 	_rebuild_pilot()
 
 
-func set_appearance(color: int, headgear: int) -> void:
+func set_appearance(color: int, headgear: int, avatar := 0) -> void:
 	var next_color := clampi(color, 0, Models.COLORS.size() - 1)
 	var next_headgear := clampi(headgear, 0, Models.HEADGEAR_COUNT - 1)
-	if _color_id == next_color and _headgear_id == next_headgear and is_instance_valid(_pilot):
+	var next_avatar := Models.normalize_avatar(avatar)
+	if _color_id == next_color and _headgear_id == next_headgear and _avatar_id == next_avatar and is_instance_valid(_pilot):
 		return
 	_color_id = next_color
 	_headgear_id = next_headgear
+	_avatar_id = next_avatar
 	if is_node_ready():
 		_rebuild_pilot()
 
@@ -111,7 +114,7 @@ func _rebuild_pilot() -> void:
 	if is_instance_valid(_pilot):
 		remove_child(_pilot)
 		_pilot.queue_free()
-	_pilot = Models.build(_color_id, _headgear_id == 1, _headgear_id)
+	_pilot = Models.build(_color_id, _headgear_id == 1, _headgear_id, _avatar_id)
 	_pilot.name = "SeatedPilot"
 	add_child(_pilot)
 	_pilot.position = Vector3(0.0, 0.0, -0.19)
@@ -141,6 +144,9 @@ func _rebuild_pilot() -> void:
 		var sleeve := thigh.get_node("SleeveRig") as Skeleton3D
 		sleeve.set_bone_pose_rotation(PilotLeg.SHIN_BONE, knee.quaternion)
 	_head.rotation.y = -0.13
+	var imported := _pilot.get_node_or_null("AvatarRig")
+	if imported:
+		imported.sync_pose(0.0)
 
 
 func _build_lights() -> void:

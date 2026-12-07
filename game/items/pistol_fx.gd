@@ -120,6 +120,7 @@ static func impact_mark(parent: Node3D, at: Vector3, normal: Vector3) -> MeshIns
 	result.global_transform = Transform3D(Basis.looking_at(-face, up).rotated(face, twist), back.position + face * 0.0045)
 	var support := back.collider as Node
 	if is_instance_valid(support):
+		result.set_meta("impact_support", weakref(support))
 		support.tree_exiting.connect(result.queue_free, CONNECT_ONE_SHOT)
 	parent.get_tree().create_timer(50.0).timeout.connect(result.queue_free)
 	return result

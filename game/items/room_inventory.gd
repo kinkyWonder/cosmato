@@ -79,14 +79,16 @@ func enter(player: Player) -> void:
 		_emit_slots()
 
 
-func add_player(peer_id: int, seat := 0) -> void:
+func add_player(peer_id: int, seat := 0, loadout := {}) -> void:
 	equipment[peer_id] = {"wish": 0, "slot": 0, "id": 0, "phase": Catalog.Phase.EMPTY,
-		"left": 0.0, "serial": 0, "aim": false, "cooldown": 0.0, "last_shot": 0, "seat": seat}
+		"left": 0.0, "serial": 0, "aim": false, "cooldown": 0.0, "last_shot": 0, "seat": seat,
+		"loadout": Catalog.normalize_loadout(loadout)}
 	if peer_id != 1 and disconnected_guests.has(seat):
 		var disconnected: Dictionary = disconnected_guests[seat]
 		inventories[peer_id] = disconnected.slots
 		equipment[peer_id].spares = disconnected.spares
 		equipment[peer_id].charges_used = disconnected.charges_used
+		equipment[peer_id].life_impulse_only = disconnected.impulse_only
 		disconnected_guests.erase(seat)
 	else:
 		_restore_loadout(peer_id, equipment[peer_id])
@@ -94,53 +96,47 @@ func add_player(peer_id: int, seat := 0) -> void:
 
 func _restore_loadout(peer_id: int, state: Dictionary) -> void:
 	var seat := int(state.seat)
+	var preset: Dictionary = state.loadout
+	var preferred := PackedInt32Array([preset.primary, preset.secondary])
 	var old_slots: PackedInt32Array = inventories.get(peer_id, PackedInt32Array([0, 0, 0]))
 	var slots := PackedInt32Array([0, 0, 0])
-	for index in range(old_slots.size()):
-		var id := old_slots[index]
-		if Catalog.is_firearm(int(items.get(id, {}).get("kind", Catalog.Kind.NONE))):
-			var preferred := index if index < MEDKIT_SLOT and slots[index] == 0 else slots.find(0)
-			if preferred >= 0 and preferred < MEDKIT_SLOT:
-				slots[preferred] = id
-			else:
-				items.erase(id)
-		elif id > 0:
+	for id in old_slots:
+		if id <= 0 or not items.has(id):
+			continue
+		var preferred_slot := preferred.find(int(items[id].kind))
+		if preferred_slot >= 0 and slots[preferred_slot] == 0:
+			slots[preferred_slot] = id
+		else:
 			items.erase(id)
 	for id in world_items.keys():
-		var entry := items[id]
-		if entry.seat != seat:
+		var entry: Dictionary = items.get(id, {})
+		if entry.get("seat", -1) != seat:
 			continue
-		if Catalog.is_firearm(int(entry.kind)):
-			var index := int(entry.slot)
-			if index < 0 or index == MEDKIT_SLOT or slots[index] != 0:
-				index = slots.find(0)
-			if index >= 0 and index != MEDKIT_SLOT:
-				slots[index] = id
-			else:
-				items.erase(id)
+		var preferred_slot := preferred.find(int(entry.kind))
+		if preferred_slot >= 0 and slots[preferred_slot] == 0:
+			slots[preferred_slot] = id
 		else:
 			items.erase(id)
 		world_items[id].queue_free()
 		world_items.erase(id)
-	if slots[0] == 0:
-		slots[0] = _register_item(Catalog.Kind.AUTOMATIC, seat)
-	if slots[1] == 0:
-		slots[1] = _register_item(Catalog.Kind.PISTOL, seat)
-	for id in slots:
-		if id > 0:
-			items[id].ammo = Catalog.magazine_size(items[id].kind)
-			items[id].loaded = true
+	for slot in range(MEDKIT_SLOT):
+		if slots[slot] == 0:
+			slots[slot] = _register_item(preferred[slot], seat)
+		var entry := items[slots[slot]]
+		entry.ammo = Catalog.magazine_size(entry.kind)
+		entry.loaded = true
 	slots[MEDKIT_SLOT] = _register_item(Catalog.Kind.MEDKIT, seat)
 	inventories[peer_id] = slots
-	state.spares = _full_spares()
+	state.spares = _full_spares(preferred)
 	state.charges_used = 0
+	state.life_impulse_only = bool(preset.impulse_only)
 
 
-func _full_spares() -> Dictionary:
-	return {
-		Catalog.Kind.PISTOL: PackedInt32Array([Catalog.MAGAZINE]),
-		Catalog.Kind.AUTOMATIC: PackedInt32Array([Catalog.AUTOMATIC_MAGAZINE]),
-	}
+func _full_spares(kinds: PackedInt32Array) -> Dictionary:
+	var spares := {}
+	for kind in kinds:
+		spares[kind] = PackedInt32Array([Catalog.magazine_size(kind)])
+	return spares
 
 
 func send_roster(peer_id: int) -> void:
@@ -157,7 +153,8 @@ func remove_player(peer_id: int, died: bool) -> void:
 	var state := equipment[peer_id]
 	if died:
 		_restore_loadout(peer_id, state)
-	disconnected_guests[int(state.seat)] = {"slots": inventories[peer_id], "spares": state.spares, "charges_used": state.charges_used}
+	disconnected_guests[int(state.seat)] = {"slots": inventories[peer_id], "spares": state.spares, "charges_used": state.charges_used,
+		"impulse_only": state.life_impulse_only}
 	inventories.erase(peer_id)
 	equipment.erase(peer_id)
 
@@ -274,8 +271,8 @@ func _physics_process(delta: float) -> void:
 		return
 	repeat_fire = maxf(0.0, repeat_fire - delta)
 	if is_instance_valid(local_player) and local_player.input_enabled and local_player.can_use_items() \
-			and local_player.held_kind == Catalog.Kind.AUTOMATIC and local_player.held_phase == Catalog.Phase.READY \
-			and local_kinds[selected_slot] == Catalog.Kind.AUTOMATIC and local_rounds[selected_slot] > 0 \
+			and Catalog.is_automatic(local_player.held_kind) and local_player.held_phase == Catalog.Phase.READY \
+			and local_kinds[selected_slot] == local_player.held_kind and local_rounds[selected_slot] > 0 \
 			and Input.is_action_pressed("inventory_throw") and repeat_fire <= 0.00001:
 		_queue_item_use()
 		repeat_fire = Catalog.AUTOMATIC_INTERVAL
@@ -393,9 +390,11 @@ func _send_slots(peer_id: int) -> void:
 	var state := equipment[peer_id]
 	var weapon_slot := int(state.wish)
 	if not Catalog.is_firearm(kinds[weapon_slot]):
-		weapon_slot = kinds.find(Catalog.Kind.PISTOL)
-		if weapon_slot < 0:
-			weapon_slot = kinds.find(Catalog.Kind.AUTOMATIC)
+		weapon_slot = -1
+		for candidate in [1, 0]:
+			if Catalog.is_firearm(kinds[candidate]):
+				weapon_slot = candidate
+				break
 	if weapon_slot >= 0:
 		loaded = rounds[weapon_slot]
 	var spares: PackedInt32Array = state.spares.get(kinds[weapon_slot], PackedInt32Array()) if weapon_slot >= 0 else PackedInt32Array()
@@ -517,7 +516,7 @@ func _fire(peer_id: int, pilot: Player, state: Dictionary, look: Vector2, shot_i
 # keeps the previous envelope; only the automatic's sights tighten it.
 static func shot_direction(basis: Basis, kind: int, aimed: bool, shot_id: int, peer_id: int) -> Vector3:
 	var direction := -basis.z
-	if kind != Catalog.Kind.AUTOMATIC:
+	if not Catalog.is_automatic(kind):
 		return direction
 	var spread := 0.015 if aimed else 0.048
 	var scatter := RandomNumberGenerator.new()
@@ -535,13 +534,12 @@ static func muzzle_at(pilot: Player, basis: Basis, aim: bool) -> Vector3:
 	var side := 1.0 if pilot.firing_hand() == 1 else -1.0
 	var grip := Vector3(Catalog.HIP.x * side, Catalog.HIP.y, Catalog.HIP.z)
 	if aim:
-		grip = Motion.SIGHT
-	var muzzle := Catalog.AUTOMATIC_MUZZLE if pilot.held_kind == Catalog.Kind.AUTOMATIC else Catalog.MUZZLE
-	return pilot.shot_eye() + basis * (grip + muzzle)
+		grip = Catalog.RIFLE_SIGHT_GRIP if Catalog.has_scope(pilot.held_kind) else Motion.SIGHT
+	return pilot.shot_eye() + basis * (grip + Catalog.muzzle(pilot.held_kind))
 
 
 static func _profile(kind: int) -> Dictionary:
-	return Projectile.AUTOMATIC if kind == Catalog.Kind.AUTOMATIC else Projectile.PISTOL
+	return Projectile.AUTOMATIC if Catalog.is_automatic(kind) else Projectile.PISTOL
 
 
 @rpc("authority", "call_local", "reliable")
@@ -554,7 +552,7 @@ func pistol_report(peer_id: int, life: int, shot_id: int, muzzle: Vector3, direc
 			"reused_local_cue": predicted, "wall": surface.get("position")})
 	if not predicted:
 		if pilot and pilot.arena_life == life and fired:
-			pilot.pistol_kick(Catalog.AUTOMATIC_CAMERA_KICK if kind == Catalog.Kind.AUTOMATIC else 0.0)
+			pilot.pistol_kick(Catalog.AUTOMATIC_CAMERA_KICK if Catalog.has_long_grip(kind) else 0.0)
 		_shot_cues(pilot, muzzle, direction, fired, kind)
 	if fired:
 		FX.tracer(arena.effects, muzzle, end)
@@ -575,7 +573,8 @@ func positional_ricochet(at: Vector3) -> void:
 
 func _shot_cues(pilot: Player, muzzle: Vector3, direction: Vector3, fired: bool, kind: int) -> void:
 	FX.shot(arena.effects, muzzle, direction, fired)
-	RoomSound.play(("automatic" if kind == Catalog.Kind.AUTOMATIC else "gunshot") if fired else "dry_fire", muzzle, 0.0, pilot == local_player)
+	var cue := "rifle" if Catalog.has_scope(kind) else ("automatic" if Catalog.is_automatic(kind) else "gunshot")
+	RoomSound.play(cue if fired else "dry_fire", muzzle, 0.0, pilot == local_player)
 	if fired and pilot:
 		var floor_at := pilot.arena_position() + Vector3.RIGHT.rotated(Vector3.UP, pilot.net_yaw) * 0.45
 		get_tree().create_timer(randf_range(0.42, 0.62)).timeout.connect(func():
@@ -605,7 +604,7 @@ func _predict_shot(shot_id: int, look: Vector2) -> void:
 	predicted_cooldown = Catalog.fire_interval(kind)
 	predicted_shots[shot_id] = {"time": Time.get_ticks_msec(), "fired": fired, "item": item_id, "life": pilot.arena_life}
 	if fired:
-		pilot.pistol_kick(Catalog.AUTOMATIC_CAMERA_KICK if kind == Catalog.Kind.AUTOMATIC else 0.0)
+		pilot.pistol_kick(Catalog.AUTOMATIC_CAMERA_KICK if Catalog.has_long_grip(kind) else 0.0)
 	_shot_cues(pilot, muzzle_at(pilot, basis, pilot.held_aim), -basis.z, fired, kind)
 
 
@@ -707,7 +706,7 @@ func _quick_throw(peer_id: int, pilot: Player, state: Dictionary) -> void:
 			or arena.has_active_charge(peer_id) or state.charges_used >= Catalog.CHARGES_PER_LIFE:
 		return
 	var release: Dictionary = arena.charge_release_pose(pilot)
-	if not release.is_empty() and release.clear and arena.release_charge(peer_id, release, 0.0, true):
+	if not release.is_empty() and release.clear and arena.release_charge(peer_id, release, 0.0, true, bool(state.life_impulse_only)):
 		state.charges_used += 1
 
 

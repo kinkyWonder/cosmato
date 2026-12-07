@@ -33,7 +33,7 @@ func run() -> void:
 	root.add_child(wall)
 	await physics_frame
 	await physics_frame
-	var variants := {"step_walk": 0.157, "step_run": 0.135, "step_crouch": 0.185}
+	var variants := {"step_walk": 0.194, "step_run": 0.159, "step_crouch": 0.218}
 	for cue: String in variants:
 		var previous := ""
 		for sample in Sound.CUES[cue][0]:
@@ -51,6 +51,27 @@ func run() -> void:
 			"a wall softens remote steps without adding slapback")
 		expect(occluded != null and is_equal_approx(occluded.attenuation_filter_cutoff_hz, Sound.WALL_CUTOFF)
 			and occluded.volume_db <= Sound.CUES[cue][1] - 8.0, "wall attenuation is retained")
+	expect(Sound.CUES["step_walk"][1] <= -11.0 and Sound.CUES["step_run"][1] <= -8.0
+		and Sound.CUES["step_crouch"][1] <= -17.0, "the softer sole samples are deliberately mixed quieter")
+	var combat_samples := {"gunshot_0": 0.26, "gunshot_far": 0.35, "automatic_0": 0.21,
+		"automatic_far": 0.35, "rifle_0": 0.30, "rifle_far": 0.39, "explosion": 1.28, "blast_echo": 0.67}
+	for cue: String in combat_samples:
+		var combat := Sound.streams.get(cue) as AudioStreamWAV
+		expect(combat != null and absf(combat.get_length() - combat_samples[cue]) < 0.003,
+			"new authored game cue imported: %s" % cue)
+	for cue in ["gunshot", "automatic", "rifle"]:
+		var near_report := Sound.play(cue, Vector3(0, 1.5, 0), 0.0, true)
+		expect(near_report != null and near_report.bus == Sound.FOREGROUND_BUS
+			and not str(sound.history[-1].variant).ends_with("_far"), "near reports remain separate and dry")
+		var far_report := Sound.play(cue, Vector3(0, 1.5, -12))
+		expect(far_report != null and far_report.bus == &"World"
+			and str(sound.history[-1].variant).ends_with("_far"), "distant reports retain range and position")
+		var blocked_report := Sound.play(cue, Vector3(3.0, 1.5, 0))
+		expect(blocked_report != null and blocked_report.bus == &"World" and sound.history[-1].blocked,
+			"reports behind walls stay filtered")
+	var blocked_boom := Sound.play("explosion", Vector3(3.0, 0.4, 0))
+	expect(blocked_boom != null and blocked_boom.bus == &"World" and sound.history[-1].blocked,
+		"the new blast still uses world mixing and wall occlusion")
 	expect(not Sound.CUES.has("breath") and not Sound.streams.has("breath_heavy"),
 		"bleeding breath has no cue or runtime stream")
 
@@ -68,6 +89,9 @@ func run() -> void:
 	var footstep: Dictionary = sound.history[-1]
 	expect(footstep.cue == "step_walk" and footstep.local and footstep.bus == Sound.FOREGROUND_BUS,
 		"the real wounded-player step emits the new dry local walking cue, not breathing")
+	# Keep the listener and emitters alive until the longest new sample
+	# has retired on the dummy audio thread before freeing scene nodes.
+	await create_timer(1.50).timeout
 	pilot.queue_free()
 	camera.queue_free()
 	wall.queue_free()

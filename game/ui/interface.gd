@@ -20,7 +20,8 @@ signal audio_changed(master: float, effects: float)
 signal third_person_changed(enabled: bool)
 signal nickname_submitted(text: String)
 signal theme_changed(theme_id: String)
-signal appearance_changed(color_id: int, headgear: int)
+signal loadout_changed(value: Dictionary)
+signal appearance_changed(color_id: int, headgear: int, avatar: int)
 
 const Maps := preload("res://game/maps/map_catalog.gd")
 const LanDiscovery := preload("res://game/network/lan_discovery.gd")
@@ -52,6 +53,8 @@ const BORDER := Color("#41484b")
 var selected_color := 0
 var selected_ears := false
 var selected_headgear := 0
+var selected_avatar := 0
+var selected_loadout := Catalog.DEFAULT_LOADOUT.duplicate()
 var deck: Deck
 var settings_scroll: ScrollContainer
 var settings_docked := false
@@ -211,7 +214,7 @@ func set_linking(linking: bool, message: String) -> void:
 	direct_address.editable = not linking
 	_update_join_button()
 	cancel_button.visible = linking
-	for button in color_buttons + deck.headgear_buttons:
+	for button in color_buttons + deck.headgear_buttons + deck.avatar_buttons:
 		button.disabled = linking
 
 
@@ -307,15 +310,21 @@ func show_sight(aiming: bool) -> void:
 	aim_dot.visible = not overlay.visible and not aiming
 
 
-func set_appearance(color: int, headgear: int) -> void:
+func set_loadout(value: Dictionary) -> void:
+	selected_loadout = Catalog.normalize_loadout(value)
+	deck.set_loadout(selected_loadout)
+
+
+func set_appearance(color: int, headgear: int, avatar := 0) -> void:
 	selected_color = clampi(color, 0, Models.COLORS.size() - 1)
 	selected_headgear = clampi(headgear, 0, Deck.HEADGEAR.size() - 1)
 	selected_ears = selected_headgear == 1
-	deck.set_appearance(selected_color, selected_headgear)
+	selected_avatar = Models.normalize_avatar(avatar)
+	deck.set_appearance(selected_color, selected_headgear, selected_avatar)
 
 
 func _choose_color(index: int) -> void:
-	set_appearance(index, selected_headgear)
+	set_appearance(index, selected_headgear, selected_avatar)
 
 
 func _fit_layout() -> void:
@@ -365,9 +374,12 @@ func _build_menu() -> void:
 	main_menu.add_child(deck)
 	deck.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	deck.tab_changed.connect(_on_deck_tab)
-	deck.appearance_changed.connect(func(color: int, hat: int):
-		set_appearance(color, hat)
-		appearance_changed.emit(selected_color, selected_headgear))
+	deck.loadout_changed.connect(func(value: Dictionary):
+		set_loadout(value)
+		loadout_changed.emit(selected_loadout.duplicate()))
+	deck.appearance_changed.connect(func(color: int, hat: int, avatar: int):
+		set_appearance(color, hat, avatar)
+		appearance_changed.emit(selected_color, selected_headgear, selected_avatar))
 	deck.play_requested.connect(func(room_id: String):
 		join_requested.emit(room_id, selected_color))
 	deck.room_picked.connect(_select_room_by_id)

@@ -89,6 +89,18 @@ func _draw() -> void:
 			var cross_color := Color("#a53b4c")
 			draw_rect(Rect2(15, 8, 3, 9), cross_color)
 			draw_rect(Rect2(12, 11, 9, 3), cross_color)
+		Catalog.Kind.RIFLE:
+			_outlined(PackedVector2Array([Vector2(1, 12), Vector2(9, 9), Vector2(19, 9),
+				Vector2(19, 10), Vector2(34, 10), Vector2(34, 12), Vector2(20, 12),
+				Vector2(16, 16), Vector2(12, 16), Vector2(9, 13), Vector2(2, 16)]))
+			draw_line(Vector2(11, 6), Vector2(20, 6), FILL, 3.2, true)
+			draw_line(Vector2(14, 7), Vector2(14, 10), FILL, 1.4, true)
+		Catalog.Kind.COMPACT:
+			_outlined(PackedVector2Array([Vector2(3, 10), Vector2(10, 9), Vector2(22, 9),
+				Vector2(22, 10), Vector2(30, 10), Vector2(30, 13), Vector2(21, 13),
+				Vector2(19, 17), Vector2(15, 17), Vector2(15, 14), Vector2(11, 14),
+				Vector2(10, 18), Vector2(6, 18), Vector2(8, 13), Vector2(3, 14)]))
+			draw_line(Vector2(19, 11), Vector2(22, 11), Color("#5dafa0"), 1.4, true)
 		Catalog.Kind.AUTOMATIC:
 			# Compact arcade silhouette, readable without colour.
 			_outlined(PackedVector2Array([Vector2(1, 8), Vector2(8, 8), Vector2(12, 6), Vector2(25, 6),

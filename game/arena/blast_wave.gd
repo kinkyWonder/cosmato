@@ -31,6 +31,14 @@ const Projectile := preload("res://game/arena/arena_projectile.gd")
 # Bounded seeded arcade traces. The game samples candidate silhouettes, then
 # stops at the actual first cover surface or first touched segment. These are
 # balance values for RoomLink, not a reconstruction of physical fragments.
+# Fictional arena shock left in the immediate cover shadow. It is
+# deliberately weak, cannot spawn cuts, and disappears rapidly with range.
+static func cover_shock_damage(distance: float, body_exposure: float) -> float:
+	var near := 1.0 - smoothstep(0.65, 2.9, distance)
+	var shadow := 1.0 - clampf(body_exposure, 0.0, 1.0)
+	return 0.48 * near * shadow
+
+
 static func fragment_contacts(space: PhysicsDirectSpaceState3D, source: Vector3,
 		peer_id: int, frame: Array[Transform3D], mask: int, random: RandomNumberGenerator,
 		wall_cues: Array[Vector3] = []) -> Array[Dictionary]:

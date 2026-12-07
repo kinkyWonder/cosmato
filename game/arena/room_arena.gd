@@ -368,12 +368,12 @@ func has_active_charge(peer_id: int) -> bool:
 	return active_charges.has(peer_id)
 
 
-func release_charge(peer_id: int, release: Dictionary, lit_for: float, thrown: bool) -> bool:
+func release_charge(peer_id: int, release: Dictionary, lit_for: float, thrown: bool, impulse_only := false) -> bool:
 	if release.is_empty() or has_active_charge(peer_id):
 		return false
 	var launched: bool = thrown and release.clear
 	var charge := charge_spawner.spawn({"id": next_charge, "owner": peer_id, "pose": release.pose,
-		"motion": release.motion if launched else Vector3.ZERO,
+		"motion": release.motion if launched else Vector3.ZERO, "impulse_only": impulse_only,
 		"remaining": maxf(0.01, Charge.FUSE_SECONDS - lit_for)}) as Charge
 	if charge:
 		next_charge += 1
@@ -386,6 +386,7 @@ func _make_charge(data: Dictionary) -> Node:
 	var charge := ChargeScene.instantiate() as Charge
 	charge.name = "Charge%d" % data.id
 	charge.owner_id = data.owner
+	charge.impulse_only = bool(data.get("impulse_only", false))
 	charge.transform = data.pose
 	charge.remaining = data.remaining
 	charge.net_transform = charge.transform
@@ -413,13 +414,15 @@ func _detonate(body: RigidBody3D) -> void:
 		return
 	active_charges.erase(owner_id)
 	var point := charge.global_position
-	play_blast.rpc(point)
+	play_blast.rpc(point, charge.impulse_only)
 	var origin := point + Vector3.UP * 0.07
 	var space := get_world_3d().direct_space_state
 	# All players and all traces see the cover as it stood at detonation.
 	var cover_before: PackedVector3Array = room.active_cover_layout()
 	var rectangular := not room.has_meta("frigate_map")
-	var cover_changes: Array[Vector2i] = room.cover_blast_changes(space, origin)
+	var cover_changes: Array[Vector2i] = []
+	if not charge.impulse_only:
+		cover_changes = room.cover_blast_changes(space, origin)
 	var fragment_random := RandomNumberGenerator.new()
 	var burst_seed := rng.randi()
 	var wall_cues: Array[Vector3] = []
@@ -454,6 +457,8 @@ func _detonate(body: RigidBody3D) -> void:
 		var force := push * push
 		var elevation := clampf(radial.y / maxf(0.65, horizontal.length()), -0.5, 0.63)
 		var impulse := direction * (0.50 * push + 7.5 * force) + Vector3.UP * (elevation * force * 2.8)
+		if charge.impulse_only:
+			impulse *= 1.22
 		if not bounce.is_empty():
 			var back: Vector3 = bounce.normal
 			impulse += Vector3(back.x, 0.0, back.z) * (reflected * 0.5 + 3.2 * reflected * reflected)
@@ -466,8 +471,23 @@ func _detonate(body: RigidBody3D) -> void:
 			if not echo.is_empty():
 				# Plane-only echo of a wall the shock cannot reach directly.
 				echo.gain = float(echo.gain) * 0.42
-		var contacts := _blast_losses(book, pilot.limb_mask, parts)
-		var critical := _blast_head_critical(book, parts)
+		# Only a very close shadow retains residual blunt game damage.
+		# The wall still blocks every fragment ray and most exposed damage.
+		var residual := Wave.cover_shock_damage(distance, body_open)
+		if residual > 0.0:
+			book.add(Limbs.Part.TORSO, residual * (0.45 if charge.impulse_only else 1.0))
+			shock = maxf(shock, clampf(residual * 0.66, 0.0, 0.42))
+		var contacts: Array[Dictionary] = []
+		var critical := false
+		if not charge.impulse_only:
+			contacts = _blast_losses(book, pilot.limb_mask, parts)
+			critical = _blast_head_critical(book, parts)
+			for entry in parts:
+				if int(entry.part) == Limbs.Part.HEAD and float(entry.amount) > 0.0:
+					shock = maxf(shock, 0.38)
+					break
+		else:
+			shock = minf(shock * 1.19, 0.95)
 		var newly_critical := critical and not book.critical
 		if newly_critical:
 			_make_critical(peer_id, pilot, book, charge.owner_id)
@@ -475,7 +495,9 @@ func _detonate(body: RigidBody3D) -> void:
 		# Independent seeded streams prevent a third pilot or disconnect from
 		# changing this pilot's response to the same in-game event.
 		fragment_random.seed = hash(Vector2i(burst_seed, peer_id))
-		var fragments := Wave.fragment_contacts(space, origin, peer_id, frame, initial_mask, fragment_random, wall_cues)
+		var fragments: Array[Dictionary] = []
+		if not charge.impulse_only:
+			fragments = Wave.fragment_contacts(space, origin, peer_id, frame, initial_mask, fragment_random, wall_cues)
 		var marks: Array[Dictionary] = []
 		for hit in fragments:
 			# Blast may already have removed the struck limb since the snapshot.
@@ -491,7 +513,7 @@ func _detonate(body: RigidBody3D) -> void:
 		_remember_bleeder(peer_id, pilot, book, charge.owner_id, bleed_before)
 		if newly_critical:
 			_split_fatal_suit(peer_id, book, charge, body_open)
-		if not parts.is_empty() or not marks.is_empty():
+		if not parts.is_empty() or not marks.is_empty() or residual > 0.0:
 			_send_vitals(peer_id, book)
 	if not wall_cues.is_empty():
 		receive_fragment_walls.rpc(origin, PackedVector3Array(wall_cues))
@@ -514,11 +536,15 @@ func receive_fragments(peer_id: int, life: int, origin: Vector3, marks: Array) -
 	var pilot := _pilot(peer_id)
 	if not pilot or pilot.arena_life != life:
 		return
+	var head_hit := false
 	for mark in marks:
 		if not mark is Dictionary:
 			continue
 		pilot.punctures.record(mark, pilot.pose.parts)
+		head_hit = head_hit or int(mark.get("part", -1)) == Limbs.Part.HEAD
 		_fragment_trail(origin, Vector3(mark.world))
+	if head_hit:
+		pilot.head_concussion()
 
 
 @rpc("authority", "call_local", "reliable")
@@ -617,9 +643,12 @@ func _blast_losses(book: Damage, mask: int, parts: Array[Dictionary]) -> Array[D
 
 
 @rpc("authority", "call_local", "reliable")
-func play_blast(point: Vector3) -> void:
+func play_blast(point: Vector3, impulse_only := false) -> void:
 	Effects.explosion(effects, point, WAVE_RADIUS, not room.has_meta("frigate_map"))
-	RoomSound.play("explosion", point)
+	if impulse_only:
+		RoomSound.play("explosion", point, -4.5)
+	else:
+		RoomSound.play("explosion", point)
 
 
 func fire_point(shooter: Player, eye: Vector3, muzzle: Vector3, aim: Vector3, profile: Dictionary,
@@ -945,6 +974,8 @@ func point_damage(peer_id: int, life: int, record: Dictionary, impulse: Vector3)
 		victim.punctures.record(record, victim.pose.parts)
 		victim.point_flinch(impulse)
 		var part := int(record.get("part", Limbs.Part.TORSO))
+		if part == Limbs.Part.HEAD:
+			victim.head_concussion()
 		var at: Vector3 = victim.pose.parts[part].global_transform * Vector3(record.get("entry", Vector3.ZERO))
 		RoomSound.play("hit_body", at)
 		victim.hurt_sound()

@@ -6,13 +6,12 @@
 
 | Игровые файлы | Запись и автор | Лицензия |
 | --- | --- | --- |
-| `gunshot_0..2`, `gunshot_far`, `automatic_0..3`, `automatic_far` | A_42P, A_34P, C_28P, D_24P. Бен Ящак, Брайан Нельсон, Кевин Херас и Мэттью Нэнни. [The Free Firearm Sound Library](https://opengameart.org/node/21826) | CC0 |
 | `explosion`, `blast_echo` | Dynamite with sensor.wav, Listener. [Dynamite sound effect](https://opengameart.org/content/dynamite-sound-effect) | CC0 |
 | `mag_eject`, `mag_insert`, `slide_rack` | reload.wav, zer0_sol. [Handgun Reload Sound Effect](https://opengameart.org/content/handgun-reload-sound-effect) | CC0 |
 
 | Файлы | Назначение |
 | --- | --- |
-| `gunshot_0..2` | выстрел пистолета: щелчок, удар, механика затвора, короткий хвост |
+| `gunshot_0..2`, `automatic_0..3`, `rifle_0..2` и их дальние варианты | оригинальные игровые звуки трёх видов оружия |
 | `dry_fire` | щелчок без патрона |
 | `explosion`, `blast_echo` | взрыв шашки с низким гулом, отражение от стен |
 | `tinnitus` | звон в ушах при контузии (петля) |
@@ -26,4 +25,4 @@
 | `pain_*` | вскрик от ранения |
 | `ui_click` | нажатие кнопки меню |
 
-Для пересборки сначала выполни `python3 tools/synth_sounds.py assets/sounds`, затем `python3 tools/prepare_combat_audio.py "Prepared SFX Library" "Dynamite with sensor.wav" reload.wav assets/sounds`. После этого импортируй ресурсы в Godot.
+Для пересборки сначала выполни `python3 tools/synth_sounds.py assets/sounds`, затем `python3 tools/prepare_combat_audio.py "Prepared SFX Library" "Dynamite with sensor.wav" reload.wav assets/sounds`. Последним запусти `python3 tools/synth_cosmato_revision.py assets/sounds`: он создаёт текущие шаги, выстрелы и взрыв. После этого импортируй ресурсы в Godot.
