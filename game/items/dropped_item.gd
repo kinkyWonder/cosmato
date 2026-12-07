@@ -4,6 +4,9 @@ const Catalog := preload("res://game/items/item_catalog.gd")
 const Focus := preload("res://game/items/item_focus.gdshader")
 const RoomSound := preload("res://game/audio/room_sound.gd")
 
+const PICKUP_LAYER := 16
+const PICKUP_MARGIN := Vector3(0.25, 0.18, 0.22)
+
 @export var net_transform := Transform3D.IDENTITY
 
 var item_id := 0
@@ -24,8 +27,8 @@ func _ready() -> void:
 		angular_velocity = Vector3(2.6, -1.7, 1.15)
 	$Mesh.hide()
 	model = Catalog.build(kind)
-	if kind == Catalog.Kind.PISTOL:
-		model.position.z = 0.101
+	if Catalog.is_firearm(kind):
+		model.position.z = 0.17 if kind == Catalog.Kind.AUTOMATIC else 0.101
 	add_child(model)
 	glow = ShaderMaterial.new()
 	glow.shader = Focus
@@ -34,7 +37,22 @@ func _ready() -> void:
 	last_height = global_position.y
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(0.15, 0.16, 0.254) if kind != Catalog.Kind.NONE else Vector3.ONE * 0.17
+	if kind == Catalog.Kind.AUTOMATIC:
+		shape.size.z = 0.59
 	$Collision.shape = shape
+	# A wider target for aiming, not a larger solid body. Drop motion and
+	# contact with floors, bullets and other objects keep their old shape.
+	var target := Area3D.new()
+	target.collision_layer = PICKUP_LAYER
+	target.collision_mask = 0
+	target.monitoring = false
+	target.monitorable = false
+	add_child(target)
+	var hitbox := CollisionShape3D.new()
+	var pickup_shape := BoxShape3D.new()
+	pickup_shape.size = shape.size + PICKUP_MARGIN
+	hitbox.shape = pickup_shape
+	target.add_child(hitbox)
 
 
 func _physics_process(delta: float) -> void:

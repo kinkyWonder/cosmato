@@ -1,10 +1,12 @@
 extends Node
 
 const Models := preload("res://game/player/models.gd")
+const Graphics := preload("res://game/ui/render_quality.gd")
 const LanDiscovery := preload("res://game/network/lan_discovery.gd")
 const Player := preload("res://game/player/player.gd")
 const PlayerScene := preload("res://game/player/player.tscn")
 const Room := preload("res://game/arena/room.gd")
+const Maps := preload("res://game/maps/map_catalog.gd")
 const Controls := preload("res://game/ui/room_controls.gd")
 const SETTINGS_PATH := "user://settings.cfg"
 const PORT := 7000
@@ -18,7 +20,8 @@ enum Session { MENU, HOST, JOINING, GUEST }
 
 @onready var players: Node3D = $Players
 @onready var spawner: MultiplayerSpawner = $Spawner
-@onready var room: Room = $Room
+@onready var room = $Room
+@onready var default_room: Room = $Room
 @onready var menu_camera: Camera3D = $Room/MenuCamera
 @onready var inventory = $Inventory
 @onready var arena = $Arena
@@ -33,11 +36,12 @@ var settings := ConfigFile.new()
 var controls := Controls.new()
 var sensitivity := Player.DEFAULT_SENSITIVITY
 var field_of_view := Player.DEFAULT_FOV
+var graphics_quality := Graphics.Preset.HIGH
 # Phone settings; stored on PC too so a shared config keeps them.
 var mobile := MobileSettings.new()
 var join_remaining := 0.0
 var guest_color := 0
-var guest_ears := false
+var guest_headgear := 0
 var discovery := LanDiscovery.new()
 var sound := RoomSound.new()
 var master_volume := 1.0
@@ -47,6 +51,14 @@ var body_expanded := false
 var nickname := ""
 var loading := false
 var prewarm: Prewarm
+var map_id := "arena"
+var max_players := 2
+var room_prepared := false
+var touch_interaction_pending := false
+var touch_interaction_held := false
+var touch_drag_started := false
+
+var admissions: Dictionary[int, Dictionary] = {}
 
 
 func _ready() -> void:
@@ -69,14 +81,17 @@ func _ready() -> void:
 	ui.exit_requested.connect(_leave_room)
 	ui.sensitivity_changed.connect(_set_sensitivity)
 	ui.fov_changed.connect(_set_fov)
+	ui.graphics_changed.connect(_set_graphics_quality)
 	ui.binding_changed.connect(_save_binding)
 	ui.bindings_reset.connect(_reset_bindings)
 	ui.audio_changed.connect(_set_audio)
 	ui.third_person_changed.connect(_set_third_person)
 	ui.nickname_submitted.connect(_set_nickname)
+	ui.appearance_changed.connect(_save_appearance)
 	ui.theme_changed.connect(_set_mobile_theme)
 	ui.chat_view.submitted.connect(_send_chat)
 	ui.touch_settings_changed.connect(_set_touch_settings)
+	ui.touch_layout_changed.connect(_set_touch_layout)
 	if ui.touch:
 		_connect_touch()
 	chat.history_received.connect(ui.chat_view.replace_history)
@@ -85,6 +100,8 @@ func _ready() -> void:
 	inventory.slots_changed.connect(ui.set_inventory)
 	inventory.magazines_changed.connect(ui.set_magazines)
 	discovery.rooms_changed.connect(ui.set_rooms)
+	discovery.scan_state_changed.connect(ui.set_room_scan_state)
+	ui.room_refresh_requested.connect(discovery.refresh_now)
 	add_child(discovery)
 	_browse_rooms()
 
@@ -96,13 +113,47 @@ func _connect_touch() -> void:
 	if not ui.touch.look_dragged.is_connected(_touch_look):
 		ui.touch.look_dragged.connect(_touch_look)
 		ui.touch.chat_close_requested.connect(_set_chat_open.bind(false))
+		ui.touch.interaction_changed.connect(_touch_interaction)
 	ui.set_touch_settings(mobile.look, mobile.button_scale, mobile.opacity)
+	if ui.mobile:
+		ui.mobile.set_layout(mobile.layout)
 
 
 func _touch_look(drag: Vector2) -> void:
 	if is_instance_valid(local_player):
 		local_player.turn_view(mobile.look_turn(drag))
 
+
+
+func _touch_interaction(held: bool) -> void:
+	touch_interaction_held = held
+	if held:
+		touch_interaction_pending = true
+	elif touch_drag_started:
+		touch_drag_started = false
+		arena.set_local_drag(false)
+
+
+func _physics_process(_delta: float) -> void:
+	if not touch_interaction_pending:
+		return
+	touch_interaction_pending = false
+	if not is_instance_valid(local_player) or not local_player.input_enabled:
+		return
+	if local_player.posture == Player.Posture.RAGDOLL:
+		# A carried pilot can decline with the same button as H on desktop.
+		arena.set_local_drag(true, 0)
+		return
+	if not local_player.can_use_items():
+		return
+	var item: Dictionary = inventory.aimed_pickup()
+	var body: Dictionary = arena.aimed_drag_target(local_player)
+	if not body.is_empty() and float(body.distance) < float(item.get("distance", INF)):
+		if touch_interaction_held:
+			touch_drag_started = true
+			arena.set_local_drag(true, int(body.id))
+		return
+	inventory.mobile_item_action(int(item.get("id", 0)))
 
 func _notification(what: int) -> void:
 	match what:
@@ -121,7 +172,9 @@ func _notification(what: int) -> void:
 
 # The Android back button closes the topmost screen like Esc does.
 func _go_back() -> void:
-	if ui.settings_layer.visible:
+	if ui.close_host_setup():
+		return
+	if ui.settings_layer.visible or ui.settings_docked:
 		var escape := InputEventAction.new()
 		escape.action = "ui_cancel"
 		escape.pressed = true
@@ -140,11 +193,17 @@ func _process(delta: float) -> void:
 	if is_instance_valid(local_player):
 		ui.show_sight((local_player.sight_weight > 0.54 and not local_player.third_person) or local_player.critical)
 		ui.body_status.present(local_player)
+		var names := PackedStringArray()
+		names.resize(max_players)
+		for player in players.get_children():
+			var seat := _seat(player)
+			names[seat] = player.display_name()
+		ui.set_score(names, arena.score, _seat(local_player))
 		sound.set_concussion(local_player.blast_feedback.impairment if local_player.blast_feedback else 0.0)
 	else:
 		sound.set_concussion(0.0)
 	if session == Session.HOST:
-		discovery.occupied = not multiplayer.get_peers().is_empty()
+		discovery.player_count = mini(max_players, multiplayer.get_peers().size() + 1)
 	elif session == Session.JOINING:
 		join_remaining -= delta
 		if join_remaining <= 0.0:
@@ -152,6 +211,9 @@ func _process(delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel") and ui.close_host_setup():
+		get_viewport().set_input_as_handled()
+		return
 	if ui.handle_settings_input(event):
 		get_viewport().set_input_as_handled()
 		return
@@ -168,6 +230,8 @@ func _input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_released("drag_body") and is_instance_valid(local_player):
+		arena.set_local_drag(false)
 	if not is_instance_valid(local_player) or chat_open or ui.settings_layer.visible:
 		return
 	if event.is_action_pressed("game_pause"):
@@ -180,35 +244,106 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.is_action_pressed("camera_toggle"):
 			get_viewport().set_input_as_handled()
 			_set_third_person(not third_person)
+		elif event.is_action_pressed("drag_body") and not event.is_echo():
+			arena.set_local_drag(true)
+			get_viewport().set_input_as_handled()
 		elif event.is_action_pressed("body_status"):
 			get_viewport().set_input_as_handled()
 			_set_body_expanded(not body_expanded)
+		elif ui.body_status.scroll_report(event):
+			get_viewport().set_input_as_handled()
 		elif inventory.handle_input(event):
 			get_viewport().set_input_as_handled()
 
 
-func _host_room(color_id: int) -> void:
+func _host_room(color_id: int, selected_map := "arena", capacity := 2, unlimited := false) -> void:
 	if session != Session.MENU:
 		return
+	if not _valid_room(selected_map, capacity):
+		ui.show_menu("Эта карта или число игроков недоступны.")
+		return
 	var peer := ENetMultiplayerPeer.new()
-	if peer.create_server(PORT, 1) != OK:
+	if peer.create_server(PORT, capacity - 1) != OK:
 		ui.show_menu("Не удалось открыть UDP-порт %d. Возможно, комната уже запущена." % PORT)
 		return
-	discovery.start_host()
+	if not _configure_room(selected_map, capacity, unlimited):
+		peer.close()
+		ui.show_menu("Не удалось загрузить карту.")
+		return
+	room.generate_cover()
+	# Direct IP remains available if another process owns the discovery port.
+	if discovery.start_host(capacity, selected_map) != OK:
+		push_warning("LAN discovery port unavailable; direct IP still works.")
 	session = Session.HOST
 	multiplayer.multiplayer_peer = peer
-	room.generate_cover()
-	var player := spawner.spawn({"peer_id": 1, "slot": 0, "color_id": color_id, "ears": ui.selected_ears, "nickname": nickname})
+	var player := spawner.spawn(_spawn_data(1, 0, color_id, ui.selected_headgear, nickname))
 	arena.track_spawn(player)
-	inventory.add_player(1)
+	inventory.add_player(1, 0)
 	_enter_game(player)
+
+
+static func _valid_room(selected_map: String, capacity: int) -> bool:
+	return Maps.has_map(selected_map) and capacity >= 2 and capacity <= int(Maps.CAPACITIES.get(selected_map, 0))
+
+
+func _configure_room(selected_map: String, capacity: int, unlimited: bool) -> bool:
+	if not _valid_room(selected_map, capacity):
+		return false
+	if selected_map != map_id:
+		var next_room: Node3D = default_room if selected_map == "arena" else Maps.instantiate(selected_map)
+		if next_room == null:
+			return false
+		remove_child(room)
+		if room != default_room:
+			room.queue_free()
+		room = next_room
+		room.name = "Room"
+		add_child(room)
+	map_id = selected_map
+	max_players = capacity
+	spawner.spawn_limit = capacity
+	arena.configure_capacity(capacity)
+	arena.room = room
+	inventory.infinite_magazines = unlimited
+	_apply_graphics_quality()
+	return true
+
+
+func _seat(player: Node) -> int:
+	return clampi(int(player.get_meta("seat", 0)), 0, max_players - 1)
+
+
+func _free_guest_seat() -> int:
+	var taken := PackedByteArray()
+	taken.resize(max_players)
+	for player in players.get_children():
+		if not player.is_queued_for_deletion():
+			taken[_seat(player)] = 1
+	for pending: Dictionary in admissions.values():
+		taken[pending.slot] = 1
+	for slot in range(1, max_players):
+		if not taken[slot]:
+			return slot
+	return -1
+
+
+func _spawn_data(peer_id: int, slot: int, color_id: int, headgear: int, guest_name: String) -> Dictionary:
+	var placement := _spawn_transform(slot)
+	return {"peer_id": peer_id, "slot": slot, "color_id": color_id, "headgear": headgear,
+		"nickname": guest_name, "position": placement.origin, "yaw": placement.basis.get_euler().y}
+
+
+func _spawn_transform(slot: int) -> Transform3D:
+	if room.has_method("spawn_transform"):
+		return room.spawn_transform(slot)
+	return Transform3D(Basis(Vector3.UP, Room.SPAWN_YAWS[slot]), Room.SPAWNS[slot])
 
 
 func _join_room(room_id: String, color_id: int) -> void:
 	if session != Session.MENU:
 		return
 	var room: Dictionary = discovery.rooms.get(room_id, {})
-	if room.is_empty() or room.seats >= 2:
+	if room.is_empty() or room.seats >= int(room.get("max_players", 2)):
 		ui.show_menu("Эта комната больше недоступна.")
 		return
 	if not LanDiscovery.is_compatible(room.version):
@@ -232,9 +367,10 @@ func _connect_to_room(address: String, color_id: int) -> void:
 		ui.show_menu("Не удалось начать подключение. Проверь доступность хоста.")
 		return
 	session = Session.JOINING
+	room_prepared = false
 	join_remaining = JOIN_TIMEOUT
 	guest_color = color_id
-	guest_ears = ui.selected_ears
+	guest_headgear = ui.selected_headgear
 	discovery.stop()
 	multiplayer.multiplayer_peer = peer
 	ui.set_linking(true, "Подключение…")
@@ -242,25 +378,56 @@ func _connect_to_room(address: String, color_id: int) -> void:
 
 func _request_spawn() -> void:
 	if session == Session.JOINING:
-		register_guest.rpc_id(1, guest_color, LanDiscovery.wire_version(), guest_ears, nickname)
+		register_guest.rpc_id(1, guest_color, LanDiscovery.wire_version(), guest_headgear, nickname)
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func register_guest(color_id: int, client_version: String, ears := false, guest_name := "") -> void:
+func register_guest(color_id: int, client_version: String, headgear := 0, guest_name := "") -> void:
 	if session != Session.HOST:
 		return
 	var peer_id := multiplayer.get_remote_sender_id()
-	if peer_id <= 1 or players.has_node(str(peer_id)):
+	if peer_id <= 1 or players.has_node(str(peer_id)) or admissions.has(peer_id):
 		return
 	if not LanDiscovery.is_compatible(client_version):
-		join_rejected.rpc_id(peer_id, LanDiscovery.game_version())
+		join_rejected.rpc_id(peer_id, LanDiscovery.wire_version())
 		return
-	if color_id < 0 or color_id >= Models.COLOR_NAMES.size():
-		color_id = 0
-	receive_cover.rpc_id(peer_id, room.cover_layout)
-	inventory.add_player(peer_id)
-	var player := spawner.spawn({"peer_id": peer_id, "slot": 1, "color_id": color_id, "ears": ears,
-		"nickname": Profile.sanitize(guest_name)})
+	var slot := _free_guest_seat()
+	if slot < 1:
+		room_unavailable.rpc_id(peer_id)
+		return
+	admissions[peer_id] = {"slot": slot, "color": clampi(color_id, 0, Models.COLOR_NAMES.size() - 1),
+		"headgear": clampi(headgear, 0, Models.HEADGEAR_COUNT - 1), "nickname": Profile.sanitize(guest_name)}
+	prepare_room.rpc_id(peer_id, map_id, max_players, inventory.infinite_magazines)
+
+
+@rpc("authority", "call_remote", "reliable")
+func prepare_room(selected_map: String, capacity: int, unlimited: bool) -> void:
+	if session != Session.JOINING or room_prepared:
+		return
+	if not _configure_room(selected_map, capacity, unlimited):
+		_leave_room("Не удалось загрузить карту сервера.")
+		return
+	room_prepared = true
+	room_ready.rpc_id(1)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func room_ready() -> void:
+	if session != Session.HOST:
+		return
+	var peer_id := multiplayer.get_remote_sender_id()
+	if not admissions.has(peer_id):
+		return
+	var pending := admissions[peer_id]
+	admissions.erase(peer_id)
+	# Capture cover at admission, not when the request arrived, so the joining
+	# client gets any gameplay updates occurring while its map was loading.
+	receive_cover.rpc_id(peer_id, room.cover_layout, room.cover_states)
+	var player := spawner.spawn(_spawn_data(peer_id, pending.slot, pending.color, pending.headgear, pending.nickname))
+	if not player:
+		room_unavailable.rpc_id(peer_id)
+		return
+	inventory.add_player(peer_id, pending.slot)
 	arena.track_spawn(player)
 	arena.send_roster(peer_id)
 	inventory.send_roster(peer_id)
@@ -268,15 +435,22 @@ func register_guest(color_id: int, client_version: String, ears := false, guest_
 
 
 @rpc("authority", "call_remote", "reliable")
-func receive_cover(layout: PackedVector3Array) -> void:
+func room_unavailable() -> void:
+	if session == Session.JOINING:
+		_leave_room("На сервере больше нет свободных мест.")
+
+
+@rpc("authority", "call_remote", "reliable")
+func receive_cover(layout: PackedVector3Array, cover_states: PackedByteArray) -> void:
 	if session == Session.JOINING or session == Session.GUEST:
-		room.set_cover(layout)
+		room.set_cover(layout, cover_states)
 
 
 @rpc("authority", "call_remote", "reliable")
 func join_rejected(host_version: String) -> void:
 	if session == Session.JOINING:
-		_leave_room("У хоста версия %s. Обнови обе версии RoomLink до совместимых." % host_version)
+		_leave_room("Несовместимый сетевой протокол. У хоста %s, у тебя %s. Запусти совместимые сборки Cosmato."
+			% [host_version, LanDiscovery.wire_version()])
 
 
 func _make_player(data: Dictionary) -> Node:
@@ -284,10 +458,17 @@ func _make_player(data: Dictionary) -> Node:
 	var slot: int = data.slot
 	player.name = str(data.peer_id)
 	player.color_id = data.color_id
-	player.ears_enabled = data.get("ears", false)
+	player.headgear_id = clampi(int(data.get("headgear", 0)), 0, Models.HEADGEAR_COUNT - 1)
+	player.ears_enabled = player.headgear_id == 1
 	player.net_nickname = Profile.sanitize(str(data.get("nickname", "")))
-	player.position = Room.SPAWNS[slot]
-	player.rotation.y = Room.SPAWN_YAWS[slot]
+	player.set_meta("seat", slot)
+	if data.has("position"):
+		player.position = data.position
+		player.rotation.y = float(data.yaw)
+	else:
+		var placement := _spawn_transform(slot)
+		player.position = placement.origin
+		player.rotation.y = placement.basis.get_euler().y
 	player.net_position = player.position
 	player.net_yaw = player.rotation.y
 	player.net_body_yaw = player.rotation.y
@@ -299,17 +480,18 @@ func _make_player(data: Dictionary) -> Node:
 
 func _on_player_spawned(player: Node) -> void:
 	arena.track_spawn(player)
-	if session == Session.JOINING and player.is_multiplayer_authority():
+	if session == Session.JOINING and room_prepared and player.is_multiplayer_authority():
 		session = Session.GUEST
 		_enter_game(player)
 
 
 func _on_peer_disconnected(peer_id: int) -> void:
 	if session == Session.HOST:
+		admissions.erase(peer_id)
 		var player := players.get_node_or_null(str(peer_id))
 		if player:
-			inventory.remove_player(peer_id, player)
-			arena.untrack(peer_id)
+			var died: bool = arena.untrack(peer_id)
+			inventory.remove_player(peer_id, died)
 			player.queue_free()
 
 
@@ -362,17 +544,23 @@ func _finish_prewarm() -> void:
 
 
 func _leave_room(message := "") -> void:
+	if ui.mobile and ui.mobile.editor.visible:
+		ui.mobile.editor.close()
 	session = Session.MENU
 	if multiplayer.multiplayer_peer is ENetMultiplayerPeer:
 		multiplayer.multiplayer_peer.close()
 		multiplayer.multiplayer_peer = null
 	local_player = null
+	touch_interaction_pending = false
+	touch_interaction_held = false
+	touch_drag_started = false
 	if is_instance_valid(prewarm):
 		prewarm.queue_free()
 		_finish_prewarm()
 	inventory.stop()
 	arena.clear()
-	room.set_cover(PackedVector3Array())
+	admissions.clear()
+	room_prepared = false
 	chat_open = false
 	ui.chat_view.set_open(false)
 	chat.clear()
@@ -382,15 +570,21 @@ func _leave_room(message := "") -> void:
 	paused = false
 	if ui.touch:
 		ui.touch.set_state(false, false)
+	_configure_room("arena", 2, false)
+	room.set_cover(PackedVector3Array())
 	menu_camera.make_current()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	ui.show_menu(message)
 	_browse_rooms()
 
 
+func _exit_tree() -> void:
+	if is_instance_valid(default_room) and default_room.get_parent() == null:
+		default_room.free()
+
+
 func _browse_rooms() -> void:
-	if discovery.start_browser() != OK:
-		ui.show_menu("Не удалось начать поиск локальных комнат.")
+	discovery.start_browser()
 
 
 func _on_arena_respawn(peer_id: int) -> void:
@@ -400,6 +594,8 @@ func _on_arena_respawn(peer_id: int) -> void:
 
 
 func _set_paused(value: bool) -> void:
+	if value and is_instance_valid(local_player):
+		arena.set_local_drag(false)
 	if not is_instance_valid(local_player):
 		return
 	paused = value
@@ -410,6 +606,8 @@ func _set_paused(value: bool) -> void:
 
 
 func _set_chat_open(value: bool) -> void:
+	if value and is_instance_valid(local_player):
+		arena.set_local_drag(false)
 	chat_open = value
 	_update_player_input()
 	ui.chat_view.set_open(value)
@@ -418,6 +616,8 @@ func _set_chat_open(value: bool) -> void:
 func _update_player_input() -> void:
 	var playable := not paused and not chat_open and not loading
 	local_player.input_enabled = playable
+	if not playable:
+		touch_interaction_pending = false
 	if ui.touch:
 		ui.touch.set_state(playable, chat_open and not paused)
 	if not playable:
@@ -436,7 +636,9 @@ func _send_chat(text: String) -> void:
 
 
 func _load_settings() -> void:
+	graphics_quality = Graphics.default_for_phone(ui.touch != null)
 	if settings.load(SETTINGS_PATH) == OK:
+		graphics_quality = int(_stored_float("video", "graphics_quality", graphics_quality, Graphics.Preset.LOW, Graphics.Preset.HIGH))
 		var stored: Variant = settings.get_value("controls", "mouse_sensitivity", Player.DEFAULT_SENSITIVITY)
 		if (stored is float or stored is int) and is_finite(float(stored)):
 			sensitivity = clampf(float(stored), 0.5, 6.0)
@@ -459,12 +661,24 @@ func _load_settings() -> void:
 	ui.set_third_person(third_person)
 	ui.set_body_expanded(body_expanded)
 	ui.set_nickname(nickname)
+	var chosen_color := clampi(int(_stored_float("profile", "suit_color", min(4, Models.COLORS.size() - 1), 0.0, Models.COLORS.size() - 1)), 0, Models.COLORS.size() - 1)
+	var chosen_hat := int(_stored_float("profile", "headgear", 0.0, 0.0, Models.HEADGEAR_COUNT - 1))
+	ui.set_appearance(chosen_color, chosen_hat)
 	ui.set_mobile_theme(mobile.theme)
 	mobile.theme = ui.mobile_theme
 	ui.refresh_bindings()
 	ui.set_sensitivity(sensitivity)
 	ui.set_fov(field_of_view)
+	_apply_graphics_quality()
 	ui.set_touch_settings(mobile.look, mobile.button_scale, mobile.opacity)
+	if ui.mobile:
+		ui.mobile.set_layout(mobile.layout)
+
+
+func _save_appearance(color_id: int, headgear_id: int) -> void:
+	settings.set_value("profile", "suit_color", color_id)
+	settings.set_value("profile", "headgear", headgear_id)
+	_save_settings()
 
 
 func _stored_float(section: String, key: String, fallback: float, low: float, high: float) -> float:
@@ -472,6 +686,12 @@ func _stored_float(section: String, key: String, fallback: float, low: float, hi
 	if (stored is float or stored is int) and is_finite(float(stored)):
 		return clampf(float(stored), low, high)
 	return fallback
+
+
+func _set_touch_layout(value: Dictionary) -> void:
+	mobile.layout = value
+	mobile.store(settings)
+	_save_settings()
 
 
 func _set_touch_settings(look: float, button_scale: float, opacity: float) -> void:
@@ -535,6 +755,18 @@ func _set_sensitivity(value: float) -> void:
 		local_player.mouse_sensitivity = value
 	settings.set_value("controls", "mouse_sensitivity", value)
 	_save_settings()
+
+
+func _set_graphics_quality(value: int) -> void:
+	graphics_quality = Graphics.normalize(value)
+	_apply_graphics_quality()
+	settings.set_value("video", "graphics_quality", graphics_quality)
+	_save_settings()
+
+
+func _apply_graphics_quality() -> void:
+	ui.set_graphics_quality(graphics_quality)
+	Graphics.apply(graphics_quality, get_viewport(), ui.deck.stage_viewport, get_tree())
 
 
 func _set_fov(value: float) -> void:

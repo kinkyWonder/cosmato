@@ -14,11 +14,18 @@ const TOUGHNESS := [4.2, 5.0, 2.2, 2.6, 2.1, 1.3, 2.6, 2.1, 1.3, 3.0, 2.5, 1.5, 
 const HEAD_BLAST_CRITICAL := 2.4
 # Accumulated head damage beyond this share of its toughness is critical too.
 const HEAD_SEVERITY_CRITICAL := 1.35
-# The host respawns a critically injured pilot once, after the eyelids close.
-const CRITICAL_RESPAWN := 5.6
+# Keep the fall visible and allow the screen to close before respawning.
+const CRITICAL_RESPAWN := 7.6
+const CRITICAL_FALL_LIMIT := 2.4
+const CRITICAL_BLACK_AT := 5.9
+const CRITICAL_BLACK_HOLD := 0.35
 # Bleeding speed per active wound, in wound-seconds per second.
 const PUNCTURE_BLEED := 1.0
 const STUMP_BLEED := [0.0, 1.2, 1.7, 2.3]
+# Abstract arena balance units, not a medical model.
+const TOTAL_BLEED := 90.0
+const BLEED_CAP := 3.0
+const INCAPACITATED_AT := TOTAL_BLEED * 0.76
 const VISION_ONSET := 8.0
 const VISION_SCALE := 95.0
 const VISION_LIMIT := 0.82
@@ -31,7 +38,13 @@ var blood_loss := 0.0
 var sent_loss := 0.0
 var critical := false
 var critical_left := 0.0
-var respawn_sent := false
+var critical_age := 0.0
+var critical_ground_age := -1.0
+var critical_headshot := false
+var death_confirmed := false
+var killer_seat := -1
+var bleeding_attacker_seat := -1
+var immobile := false
 
 
 func reset(next_life: int) -> void:
@@ -42,7 +55,13 @@ func reset(next_life: int) -> void:
 	sent_loss = 0.0
 	critical = false
 	critical_left = 0.0
-	respawn_sent = false
+	critical_age = 0.0
+	critical_ground_age = -1.0
+	critical_headshot = false
+	death_confirmed = false
+	killer_seat = -1
+	bleeding_attacker_seat = -1
+	immobile = false
 
 
 func damaged() -> bool:
@@ -108,6 +127,11 @@ static func point_loss_chance(severity_value: float, proximity: float, profile: 
 
 
 static func head_critical_chance(distance: float, head_severity: float, profile: Dictionary) -> float:
+	# Pistol balance, in arena units. Clean hits at medium range are usually
+	# survivable; repeated head damage still raises the danger without bypassing the cap.
+	if profile.get("id") == "pistol":
+		var base := lerpf(0.45, 0.045, smoothstep(1.75, 12.0, distance))
+		return minf(0.66, base + minf(maxf(0.0, head_severity) * 0.075, 0.19))
 	var close := lerpf(0.9, 0.22, smoothstep(2.0, 28.0, distance))
 	close *= clampf(0.75 + float(profile.get("penetration", 0.3)) * 0.65, 0.5, 1.0)
 	return clampf(close + head_severity * 0.25, 0.0, 0.97)
@@ -178,3 +202,8 @@ static func bleed_rate(mask: int, punctures: int) -> float:
 	for limb in range(Limbs.COUNT):
 		rate += float(STUMP_BLEED[Limbs.loss(mask, limb)])
 	return rate
+
+
+
+static func blood_mobility(loss: float) -> float:
+	return 1.0 - 0.46 * smoothstep(25.0, INCAPACITATED_AT, loss)

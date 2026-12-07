@@ -1,26 +1,34 @@
 extends CanvasLayer
 
-signal host_requested(color_id: int)
+signal host_requested(color_id: int, map_id: String, max_players: int, infinite_magazines: bool)
 signal join_requested(room_id: String, color_id: int)
 signal direct_requested(address: String, color_id: int)
 signal cancel_requested
 signal resume_requested
 signal respawn_requested
+signal room_refresh_requested
 signal exit_requested
 signal sensitivity_changed(value: float)
 signal fov_changed(value: float)
+signal graphics_changed(preset: int)
 signal binding_changed(action: String, code: int)
 signal bindings_reset
+signal touch_layout_changed(value: Dictionary)
 signal touch_settings_changed(look_sensitivity: float, button_scale: float, opacity: float)
 signal audio_changed(master: float, effects: float)
 signal third_person_changed(enabled: bool)
 signal nickname_submitted(text: String)
 signal theme_changed(theme_id: String)
+signal appearance_changed(color_id: int, headgear: int)
 
+const Maps := preload("res://game/maps/map_catalog.gd")
 const LanDiscovery := preload("res://game/network/lan_discovery.gd")
 const Catalog := preload("res://game/items/item_catalog.gd")
 const Inventory := preload("res://game/items/room_inventory.gd")
 const Controls := preload("res://game/ui/room_controls.gd")
+const Deck := preload("res://game/ui/menu_deck.gd")
+const MenuSkin := preload("res://game/ui/menu_chrome.gd")
+const Graphics := preload("res://game/ui/render_quality.gd")
 const SLOT_SIZE := 46.0
 const SLOT_GAP := 8
 const RoomChatView := preload("res://game/ui/room_chat_view.gd")
@@ -42,6 +50,12 @@ const BORDER := Color("#41484b")
 
 var selected_color := 0
 var selected_ears := false
+var selected_headgear := 0
+var deck: Deck
+var settings_scroll: ScrollContainer
+var settings_docked := false
+var rooms_snapshot: Array = []
+var settings_entries: Array[Control] = []
 var ears_toggle: CheckButton
 var color_buttons: Array[Button] = []
 var preview: Node3D
@@ -50,9 +64,14 @@ var main_menu: Control
 var overlay: Control
 var hud: Control
 var room_list: ItemList
+var room_refresh: Button
+var room_scan_state := LanDiscovery.ScanState.SEARCHING
 var aim_dot: Panel
 var hotbar: HBoxContainer
 var ammo_gauge: AmmoGauge
+var score_panel: PanelContainer
+var score_names: Array[Label] = []
+var score_counts: Array[Label] = []
 var slot_panels: Array[Panel] = []
 var slot_icons: Array[ItemIcon] = []
 var slot_counts: Array[Label] = []
@@ -67,6 +86,13 @@ var linking_room := false
 var status: Label
 var chat_view: RoomChatView
 var host_button: Button
+var host_setup: Control
+var host_card: PanelContainer
+var host_map: OptionButton
+var host_capacity: OptionButton
+var host_unlimited: CheckButton
+var host_confirm: Button
+var host_cancel: Button
 var join_button: Button
 var cancel_button: Button
 var sensitivity_slider: HSlider
@@ -75,6 +101,8 @@ var settings_layer: Control
 var settings_categories: Control
 var controls_page: Control
 var video_page: Control
+var quality_options: OptionButton
+var quality_caption: Label
 var fov_slider: HSlider
 var fov_value: Label
 var binding_status: Label
@@ -119,6 +147,7 @@ func _ready() -> void:
 	_build_hud()
 	_build_overlay()
 	_build_settings()
+	_connect_settings_deck()
 	_build_loading()
 	_choose_color(0)
 	set_rooms([])
@@ -129,11 +158,6 @@ func _ready() -> void:
 	if Controls.touch_supported():
 		enable_touch()
 	_fit_layout.call_deferred()
-
-
-func _process(delta: float) -> void:
-	if main_menu.visible and preview_model:
-		preview_model.rotate_y(delta * 0.48)
 
 
 # Adds the phone layer: on-screen controls, the touch settings page and the
@@ -147,6 +171,9 @@ func enable_touch() -> void:
 		mobile.set_touch_settings(touch_values[0], touch_values[1], touch_values[2])
 	mobile.set_theme(mobile_theme)
 	mobile_theme = mobile.theme_id
+	deck.is_touch = true
+	deck.add_settings_choice("Сенсорное", _show_docked_page.bind(mobile.page))
+	_restyle_settings()
 	refresh_bindings()
 	_fit_layout()
 
@@ -156,6 +183,7 @@ func menu_layers() -> Array[Control]:
 
 
 func show_menu(message := "") -> void:
+	close_host_setup()
 	_close_settings()
 	main_menu.show()
 	hud.hide()
@@ -166,24 +194,29 @@ func show_menu(message := "") -> void:
 func set_linking(linking: bool, message: String) -> void:
 	status.text = message
 	status.visible = not message.is_empty()
+	deck.set_linking(linking)
 	linking_room = linking
 	host_button.disabled = linking
-	ears_toggle.disabled = linking
+	room_refresh.disabled = linking
+	if ears_toggle:
+		ears_toggle.disabled = linking
 	direct_toggle.disabled = linking
 	direct_row.visible = not linking and direct_toggle.button_pressed
 	direct_address.editable = not linking
 	_update_join_button()
 	cancel_button.visible = linking
-	for button in color_buttons:
+	for button in color_buttons + deck.headgear_buttons:
 		button.disabled = linking
 
 
 func set_rooms(rooms: Array) -> void:
+	rooms_snapshot = rooms.duplicate(true)
 	var selected := _selected_room()
+	var scrollbar := room_list.get_v_scroll_bar()
+	var scroll := scrollbar.value
 	room_list.clear()
 	if rooms.is_empty():
-		room_list.add_item("Поиск комнат в Wi-Fi и VPN…", null, false)
-		room_list.set_item_custom_fg_color(0, MUTED)
+		_show_room_placeholder()
 	else:
 		rooms.sort_custom(func(a: Dictionary, b: Dictionary):
 			if a.seats != b.seats:
@@ -193,15 +226,45 @@ func set_rooms(rooms: Array) -> void:
 			return a.id < b.id)
 		for room: Dictionary in rooms:
 			var compatible: bool = LanDiscovery.is_compatible(room.version)
-			var title := "%s   ·   %d/2" % [room.name, room.seats]
+			var capacity := int(room.get("max_players", 2))
+			var title := "%s   ·   %d/%d" % [room.name, room.seats, capacity]
 			if not compatible:
 				title += "   ·   v%s (несовместима)" % LanDiscovery.release_label(room.version)
 			var index := room_list.add_item(title)
 			room_list.set_item_metadata(index, room.id)
-			room_list.set_item_disabled(index, room.seats >= 2 or not compatible)
-			if room.id == selected and compatible and room.seats < 2:
+			room_list.set_item_disabled(index, room.seats >= capacity or not compatible)
+			if room.id == selected and compatible and room.seats < capacity:
 				room_list.select(index)
+		room_list.force_update_list_size()
+		scrollbar.value = scroll
 	_update_join_button()
+	deck.show_rooms(rooms_snapshot, _selected_room(), _empty_room_text())
+
+
+func set_room_scan_state(state: int) -> void:
+	room_scan_state = state
+	room_refresh.text = "Ищем…" if state == LanDiscovery.ScanState.SEARCHING else "Обновить"
+	if room_list.item_count == 0 or (room_list.item_count == 1 and room_list.get_item_metadata(0) == null):
+		_show_room_placeholder()
+		deck.placeholder.text = _empty_room_text()
+
+
+func _empty_room_text() -> String:
+	var message := "Нет доступных серверов"
+	if room_scan_state == LanDiscovery.ScanState.SEARCHING:
+		message = "Ищем комнаты…"
+	elif room_scan_state == LanDiscovery.ScanState.FAILED:
+		message = "Ошибка поиска комнат"
+	return message
+
+
+func _show_room_placeholder() -> void:
+	var message := _empty_room_text()
+	if room_list.item_count == 0:
+		room_list.add_item(message, null, false)
+		room_list.set_item_custom_fg_color(0, MUTED)
+	else:
+		room_list.set_item_text(0, message)
 
 
 func _selected_room() -> String:
@@ -217,6 +280,7 @@ func _update_join_button() -> void:
 
 
 func enter_game() -> void:
+	_undock_settings()
 	_close_settings()
 	main_menu.hide()
 	hud.show()
@@ -237,32 +301,24 @@ func show_sight(aiming: bool) -> void:
 	aim_dot.visible = not overlay.visible and not aiming
 
 
+func set_appearance(color: int, headgear: int) -> void:
+	selected_color = clampi(color, 0, Models.COLORS.size() - 1)
+	selected_headgear = clampi(headgear, 0, Deck.HEADGEAR.size() - 1)
+	selected_ears = selected_headgear == 1
+	deck.set_appearance(selected_color, selected_headgear)
+
+
 func _choose_color(index: int) -> void:
-	selected_color = index
-	if preview_model:
-		preview.remove_child(preview_model)
-		preview_model.queue_free()
-	preview_model = Models.build(index, selected_ears)
-	preview_model.rotation.y = -0.5
-	preview.add_child(preview_model)
-	for button_index in range(color_buttons.size()):
-		color_buttons[button_index].set_pressed_no_signal(button_index == index)
+	set_appearance(index, selected_headgear)
 
 
-# Menus fill the window at any aspect ratio. A narrow window stacks the menu
-# blocks and every page scrolls when it does not fit, so buttons stay reachable.
 func _fit_layout() -> void:
-	if not menu_columns:
+	if not deck:
 		return
-	var width := get_viewport().get_visible_rect().size.x
-	var needed := 24.0 + float(menu_columns.get_theme_constant("separation"))
-	for child in menu_columns.get_children():
-		needed += (child as Control).get_combined_minimum_size().x
-	var stack := width < needed or mobile != null
-	if menu_columns.vertical != stack:
-		menu_columns.vertical = stack
 	if mobile:
 		mobile.fit_menus()
+	deck.fit()
+	_fit_deck_actions()
 	for center in scroll_centers:
 		_fit_center(center)
 	_fit_hud()
@@ -271,17 +327,16 @@ func _fit_layout() -> void:
 # The desktop HUD is anchored in the scene; the phone layer moves it clear of
 # the touch controls and the safe area.
 func _fit_hud() -> void:
-	if not mobile:
-		return
-	mobile.fit_hud()
+	if mobile:
+		mobile.fit_hud()
+		_place_magazines()
 	_place_status()
-	_place_magazines()
 
 
 func _fit_center(center: CenterContainer) -> void:
 	var scroll := center.get_parent() as ScrollContainer
 	if scroll:
-		center.custom_minimum_size = scroll.size
+		center.custom_minimum_size = Vector2(scroll.size.x, 0.0) if settings_docked and center == settings_center else scroll.size
 
 
 func _scroll_center(parent: Control) -> CenterContainer:
@@ -300,130 +355,198 @@ func _scroll_center(parent: Control) -> CenterContainer:
 
 func _build_menu() -> void:
 	main_menu = _layer()
-	_shade(main_menu, Color("#121314cc"))
-	var center := _scroll_center(main_menu)
+	deck = Deck.new()
+	main_menu.add_child(deck)
+	deck.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	deck.tab_changed.connect(_on_deck_tab)
+	deck.appearance_changed.connect(func(color: int, hat: int):
+		set_appearance(color, hat)
+		appearance_changed.emit(selected_color, selected_headgear))
+	deck.play_requested.connect(func(room_id: String):
+		join_requested.emit(room_id, selected_color))
+	deck.room_picked.connect(_select_room_by_id)
+	color_buttons = deck.color_buttons
+	preview_view = deck.viewport_box
+	menu_name = deck.nickname
 
-	var columns := BoxContainer.new()
-	columns.add_theme_constant_override("separation", 20)
-	center.add_child(columns)
-	menu_columns = columns
-	var menu := _card(columns, 390)
-	_label(menu, "Room Link", 44)
-	_label(menu, "Игра вдвоём по локальной сети", 16, MUTED)
-	_gap(menu, 10)
-	_label(menu, "Цвет костюма", 20)
-	var choices := HBoxContainer.new()
-	choices.add_theme_constant_override("separation", 8)
-	menu.add_child(choices)
-	for index in range(Models.COLOR_NAMES.size()):
-		var button := _button(choices, Models.COLOR_NAMES[index])
-		button.toggle_mode = true
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.pressed.connect(_choose_color.bind(index))
-		color_buttons.append(button)
-	ears_toggle = CheckButton.new()
-	ears_toggle.text = "Ушки на шлеме"
-	ears_toggle.add_theme_font_size_override("font_size", 15)
-	menu.add_child(ears_toggle)
-	ears_toggle.toggled.connect(func(enabled: bool):
-		selected_ears = enabled
-		_choose_color(selected_color))
-	_gap(menu, 10)
-
-	host_button = _button(menu, "Создать комнату", true)
-	host_button.pressed.connect(func(): host_requested.emit(selected_color))
-	_label(menu, "Локальные комнаты", 18)
+	# The hidden model keeps the existing selection, navigation and tests
+	# independent of how room rows are drawn in the new deck.
 	room_list = ItemList.new()
-	room_list.custom_minimum_size = Vector2(0, 88)
-	room_list.add_theme_font_size_override("font_size", 16)
-	room_list.add_theme_color_override("font_color", TEXT)
-	room_list.add_theme_stylebox_override("panel", _style(INK, BORDER))
-	room_list.add_theme_stylebox_override("selected", _style(Color("#364742"), ACCENT))
-	room_list.add_theme_stylebox_override("selected_focus", _style(Color("#364742"), ACCENT))
-	room_list.add_theme_constant_override("v_separation", 9)
-	room_list.item_selected.connect(func(_index: int): _update_join_button())
-	room_list.item_activated.connect(func(_index: int): _request_join())
-	menu.add_child(room_list)
-	join_button = _button(menu, "Подключиться")
+	room_list.size = Vector2(260, 100)
+	room_list.add_theme_constant_override("v_separation", 13)
+	main_menu.add_child(room_list)
+	room_list.hide()
+	join_button = Button.new()
+	main_menu.add_child(join_button)
+	join_button.hide()
 	join_button.pressed.connect(_request_join)
-	direct_toggle = _button(menu, "Подключиться по IP")
-	direct_toggle.flat = true
-	direct_toggle.add_theme_color_override("font_pressed_color", TEXT)
-	direct_toggle.custom_minimum_size.y = 31
+	controls_hint = Label.new()
+	main_menu.add_child(controls_hint)
+	controls_hint.hide()
+
+	room_refresh = MenuSkin.button("Обновить")
+	deck.play_header.add_child(room_refresh)
+	room_refresh.pressed.connect(func():
+		RoomSound.ui_click()
+		room_refresh_requested.emit())
+	host_button = MenuSkin.button("Создать сервер")
+	deck.actions.add_child(host_button)
+	host_button.pressed.connect(_open_host_setup)
+	direct_toggle = MenuSkin.button("По IP")
 	direct_toggle.toggle_mode = true
+	deck.actions.add_child(direct_toggle)
 	direct_row = HBoxContainer.new()
 	direct_row.visible = false
-	direct_row.add_theme_constant_override("separation", 8)
-	menu.add_child(direct_row)
+	direct_row.add_theme_constant_override("separation", 7)
+	deck.actions.get_parent().add_child(direct_row)
+	deck.actions.get_parent().move_child(direct_row, deck.actions.get_index() + 1)
 	direct_toggle.toggled.connect(func(enabled: bool):
-		direct_row.visible = enabled
+		direct_row.visible = enabled and not linking_room
 		if enabled:
 			direct_address.grab_focus()
 			if mobile:
 				direct_address.edit())
 	direct_address = LineEdit.new()
-	direct_address.placeholder_text = "IPv4 из игры или Radmin VPN"
+	direct_address.placeholder_text = "IPv4 хоста"
 	direct_address.max_length = 15
 	direct_address.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	direct_address.add_theme_stylebox_override("normal", _style(INK, BORDER))
+	direct_address.add_theme_stylebox_override("normal", MenuSkin.style(MenuSkin.INK, MenuSkin.EDGE))
 	direct_address.text_changed.connect(func(_value: String): _update_join_button())
 	direct_address.text_submitted.connect(func(_value: String): _request_direct())
 	direct_row.add_child(direct_address)
-	direct_button = _button(direct_row, "Войти")
+	direct_button = MenuSkin.button("Войти", true)
+	direct_row.add_child(direct_button)
 	direct_button.pressed.connect(_request_direct)
-	cancel_button = _button(menu, "Отмена")
+	cancel_button = MenuSkin.button("Отмена")
+	deck.actions.add_child(cancel_button)
 	cancel_button.pressed.connect(func(): cancel_requested.emit())
-	_button(menu, "Настройки").pressed.connect(_open_settings)
-	status = _label(menu, "", 15, ACCENT)
-	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	status.custom_minimum_size.y = 36
-
-	var gallery := _card(columns, 340)
-	_label(gallery, "Пилот", 20)
-	_build_preview(gallery)
-	_label(gallery, "Версия %s" % LanDiscovery.game_version(), 14, MUTED)
-	menu_name = _label(gallery, "", 14, MUTED)
-	controls_hint = _label(gallery, "", 15, MUTED)
-	controls_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	status = deck.status
+	_build_host_setup()
 
 
-func _build_preview(parent: Container) -> void:
-	var view := SubViewportContainer.new()
-	preview_view = view
-	view.custom_minimum_size = Vector2(340, 300)
-	view.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	view.stretch = true
-	view.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	parent.add_child(view)
-	var viewport := SubViewport.new()
-	viewport.own_world_3d = true
-	viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
-	viewport.msaa_3d = Viewport.MSAA_4X
-	view.add_child(viewport)
-	preview = Node3D.new()
-	viewport.add_child(preview)
-	var environment := WorldEnvironment.new()
-	var settings := Environment.new()
-	settings.background_mode = Environment.BG_COLOR
-	settings.background_color = Color("#292e32")
-	settings.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	settings.ambient_light_color = Color("#eef0f1")
-	settings.ambient_light_energy = 0.75
-	environment.environment = settings
-	preview.add_child(environment)
-	Models.box(preview, Vector3(1.63, 0.11, 1.45), Vector3(0, 0.03, 0), Color("#3d424a"))
-	Models.box(preview, Vector3(1.42, 0.020, 1.23), Vector3(0, 0.096, 0), Color("#272b32"))
-	var light := DirectionalLight3D.new()
-	light.rotation_degrees = Vector3(-42, 154, 0)
-	light.light_energy = 1.25
-	light.shadow_enabled = true
-	preview.add_child(light)
-	var camera := Camera3D.new()
-	camera.fov = 38.0
-	camera.position = Vector3(0, 1.57, -3.55)
-	preview.add_child(camera)
-	camera.look_at(Vector3(0, 0.91, 0))
-	camera.make_current()
+func _build_host_setup() -> void:
+	host_setup = Control.new()
+	main_menu.add_child(host_setup)
+	host_setup.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_shade(host_setup, Color("#0d101bef"))
+	var center := _scroll_center(host_setup)
+	host_card = MenuSkin.panel(Color("#202432"), 19, 22.0)
+	center.add_child(host_card)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 9)
+	host_card.add_child(column)
+	column.add_child(MenuSkin.label("Создать сервер", 26))
+	column.add_child(MenuSkin.label("Карта", 15, MenuSkin.MUTED))
+	host_map = OptionButton.new()
+	MenuSkin.set_button_style(host_map)
+	host_map.add_theme_font_size_override("font_size", 17)
+	host_map.fit_to_longest_item = false
+	column.add_child(host_map)
+	for id: String in Maps.LABELS:
+		var index := host_map.item_count
+		host_map.add_item(Maps.LABELS[id])
+		host_map.set_item_metadata(index, id)
+	host_map.item_selected.connect(func(_index: int):
+		RoomSound.ui_click()
+		_update_host_capacity())
+	column.add_child(MenuSkin.label("Макс. игроков (с хостом)", 15, MenuSkin.MUTED))
+	host_capacity = OptionButton.new()
+	MenuSkin.set_button_style(host_capacity)
+	host_capacity.add_theme_font_size_override("font_size", 17)
+	host_capacity.fit_to_longest_item = false
+	column.add_child(host_capacity)
+	host_unlimited = CheckButton.new()
+	host_unlimited.text = "Бесконечные магазины"
+	host_unlimited.add_theme_font_size_override("font_size", 17)
+	MenuSkin.set_button_style(host_unlimited)
+	column.add_child(host_unlimited)
+	var hint := MenuSkin.label("Патроны в оружии кончаются. Перезарядка нужна.", 14, MenuSkin.MUTED)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(hint)
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 9)
+	column.add_child(actions)
+	host_cancel = MenuSkin.button("Отмена")
+	host_confirm = MenuSkin.button("Создать", true)
+	for button in [host_cancel, host_confirm]:
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		actions.add_child(button)
+	host_cancel.pressed.connect(func():
+		RoomSound.ui_click()
+		close_host_setup())
+	host_confirm.pressed.connect(func():
+		if not host_setup.visible or host_capacity.selected < 0:
+			return
+		var selected_map := _selected_host_map()
+		var capacity := host_capacity.get_selected_id()
+		var unlimited := host_unlimited.button_pressed
+		close_host_setup()
+		RoomSound.ui_click()
+		host_requested.emit(selected_color, selected_map, capacity, unlimited))
+	_update_host_capacity()
+	host_setup.hide()
+
+
+func _selected_host_map() -> String:
+	return str(host_map.get_item_metadata(host_map.selected)) if host_map.selected >= 0 else "arena"
+
+
+func _update_host_capacity() -> void:
+	var capacity := maxi(2, host_capacity.get_selected_id())
+	var limit := int(Maps.CAPACITIES.get(_selected_host_map(), 2))
+	host_capacity.clear()
+	for count in range(2, limit + 1):
+		host_capacity.add_item(str(count), count)
+	host_capacity.select(mini(capacity, limit) - 2)
+
+
+func _open_host_setup() -> void:
+	if linking_room:
+		return
+	RoomSound.ui_click()
+	deck.hide()
+	host_setup.show()
+	_fit_host_setup()
+	if not mobile:
+		host_map.grab_focus()
+
+
+func close_host_setup() -> bool:
+	if not is_instance_valid(host_setup) or not host_setup.visible:
+		return false
+	host_setup.hide()
+	deck.show()
+	return true
+
+
+func _fit_host_setup() -> void:
+	host_card.custom_minimum_size.x = clampf(host_setup.size.x - 26.0, 0.0, 480.0)
+	var height := deck.touch_height() if mobile else 43.0
+	for button: Button in [host_map, host_capacity, host_unlimited, host_confirm, host_cancel]:
+		button.custom_minimum_size.y = height
+	for option: OptionButton in [host_map, host_capacity]:
+		var popup := option.get_popup()
+		popup.add_theme_constant_override("v_separation", roundi(height * 0.5))
+		popup.add_theme_font_size_override("font_size", 17)
+
+
+func _select_room_by_id(room_id: String) -> void:
+	for index in range(room_list.item_count):
+		if str(room_list.get_item_metadata(index)) == room_id:
+			room_list.select(index)
+			return
+
+
+func _fit_deck_actions() -> void:
+	if not deck:
+		return
+	var tight := deck.size.x < 660
+	host_button.text = "Создать" if tight else "Создать сервер"
+	room_refresh.text = "Ищем…" if room_scan_state == LanDiscovery.ScanState.SEARCHING else ("Обновить" if not tight else "↻")
+	for button: Button in [room_refresh, host_button, direct_toggle, direct_button, cancel_button]:
+		button.custom_minimum_size.y = deck.touch_height() if mobile else 43.0
+	direct_address.custom_minimum_size.y = deck.touch_height() if mobile else 38.0
+	_fit_host_setup()
 
 
 func _build_hud() -> void:
@@ -453,14 +576,93 @@ func _build_hud() -> void:
 	ammo_gauge.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	ammo_gauge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	ammo_gauge.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	set_magazines(-1, PackedInt32Array())
+	set_magazines(-1, PackedInt32Array(), 1)
+	_build_score()
+
+
+func _build_score() -> void:
+	score_panel = PanelContainer.new()
+	score_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	score_panel.add_theme_stylebox_override("panel", _style(INK, BORDER))
+	hud.add_child(score_panel)
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 14)
+	score_panel.add_child(row)
+	for seat in range(2):
+		var side := HBoxContainer.new()
+		side.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(side)
+		var count := _label(side, "0", 18, ACCENT)
+		count.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		score_counts.append(count)
+		var pilot_name := _label(side, "", 14)
+		pilot_name.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pilot_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pilot_name.clip_text = true
+		pilot_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		score_names.append(pilot_name)
+
+
+func set_score(names: PackedStringArray, score: PackedInt32Array, local_seat: int) -> void:
+	# Two fields still fit on a phone: in larger rooms, show this pilot and
+	# the highest-scoring other active pilot, without changing match scoring.
+	var shown := PackedInt32Array([0, 1])
+	if names.size() > 2:
+		var other := -1
+		for seat in range(mini(names.size(), score.size())):
+			if seat != local_seat and not names[seat].is_empty() and (other < 0 or score[seat] > score[other]):
+				other = seat
+		shown = PackedInt32Array([local_seat, other])
+	for index in range(shown.size()):
+		var seat := shown[index]
+		var pilot_name := names[seat] if seat >= 0 and seat < names.size() else ""
+		if names.size() == 2 and pilot_name.is_empty():
+			pilot_name = Profile.DEFAULT_HOST if index == 0 else Profile.DEFAULT_GUEST
+		var value := str(score[seat]) if seat >= 0 and seat < score.size() else "–"
+		if score_names[index].text != pilot_name:
+			score_names[index].text = pilot_name
+		if score_counts[index].text != value:
+			score_counts[index].text = value
+
+
+func _place_score() -> void:
+	var safe := touch.safe_rect() if mobile else get_viewport().get_visible_rect()
+	var body := body_status.get_rect()
+	var left := maxf(safe.position.x + 12.0, body.end.x + 8.0)
+	var right := safe.end.x - 12.0
+	var top := safe.position.y + 16.0
+	if mobile:
+		for id in ["view", "chat", "pause"]:
+			if touch.centers.has(id):
+				right = minf(right, Vector2(touch.centers[id]).x - float(touch.radii[id]) * 1.12 - 8.0)
+	if right - left < 160.0:
+		left = safe.position.x + 12.0
+		right = safe.end.x - 12.0
+		top = body.end.y + 8.0
+		if mobile:
+			top = maxf(top, touch.top_row_bottom() + 8.0)
+	var width := minf(276.0, maxf(0.0, right - left))
+	var height := score_panel.get_combined_minimum_size().y
+	var x := clampf(safe.get_center().x - width * 0.5, left, maxf(left, right - width))
+	var hot := hotbar.get_rect()
+	if Rect2(x, top, width, height).intersects(hot.grow(6.0)):
+		top = hot.end.y + 8.0
+	score_panel.position = Vector2(x, top)
+	score_panel.size = Vector2(width, height)
 
 
 # The body panel takes the top-left corner; the chat starts right below it.
 func _place_status() -> void:
 	var corner := status_corner()
 	body_status.position = corner
+	body_status.scale = Vector2.ONE
 	chat_view.position = Vector2(corner.x, corner.y + body_status.size.y + 10.0)
+	if score_panel:
+		_place_score()
+	if mobile:
+		mobile.fit_widgets()
 
 
 func status_corner() -> Vector2:
@@ -482,8 +684,8 @@ func set_body_expanded(value: bool) -> void:
 	_place_status()
 
 
-func set_magazines(loaded: int, spares: PackedInt32Array) -> void:
-	ammo_gauge.set_magazines(loaded, spares)
+func set_magazines(loaded: int, spares: PackedInt32Array, capacity: int) -> void:
+	ammo_gauge.set_magazines(loaded, spares, capacity)
 	_place_magazines()
 
 
@@ -558,11 +760,11 @@ func set_inventory(slots: PackedInt32Array, selected: int, rounds: PackedInt32Ar
 		slot_panels[index].add_theme_stylebox_override(
 			"panel", active_slot_style if index == selected else inactive_slot_style)
 		var dynamite := slots[index] == Catalog.Kind.DYNAMITE
-		var pistol := slots[index] == Catalog.Kind.PISTOL
+		var firearm := Catalog.is_firearm(slots[index])
 		slot_icons[index].set_kind(slots[index])
 		slot_icons[index].visible = slots[index] != 0
-		slot_counts[index].visible = dynamite or pistol
-		slot_counts[index].text = "∞" if dynamite else ("—" if rounds[index] < 0 else str(rounds[index]))
+		slot_counts[index].visible = dynamite or firearm
+		slot_counts[index].text = "—" if rounds[index] < 0 else str(rounds[index])
 	if mobile and selected >= 0 and selected < slots.size():
 		touch.set_item(slots[selected])
 
@@ -584,6 +786,7 @@ func _build_settings() -> void:
 	_shade(settings_layer, Color("#121314"))
 	var center := _scroll_center(settings_layer)
 	settings_center = center
+	settings_scroll = settings_center.get_parent() as ScrollContainer
 	var categories := _card(center, 325)
 	settings_category_list = categories
 	settings_categories = categories.get_parent()
@@ -606,7 +809,21 @@ func _build_settings() -> void:
 
 	var video := _card(center, 440)
 	video_page = video.get_parent()
-	_label(video, "Видео", 32)
+	_label(video, "Графика", 32)
+	_label(video, "Качество графики", 16, MUTED)
+	quality_options = OptionButton.new()
+	quality_options.custom_minimum_size.y = 43.0
+	quality_options.add_theme_font_size_override("font_size", 17)
+	for index in range(Graphics.LABELS.size()):
+		quality_options.add_item(Graphics.LABELS[index], index)
+	var options_popup := quality_options.get_popup()
+	options_popup.add_theme_constant_override("v_separation", 13)
+	quality_options.item_selected.connect(func(index: int):
+		graphics_changed.emit(quality_options.get_item_id(index)))
+	video.add_child(quality_options)
+	quality_caption = _label(video, "", 15, MUTED)
+	quality_caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	set_graphics_quality(Graphics.Preset.HIGH)
 	var fov_row := HBoxContainer.new()
 	video.add_child(fov_row)
 	var fov_caption := _label(fov_row, "Поле зрения (по вертикали)", 16, MUTED)
@@ -659,7 +876,7 @@ func _build_settings() -> void:
 	nickname_edit.text_submitted.connect(func(text: String): nickname_submitted.emit(text))
 	name_row.add_child(nickname_edit)
 	_button(name_row, "Сохранить").pressed.connect(func(): nickname_submitted.emit(nickname_edit.text))
-	nickname_status = _label(profile, "Имя видно второму игроку над головой и в чате.", 14, MUTED)
+	nickname_status = _label(profile, "Имя показывается в лобби и чате.", 14, MUTED)
 	nickname_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_label(profile, "Мои IP-адреса для прямого входа", 16, MUTED)
 	address_rows = VBoxContainer.new()
@@ -718,6 +935,10 @@ func _build_settings() -> void:
 
 
 func _open_settings() -> void:
+	if main_menu.visible:
+		deck.show_tab(2)
+		return
+	_undock_settings()
 	var focused := get_viewport().gui_get_focus_owner()
 	if focused:
 		focused.release_focus()
@@ -726,11 +947,17 @@ func _open_settings() -> void:
 
 
 func _close_settings() -> void:
+	if settings_docked:
+		deck.show_tab(0)
+	_undock_settings()
 	settings_layer.hide()
 	_cancel_binding()
 
 
 func _show_settings_categories() -> void:
+	if settings_docked:
+		_show_docked_page(video_page)
+		return
 	_cancel_binding()
 	controls_page.hide()
 	video_page.hide()
@@ -762,11 +989,19 @@ func _cancel_binding() -> void:
 
 
 func handle_settings_input(event: InputEvent) -> bool:
-	if not settings_layer.visible:
+	if mobile and mobile.editor and mobile.editor.visible:
+		if event.is_action_pressed("ui_cancel"):
+			mobile.editor.close()
+			return true
+		return false
+	if not settings_layer.visible and not settings_docked:
 		return false
 	if binding_action.is_empty():
 		if not event.is_action_pressed("ui_cancel"):
 			return false
+		if settings_docked:
+			deck.show_tab(0)
+			return true
 		if controls_page.visible or video_page.visible or audio_page.visible or profile_page.visible \
 				or settings_pages.any(func(extra: Control): return extra.visible):
 			_show_settings_categories()
@@ -793,6 +1028,96 @@ func handle_settings_input(event: InputEvent) -> bool:
 		else:
 			show_settings_error(error)
 	return true
+
+
+func _connect_settings_deck() -> void:
+	for entry in [["Графика", video_page], ["Звук", audio_page],
+			["Управление", controls_page], ["Профиль и сеть", profile_page]]:
+		deck.add_settings_choice(entry[0], _show_docked_page.bind(entry[1]))
+	_restyle_settings()
+
+
+func _on_deck_tab(tab: int) -> void:
+	if tab != 2:
+		_undock_settings()
+		return
+	settings_docked = true
+	settings_layer.hide()
+	settings_scroll.reparent(deck.settings_host, false)
+	settings_scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	settings_scroll.resized.connect(_fit_docked_cards, CONNECT_REFERENCE_COUNTED)
+	_show_docked_page(video_page)
+	_fit_docked_cards.call_deferred()
+
+
+func _undock_settings() -> void:
+	if not settings_docked:
+		return
+	_cancel_binding()
+	settings_docked = false
+	if settings_scroll.resized.is_connected(_fit_docked_cards):
+		settings_scroll.resized.disconnect(_fit_docked_cards)
+	settings_scroll.reparent(settings_layer, false)
+	settings_scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for card in cards:
+		if card.has_meta("restored_width"):
+			card.custom_minimum_size.x = float(card.get_meta("restored_width"))
+	_show_settings_categories()
+
+
+func _fit_docked_cards() -> void:
+	if not settings_docked:
+		return
+	_fit_center(settings_center)
+	for card in cards:
+		if not settings_center.is_ancestor_of(card):
+			continue
+		if not card.has_meta("restored_width"):
+			card.set_meta("restored_width", card.custom_minimum_size.x)
+		card.custom_minimum_size.x = maxf(120.0, settings_scroll.size.x - 42.0)
+
+
+func _show_docked_page(page: Control) -> void:
+	_cancel_binding()
+	settings_categories.hide()
+	for candidate in [video_page, audio_page, controls_page, profile_page] + settings_pages:
+		candidate.visible = candidate == page
+	for i in range(deck.settings_nav.size()):
+		var options := [video_page, audio_page, controls_page, profile_page] + settings_pages
+		MenuSkin.set_button_style(deck.settings_nav[i], i < options.size() and options[i] == page)
+	settings_scroll.scroll_vertical = 0
+	if page == profile_page:
+		refresh_addresses()
+		_restyle_settings()
+
+
+func _restyle_settings() -> void:
+	if not settings_scroll:
+		return
+	for node in settings_scroll.find_children("*", "", true, false):
+		if node is HSlider:
+			MenuSkin.theme_slider(node, mobile != null)
+		elif node is PanelContainer and node.has_meta("card"):
+			node.add_theme_stylebox_override("panel", MenuSkin.style(Color("#303547"), Color("#565c74"), 12, 14.0, 1))
+		elif node is Button:
+			MenuSkin.set_button_style(node, bool(node.get_meta("primary", false)))
+			if mobile:
+				node.custom_minimum_size.y = maxf(50.0, node.custom_minimum_size.y)
+		elif node is LineEdit:
+			node.add_theme_stylebox_override("normal", MenuSkin.style(MenuSkin.INK, MenuSkin.EDGE))
+			if mobile:
+				node.custom_minimum_size.y = maxf(53.0, node.custom_minimum_size.y)
+				node.add_theme_font_size_override("font_size", 22)
+		elif node is Label and mobile:
+			node.add_theme_font_size_override("font_size", maxi(22, node.get_theme_font_size("font_size")))
+	if mobile:
+		quality_options.custom_minimum_size.y = deck.touch_height()
+		var popup := quality_options.get_popup()
+		popup.add_theme_font_size_override("font_size", 23)
+		popup.add_theme_constant_override("v_separation", maxi(22, int(deck.touch_height()) - 25))
+	for nav in deck.settings_nav:
+		nav.custom_minimum_size.y = deck.touch_height() if mobile else 43.0
+		nav.add_theme_font_size_override("font_size", 20 if mobile else 17)
 
 
 func show_settings_error(message: String) -> void:
@@ -833,10 +1158,10 @@ func _show_audio_values() -> void:
 
 func set_nickname(value: String) -> void:
 	nickname_edit.text = value
-	nickname_status.text = "Сохранено: %s. Имя видно второму игроку над головой и в чате." % (value if not value.is_empty() else "имя по умолчанию")
+	nickname_status.text = "Сохранено: %s. Имя показывается в лобби и чате." % (value if not value.is_empty() else "имя по умолчанию")
 	nickname_status.add_theme_color_override("font_color", MUTED)
 	if menu_name:
-		menu_name.text = "Имя: %s" % (value if not value.is_empty() else "по умолчанию (Хост / Гость)")
+		menu_name.text = value if not value.is_empty() else "Пилот"
 
 
 func show_nickname_error(message: String) -> void:
@@ -925,6 +1250,12 @@ func show_loading(fraction: float, text: String) -> void:
 
 func hide_loading() -> void:
 	loading_layer.hide()
+
+
+func set_graphics_quality(level: int) -> void:
+	var preset := Graphics.normalize(level)
+	quality_options.select(preset)
+	quality_caption.text = Graphics.DETAILS[preset]
 
 
 func set_fov(value: float) -> void:

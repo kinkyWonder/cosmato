@@ -1,11 +1,12 @@
 extends RefCounted
 
-enum Kind { NONE, DYNAMITE, PISTOL }
+enum Kind { NONE, DYNAMITE, PISTOL, AUTOMATIC }
 enum Phase { EMPTY, DRAW, READY, HOLSTER, DROP, RELOAD, THROW_WINDUP, THROW_LIT, THROW_RECOVER }
 
 const Models := preload("res://game/player/models.gd")
 const Charge := preload("res://game/arena/arena_charge.gd")
 const MAGAZINE := 8
+const CHARGES_PER_LIFE := 3
 const DRAW_TIME := 0.34
 const HOLSTER_TIME := 0.25
 const DROP_TIME := 0.23
@@ -18,6 +19,9 @@ const SPARE_MAGAZINES := 1
 const MAG_LOADED := 1
 const MAG_HAD := 2
 const FIRE_INTERVAL := 0.23
+const AUTOMATIC_INTERVAL := 8.0 / 60.0
+const AUTOMATIC_MAGAZINE := 24
+const AUTOMATIC_MUZZLE := Vector3(0, 0.040, -0.472)
 const THROW_WINDUP_TIME := 0.20
 const THROW_LIT_TIME := 0.35
 const THROW_RECOVER_TIME := 0.38
@@ -28,6 +32,18 @@ const HIP := Vector3(0.189, -0.227, -0.38)
 const SIGHT_DEPTH := 0.37
 
 
+static func is_firearm(kind: int) -> bool:
+	return kind == Kind.PISTOL or kind == Kind.AUTOMATIC
+
+
+static func magazine_size(kind: int) -> int:
+	return AUTOMATIC_MAGAZINE if kind == Kind.AUTOMATIC else MAGAZINE
+
+
+static func fire_interval(kind: int) -> float:
+	return AUTOMATIC_INTERVAL if kind == Kind.AUTOMATIC else FIRE_INTERVAL
+
+
 static func build(kind: int) -> Node3D:
 	if kind == Kind.DYNAMITE:
 		var grip := Node3D.new()
@@ -36,6 +52,8 @@ static func build(kind: int) -> Node3D:
 		bundle.scale = Vector3.ONE * 0.82
 		grip.add_child(bundle)
 		return grip
+	if kind == Kind.AUTOMATIC:
+		return _build_automatic()
 	var item := Node3D.new()
 	if kind != Kind.PISTOL:
 		return item
@@ -63,6 +81,36 @@ static func build(kind: int) -> Node3D:
 	Models.box(slide, Vector3(0.005, 0.003, 0.001), FRONT + Vector3(0, -0.003, 0.0068), Color("#d6cdb1"), true)
 	for side in [-1, 1]:
 		Models.box(slide, Vector3(0.010, 0.010, 0.015), REAR + Vector3(0.015 * side, -0.005, 0.0), inset)
+	var magazine := build_magazine()
+	magazine.name = "Magazine"
+	magazine.position = Vector3(0, -0.108, -0.022)
+	item.add_child(magazine)
+	var loose := build_magazine()
+	loose.name = "LooseMagazine"
+	loose.hide()
+	item.add_child(loose)
+	return item
+
+
+# Stylized RoomLink prop. Visual rig anchors match the existing held-item animations.
+static func _build_automatic() -> Node3D:
+	var item := Node3D.new()
+	var frame := Color("#3d4651")
+	var trim := Color("#657883")
+	var dark := Color("#222831")
+	var slide := Node3D.new()
+	slide.name = "Slide"
+	item.add_child(slide)
+	Models.box(item, Vector3(0.102, 0.090, 0.248), Vector3(0, 0.018, -0.112), frame)
+	Models.box(slide, Vector3(0.072, 0.016, 0.120), Vector3(0, 0.052, -0.068), trim)
+	Models.box(item, Vector3(0.091, 0.066, 0.160), Vector3(0, 0.017, -0.284), dark)
+	Models.box(item, Vector3(0.040, 0.040, 0.120), Vector3(0, 0.040, -0.413), frame)
+	Models.box(item, Vector3(0.085, 0.072, 0.138), Vector3(0, 0.013, 0.074), dark)
+	Models.box(item, Vector3(0.057, 0.11, 0.075), Vector3(0, -0.052, -0.033), dark)
+	for side in [-1, 1]:
+		Models.box(item, Vector3(0.005, 0.012, 0.09), Vector3(side * 0.047, 0.026, -0.270), Color("#b28750"))
+		Models.box(item, Vector3(0.011, 0.012, 0.017), REAR + Vector3(side * 0.015, -0.006, 0), dark)
+	Models.box(item, Vector3(0.008, 0.016, 0.013), Vector3(0, 0.068, -0.377), trim)
 	var magazine := build_magazine()
 	magazine.name = "Magazine"
 	magazine.position = Vector3(0, -0.108, -0.022)

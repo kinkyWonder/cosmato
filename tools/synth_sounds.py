@@ -78,19 +78,24 @@ save('blast_echo', blast_echo())
 L = 2.0; tt = t(L)
 save('tinnitus', np.sin(2 * np.pi * 3600 * tt) * 0.7 + np.sin(2 * np.pi * 3650 * tt) * 0.3, 0.6)
 
-# --- footsteps: heel + toe, concrete
+# --- boot on concrete: damped heel and sole texture, with no resonant click
 def step(kind, seed):
-    L = 0.25; n = int(L * SR)
-    soft = {'walk': 1.0, 'run': 1.4, 'crouch': 0.55}[kind]
-    heel = lp(noise(L), 900 + 300 * soft, 2) * env(n, 0.001, 0.022 * soft)
-    click = bp(noise(L), 1800, 6000) * env(n, 0.0005, 0.004) * 0.35 * soft
-    toe_t = rng.uniform(0.045, 0.07) / soft ** 0.3
-    toe = at(lp(noise(0.08), 1400) * env(int(0.08 * SR), 0.002, 0.015) * 0.55, toe_t, L)
-    scuff = bp(noise(L), 2500, 7000) * env(n, 0.01, 0.04) * 0.08 * soft
-    x = heel + click + toe + scuff
-    return x * soft
+    local = np.random.default_rng(14000 + seed + 17 * ['walk', 'run', 'crouch'].index(kind))
+    L = 0.235; n = int(L * SR); tt = t(L)
+    impact, grit, toe_t = {'walk': (1.0, 0.27, 0.060), 'run': (1.24, 0.32, 0.046),
+                           'crouch': (0.63, 0.17, 0.083)}[kind]
+    noise_source = local.uniform(-1, 1, n)
+    damped_heel = bp(noise_source, 85, 680, 3) * env(n, 0.003, 0.030) * 2.8 * impact
+    thump_hz = local.uniform(104, 134)
+    sole = np.sin(2 * np.pi * thump_hz * tt) * env(n, 0.003, 0.017) * 0.33 * impact
+    toe_time = toe_t + local.uniform(-0.006, 0.008)
+    toe = at(lp(local.uniform(-1, 1, int(0.10 * SR)), 780, 3)
+             * env(int(0.10 * SR), 0.006, 0.022) * 0.48 * impact, toe_time, L)
+    dust = bp(local.uniform(-1, 1, n), 720, 2450, 3) * env(n, 0.027, 0.050) * grit
+    return damped_heel + sole + toe + dust
+
 for kind in ['walk', 'run', 'crouch']:
-    for i in range(4): save('step_%s_%d' % (kind, i), step(kind, i), 0.9)
+    for i in range(4): save('step_%s_%d' % (kind, i), step(kind, i), 0.78)
 
 def land(heavy):
     L = 0.4; n = int(L * SR); tt = t(L)

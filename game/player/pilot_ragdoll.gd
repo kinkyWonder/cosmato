@@ -42,6 +42,9 @@ func build(frame: Array[Transform3D], base_rest: Array[Transform3D], initial_mas
 		body.mass = MASS[part]
 		body.collision_layer = 0
 		body.collision_mask = 1
+		if part in [Limbs.Part.TORSO, Limbs.Part.HEAD]:
+			body.contact_monitor = true
+			body.max_contacts_reported = 4
 		body.continuous_cd = true
 		body.linear_damp = 0.32
 		body.angular_damp = 2.15
@@ -132,6 +135,54 @@ func _apply_impulse(point: Vector3, motion: Vector3, broad: bool) -> void:
 	nearest.apply_impulse(motion * nearest.mass * (0.98 if broad else 1.65), offset)
 
 
+
+
+func available_for_drag(space: PhysicsDirectSpaceState3D) -> bool:
+	var hips := bodies[Limbs.Part.PELVIS]
+	if not is_instance_valid(hips) or hips.linear_velocity.length_squared() >= 0.85:
+		return false
+	# Measure above the supporting floor, not above the world's ground plane.
+	var at := hips.global_position
+	return not space.intersect_ray(PhysicsRayQueryParameters3D.create(at, at - Vector3.UP * 0.62, 1)).is_empty()
+
+
+# Host drives the physical suit by a bounded pull, never teleporting the body.
+func pull_toward(goal: Vector3) -> void:
+	var hips := bodies[Limbs.Part.PELVIS]
+	if not is_instance_valid(hips):
+		return
+	var desired := (goal - hips.global_position)
+	desired.y = 0.0
+	var motion := (desired * 6.0).limit_length(2.5)
+	var horizontal := Vector3(hips.linear_velocity.x, 0.0, hips.linear_velocity.z)
+	hips.sleeping = false
+	hips.apply_central_force((motion - horizontal) * hips.mass * 17.0)
+	still = 0.0
+
+
+# The fatal-only variants are separated pieces of a fictional pilot suit.
+# Its parts remain in the regular pose stream; there are no extra bodies.
+func split_fatal_suit(variant: int) -> void:
+	var seam := joints[Limbs.Part.TORSO]
+	if not is_instance_valid(seam):
+		return
+	remove_child(seam)
+	seam.queue_free()
+	joints[Limbs.Part.TORSO] = null
+	var torso := bodies[Limbs.Part.TORSO]
+	var waist := bodies[Limbs.Part.PELVIS]
+	var direction := torso.global_basis.orthonormalized().x
+	if variant == 1:
+		direction = torso.global_basis.orthonormalized().y
+	torso.sleeping = false
+	waist.sleeping = false
+	torso.linear_velocity += direction * (0.75 if variant == 1 else 1.05)
+	waist.linear_velocity -= direction * 0.55
+	if variant == 2:
+		torso.angular_velocity += Vector3(0.35, 1.35, -0.75)
+		waist.angular_velocity += Vector3(-0.25, -0.7, 0.45)
+
+
 func frame() -> Array[Transform3D]:
 	var transforms: Array[Transform3D] = []
 	for part in range(bodies.size()):
@@ -151,6 +202,14 @@ func settled(delta: float) -> bool:
 	var slow := on_floor and linear_quiet and angular_quiet
 	still = still + delta if slow else 0.0
 	return still >= 0.30
+
+
+func has_ground_contact() -> bool:
+	for part in [Limbs.Part.TORSO, Limbs.Part.HEAD]:
+		var body := bodies[part]
+		if body.position.y <= 0.38 and body.get_contact_count() > 0:
+			return true
+	return false
 
 
 static func part_shape(part: int, local: Transform3D) -> CollisionShape3D:

@@ -46,12 +46,25 @@ var bleed_rate := 0.0
 var critical := false
 var font: Font
 var pulse := 0.0
+var report_scroll: ScrollContainer
+var report_label: Label
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	font = get_theme_default_font()
 	wounds.resize(Limbs.PART_COUNT)
+	report_scroll = ScrollContainer.new()
+	report_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	add_child(report_scroll)
+	report_label = Label.new()
+	report_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	report_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	report_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	report_label.add_theme_font_size_override("font_size", 13)
+	report_label.add_theme_constant_override("line_spacing", 4)
+	report_scroll.add_child(report_label)
+	_update_report()
 	_fit()
 
 
@@ -74,6 +87,9 @@ func _fit() -> void:
 	var height := figure.y + PAD * 3.0 + BAR_HEIGHT + (14.0 if expanded else 0.0)
 	custom_minimum_size = Vector2(width, height)
 	size = custom_minimum_size
+	report_scroll.visible = expanded
+	report_scroll.position = Vector2(PAD * 2.0 + figure.x, PAD)
+	report_scroll.size = Vector2(list_width - PAD, height - PAD * 2.0)
 
 
 # Reads the pilot's replicated state: limb mask, wounds, damage and blood.
@@ -91,13 +107,34 @@ func present(pilot) -> void:
 	if pilot.limb_mask == mask and next_wounds == wounds and pilot.part_severity == severity \
 			and is_equal_approx(next_blood, blood) and pilot.critical == critical and is_equal_approx(next_rate, bleed_rate):
 		return
+	var report_changed: bool = pilot.limb_mask != mask or next_wounds != wounds or pilot.part_severity != severity or pilot.critical != critical
 	mask = pilot.limb_mask
 	wounds = next_wounds
 	severity = pilot.part_severity.duplicate()
 	blood = next_blood
 	bleed_rate = next_rate
 	critical = pilot.critical
+	if report_changed:
+		_update_report()
 	queue_redraw()
+
+
+func _update_report() -> void:
+	report_label.text = "\n".join(report())
+
+
+func scroll_report(event: InputEvent) -> bool:
+	if not expanded or not event is InputEventKey or not event.pressed:
+		return false
+	var direction := 0
+	if event.physical_keycode == KEY_PAGEDOWN or event.keycode == KEY_PAGEDOWN:
+		direction = 1
+	elif event.physical_keycode == KEY_PAGEUP or event.keycode == KEY_PAGEUP:
+		direction = -1
+	if direction == 0:
+		return false
+	report_scroll.scroll_vertical += direction * roundi(report_scroll.size.y * 0.85)
+	return true
 
 
 func part_severity(part: int) -> float:
@@ -205,10 +242,3 @@ func _draw() -> void:
 	if not expanded:
 		return
 	draw_string(font, Vector2(PAD, bar.end.y + 13.0), "Кровь %d%%" % roundi(blood * 100.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.8))
-	var x := PAD * 2.0 + figure.x
-	var y := PAD + 12.0
-	for line in report():
-		draw_string(font, Vector2(x, y), line, HORIZONTAL_ALIGNMENT_LEFT, list_width - PAD, 13, Color(1, 1, 1, 0.9))
-		y += 17.0
-		if y > size.y - 4.0:
-			break

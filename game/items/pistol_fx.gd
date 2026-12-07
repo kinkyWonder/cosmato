@@ -24,6 +24,31 @@ static func shot(parent: Node3D, muzzle: Vector3, direction: Vector3, fired: boo
 	root.get_tree().create_timer(0.95).timeout.connect(root.queue_free)
 
 
+static func tracer(parent: Node3D, from: Vector3, to: Vector3, reflected := false) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var distance := from.distance_to(to)
+	if distance < 0.1:
+		return
+	var length := minf(distance, 1.2 if reflected else 2.1)
+	var end := to - from.direction_to(to) * (minf(0.7, (distance - length) * 0.6) if not reflected else 0.0)
+	var direction := from.direction_to(to)
+	var line := MeshInstance3D.new()
+	var shape := BoxMesh.new()
+	shape.size = Vector3(0.010, 0.010, length)
+	line.mesh = shape
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.albedo_color = Color(1.0, 0.76, 0.43, 0.38 if reflected else 0.22)
+	line.material_override = material
+	line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(line)
+	var up := Vector3.RIGHT if absf(direction.dot(Vector3.UP)) > 0.94 else Vector3.UP
+	line.global_transform = Transform3D(Basis.looking_at(direction, up), end - direction * length * 0.5)
+	line.create_tween().tween_property(material, "albedo_color:a", 0.0, 0.072).finished.connect(line.queue_free)
+
+
 static func surface(parent: Node3D, at: Vector3, normal: Vector3) -> void:
 	if DisplayServer.get_name() == "headless":
 		return

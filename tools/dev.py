@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Shared RoomLink developer entry point (Windows, Linux and macOS)."""
+"""Shared Cosmato developer entry point (Windows, Linux and macOS)."""
 import argparse
+import json
 import os
 from pathlib import Path
 import shutil
@@ -12,8 +13,8 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT / "tools"
 OUTPUTS = {
-    "windows": ("--export-release", "Windows Desktop", "RoomLink.exe"),
-    "android": ("--export-debug", "Android", "RoomLink-android-debug.apk"),
+    "windows": ("--export-release", "Windows Desktop", "Cosmato.exe"),
+    "android": ("--export-debug", "Android", "Cosmato-android-debug.apk"),
 }
 
 
@@ -41,7 +42,62 @@ def run(cmd, *, env=None, capture=False, timeout=None):
     return result.stdout
 
 
-def smoke(base, network):
+def report_hit_cases(host_log, guest_log):
+    scenarios = ("stationary", "moving", "cover edge", "blocked", "delayed moving")
+    shots_per_peer = len(scenarios)
+
+    def read_events(log):
+        records = {}
+        for line in log.splitlines():
+            if line.startswith("ROOMLINK_HIT "):
+                record = json.loads(line.removeprefix("ROOMLINK_HIT "))
+                records.setdefault(record["event"], []).append(record)
+        return records
+
+    def impacts(records):
+        return [(record["shooter"], record["shot_id"], record["impact_id"], record["target"], record["part"], record["current_life"])
+                for record in records.get("impact_report", [])]
+
+    host = read_events(host_log)
+    guest = read_events(guest_log)
+    authority = host.get("host_trace", [])
+    shot_keys = {(shot["shooter"], shot["shot_id"]) for shot in authority}
+    if len(shot_keys) != 2 * shots_per_peer or len(authority) != len(shot_keys):
+        raise SystemExit("The host must resolve each shot exactly once.")
+    replays = {(shot["shooter"], shot["shot_id"]) for shot in host.get("duplicate_shot", [])}
+    if len(replays) != 2 or not replays <= shot_keys:
+        raise SystemExit("The host did not discard both repeated requests.")
+    for records in (host, guest):
+        inputs = records.get("input", [])
+        views = records.get("display_trace", [])
+        reports = records.get("fire_report", [])
+        if (len(inputs) != shots_per_peer or len(views) != shots_per_peer
+                or len(reports) != len(shot_keys)
+                or {(shot["shooter"], shot["shot_id"]) for shot in reports if shot["fired"]} != shot_keys):
+            raise SystemExit("Hit diagnostics did not record the same shots on both peers.")
+    confirmed = [(shot["shooter"], shot["shot_id"], shot["impact_id"], shot["target"], shot["part"], True)
+                 for shot in authority if shot["impact_id"] is not None]
+    if impacts(host) != confirmed or impacts(guest) != confirmed:
+        raise SystemExit("Host and guest did not receive the same confirmed impacts.")
+    for role, records in (("host", host), ("guest", guest)):
+        cases = records["display_trace"]
+        traces = {shot["shot_id"]: shot for shot in authority if shot["shooter"] == cases[0]["shooter"]}
+        for scenario, view in zip(scenarios, cases):
+            accepted = traces.get(view["shot_id"])
+            if not accepted:
+                raise SystemExit(f"No host decision for {role} / {scenario}.")
+            print(f"HIT CASE {role} / {scenario}: displayed part={view['part']}, host part={accepted['part']}")
+            if scenario == "blocked":
+                if view["part"] is not None or accepted["part"] is not None or not accepted["wall"]:
+                    raise SystemExit(f"Solid cover did not stop the shot from {role}.")
+            elif view["part"] != 1 or accepted["part"] != view["part"]:
+                raise SystemExit(f"Shot registration differs from the displayed torso for {role} / {scenario}.")
+            if role == "guest" and scenario in {"moving", "cover edge", "delayed moving"}:
+                if not accepted["targets"][0]["rewound"]:
+                    raise SystemExit(f"Host did not use a historical pose for {scenario}.")
+
+
+def smoke(base, network, hit_diagnostics, round_rules=False):
     with tempfile.TemporaryDirectory(prefix="roomlink-check-") as tmp:
         location = Path(tmp)
         desktop = isolated_env(location / "pc")
@@ -51,9 +107,21 @@ def smoke(base, network):
         for env, args in [(desktop, ["--desktop-preview"]), (phone, ["--touch-preview"])]:
             if "ROOMLINK_CHECK_OK" not in run(entry + args, env=env, capture=True, timeout=30):
                 raise SystemExit("Smoke check did not reach completion")
-        if not network:
+        if round_rules:
+            for fixture, marker in [("cover_checks.gd", "ROOMLINK_COVER_CHECKS_OK"),
+                                    ("injury_checks.gd", "ROOMLINK_INJURY_CHECK_OK")]:
+                if marker not in run(base + ["--headless", "--script", str(TOOLS / fixture)],
+                                     env=desktop, capture=True, timeout=40):
+                    raise SystemExit(f"{fixture} did not reach completion")
+        if not network and not hit_diagnostics and not round_rules:
             return
-        print("Checking direct PC ↔ touch-preview connection on loopback (UDP 7000/7001).", flush=True)
+        print("Checking direct PC to touch-preview connection on loopback (UDP 7000/7001).", flush=True)
+        if hit_diagnostics or round_rules:
+            desktop["ROOMLINK_HIT_CASES_DIR"] = phone["ROOMLINK_HIT_CASES_DIR"] = str(location)
+        if hit_diagnostics:
+            entry = entry + ["--hit-diagnostics"]
+        if round_rules:
+            entry = entry + ["--round-rules"]
         log_path = location / "host.log"
         with log_path.open("w", encoding="utf-8") as log:
             host = subprocess.Popen(entry + ["--desktop-preview", "--host"], cwd=ROOT, env=desktop, stdout=log, stderr=subprocess.STDOUT)
@@ -66,12 +134,17 @@ def smoke(base, network):
                     time.sleep(0.1)
                 else:
                     raise SystemExit("Host did not become ready.")
-                guest_log = run(entry + ["--touch-preview", "--guest"], env=phone, capture=True, timeout=35)
+                timeout = 105 if round_rules else 45 if hit_diagnostics else 35
+                guest_log = run(entry + ["--touch-preview", "--guest"], env=phone, capture=True, timeout=timeout)
                 if host.wait(timeout=10) or "ROOMLINK_CHECK_OK" not in guest_log:
                     raise SystemExit("Pair smoke check failed.")
                 host_log = log_path.read_text(encoding="utf-8", errors="replace")
                 if "SCRIPT ERROR:" in host_log or "ROOMLINK_CHECK_OK" not in host_log:
                     raise SystemExit("Host smoke check did not reach completion.")
+                if hit_diagnostics:
+                    report_hit_cases(host_log, guest_log)
+                if round_rules and any("ROOMLINK_ROUND_RULES_OK" not in output for output in (host_log, guest_log)):
+                    raise SystemExit("Round rules did not reach completion on both peers.")
             finally:
                 if host.poll() is None:
                     host.terminate()
@@ -91,6 +164,8 @@ def main():
     commands.add_parser("phone", help="preview the phone layout with mouse-as-touch on desktop")
     check = commands.add_parser("check", help="import and smoke-test both layouts; optionally test a two-peer room")
     check.add_argument("--network", action="store_true", help="also open a local test room; UDP 7000/7001 must be free")
+    check.add_argument("--hit-diagnostics", action="store_true", help="compare shots in a local two-peer room")
+    check.add_argument("--round-rules", action="store_true", help="verify score, loadouts and reconnect in a local two-peer room")
     build = commands.add_parser("build", help="export builds with the installed Godot templates and Android SDK")
     build.add_argument("target", choices=["all", *OUTPUTS])
     args = parser.parse_args()
@@ -105,7 +180,7 @@ def main():
             godot = str(console)
     base = [godot, "--path", str(ROOT)]
     if args.command == "check":
-        smoke(base, args.network)
+        smoke(base, args.network, args.hit_diagnostics, args.round_rules)
     elif args.command == "build":
         run(base + ["--headless", "--editor", "--import"], capture=True, timeout=120)
         folder = ROOT / "build"

@@ -5,6 +5,7 @@ extends RefCounted
 # The PC build loads and saves them unchanged, so one config can move between
 # a phone and a PC without losing either side's values.
 
+const Layout := preload("res://game/mobile/touch_layout.gd")
 const TouchControls := preload("res://game/mobile/touch_controls.gd")
 const DEFAULT_LOOK := 3.0
 const LOOK_MIN := 0.5
@@ -19,6 +20,7 @@ var look := DEFAULT_LOOK
 var button_scale := TouchControls.DEFAULT_SCALE
 var opacity := TouchControls.DEFAULT_OPACITY
 var theme := "ocean"
+var layout: Dictionary = {}
 
 
 # Configs before the Android port have no touch section; keep the defaults.
@@ -27,6 +29,7 @@ func load_from(settings: ConfigFile) -> void:
 	button_scale = _stored(settings, "button_scale", button_scale, TouchControls.MIN_SCALE, TouchControls.MAX_SCALE)
 	opacity = _stored(settings, "opacity", opacity, OPACITY_MIN, OPACITY_MAX)
 	theme = str(settings.get_value("touch", "theme", theme))
+	layout = Layout.sanitize(settings.get_value("touch", "layout", {}))
 
 
 func set_values(look_value: float, scale_value: float, opacity_value: float) -> void:
@@ -40,6 +43,7 @@ func store(settings: ConfigFile) -> void:
 	settings.set_value("touch", "button_scale", snappedf(button_scale, 0.05))
 	settings.set_value("touch", "opacity", snappedf(opacity, 0.05))
 	settings.set_value("touch", "theme", theme)
+	settings.set_value("touch", "layout", layout)
 
 
 # Screen-relative drag (fraction of the height) to a view turn in radians.

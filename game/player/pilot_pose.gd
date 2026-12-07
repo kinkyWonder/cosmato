@@ -12,6 +12,7 @@ var torso: Node3D
 var head: Node3D
 var arms: Array[Node3D] = []
 var elbows: Array[Node3D] = []
+var hands: Array[Node3D] = []
 var parts: Array[Node3D] = []
 var rest: Array[Transform3D] = []
 var thighs: Array[Node3D] = []
@@ -57,6 +58,7 @@ func _init(pilot: Node3D, body_yaw: float) -> void:
 		var arm := torso.get_node("Arm" + side) as Node3D
 		arms.append(arm)
 		elbows.append(arm.get_node("Elbow"))
+		hands.append(elbows[-1].get_node("Hand"))
 		thighs.append(thigh)
 		knees.append(knee)
 		boots.append(knee.get_node("Boot"))
@@ -101,11 +103,12 @@ func present_item(kind: int, view: Transform3D, hand: int, visible_item: bool, w
 	held_visual.global_transform = world
 	if kind == Catalog.Kind.DYNAMITE:
 		ItemMotion.show_held_charge(held_visual, phase, age)
-	elif kind == Catalog.Kind.PISTOL:
+	elif Catalog.is_firearm(kind):
 		ItemMotion.move_pistol_parts(held_visual, phase, age, hand, kick, magazine)
 	var targets := ItemMotion.arm_targets(world, kind, hand, phase, age)
+	var grip_basis := world.basis.orthonormalized()
 	for side in range(2):
-		if side != hand and (support_locked or kind != Catalog.Kind.PISTOL or Limbs.loss(limb_mask, side) != Limbs.Loss.INTACT):
+		if side != hand and (support_locked or not Catalog.is_firearm(kind) or Limbs.loss(limb_mask, side) != Limbs.Loss.INTACT):
 			continue
 		var shoulder := arms[side].global_position
 		var target := targets[0 if side == hand else 1]
@@ -114,10 +117,10 @@ func present_item(kind: int, view: Transform3D, hand: int, visible_item: bool, w
 		var elbow := ItemMotion.elbow_at(shoulder, wrist, torso.global_basis * Vector3(side * 2.0 - 1.0, -0.8, 0.25), 0.215, 0.188)
 		var arm_basis := ItemMotion.aim_down(elbow - shoulder, torso.global_basis.x)
 		var elbow_basis := ItemMotion.aim_down(wrist - elbow, torso.global_basis.x)
-		var grip: Node3D = elbows[side].get_node("Hand")
-		arms[side].global_basis = arms[side].global_basis.slerp(arm_basis, weight).orthonormalized()
-		elbows[side].global_basis = elbows[side].global_basis.slerp(elbow_basis, weight).orthonormalized()
-		grip.global_basis = grip.global_basis.slerp(world.basis, weight).orthonormalized()
+		var grip := hands[side]
+		arms[side].global_basis = arms[side].global_basis.orthonormalized().slerp(arm_basis.orthonormalized(), weight).orthonormalized()
+		elbows[side].global_basis = elbows[side].global_basis.orthonormalized().slerp(elbow_basis.orthonormalized(), weight).orthonormalized()
+		grip.global_basis = grip.global_basis.orthonormalized().slerp(grip_basis, weight).orthonormalized()
 
 
 
@@ -161,6 +164,11 @@ func restore_rest() -> void:
 	reaction_velocity = Vector3.ZERO
 	crouch_weight = 0.0
 	acceleration = 0.0
+	previous_speed = 0.0
+	previous_vertical_speed = 0.0
+	was_grounded = true
+	stride_amount = 0.0
+	stride_phase = 0.0
 
 
 
@@ -244,6 +252,9 @@ func update_pose(
 		brace = descent if jumped else lerpf(0.45, 1.0, descent)
 
 	var arm_swing := lerpf(0.36, 0.72, run) * (1.0 - aim_weight * 0.8)
+	var upper_blend := 1.0 - exp(-lerpf(9.0, 17.0, run) * delta)
+	var wrist_blend := 1.0 - exp(-11.0 * delta)
+	var upper_energy := stride_amount * (1.0 - aim_weight * 0.66)
 	for i in range(2):
 		var side := 1.0 if i == 0 else -1.0
 		var swing := gait * side
@@ -257,8 +268,17 @@ func update_pose(
 			- 0.10 * maxf(0.0, -reach) * stride_amount - 0.05 * stride_amount
 		var thigh := stride_thigh + tuck * (0.53 + 0.11 * side) + brace * 0.15 + landing_weight * 0.35
 		var knee := stride_knee - tuck * (0.74 - 0.13 * side) - brace * 0.29 - landing_weight * 0.72
-		var arm := swing * arm_swing + launch * 0.24 * side + tuck * 0.26 + brace * 0.36
-		var elbow := lerpf(0.16, 1.05, run) * stride_amount + 0.10 + tuck * 0.42
+		# Stagger the peaks: shoulder leads, elbow follows, wrist follows last.
+		var shoulder_wave := (sin(stride_phase - 0.19) + 0.18 * sin(stride_phase * 2.0 - 0.25)) * side
+		var elbow_wave := sin(stride_phase - 0.48) * side
+		var wrist_wave := sin(stride_phase - 0.73) * side
+		var arm := shoulder_wave * stride_amount * arm_swing + launch * 0.24 * side + tuck * 0.26 + brace * 0.36
+		var elbow := maxf(0.0, lerpf(0.16, 0.98, run) * stride_amount + 0.10 + tuck * 0.42
+			+ (0.14 + 0.11 * run) * maxf(0.0, -elbow_wave) * upper_energy)
+		var wrist_pitch := -0.10 * wrist_wave * upper_energy - landing_weight * 0.12
+		var wrist_roll := -side * 0.12 * upper_energy * (0.54 + 0.46 * elbow_wave)
+		var arm_roll := side * (-0.13 - tuck * 0.09 - brace * 0.21 - run * 0.05)
+		arm_roll += (-bank * 0.14 + side * maxf(0.0, lean) * 0.16) * upper_energy
 		var toe := 0.0
 		if crouch_weight > 0.001:
 			thigh = lerpf(thigh, 1.12 + swing * 0.48, crouch_weight)
@@ -269,6 +289,8 @@ func update_pose(
 			knee = Limbs.KNEEL_SHIN_ANGLE - thigh + maxf(0.0, swing) * 0.06
 			arm = 0.23 + swing * 0.46
 			elbow = 0.12
+			wrist_pitch *= 0.5
+			wrist_roll *= 0.5
 		elif limping:
 			var support := Limbs.loss(limb_mask, i + Limbs.Limb.LEFT_LEG) == Limbs.Loss.INTACT
 			thigh = 0.38 * gait if support else 0.36 + 0.23 * gait
@@ -285,9 +307,11 @@ func update_pose(
 		knees[i].rotation.x = lerpf(knees[i].rotation.x, knee, blend)
 		sleeve_rigs[i].set_bone_pose_rotation(PilotLeg.SHIN_BONE, knees[i].quaternion)
 		boots[i].rotation.x = lerpf(boots[i].rotation.x, (-(thigh + knee) + toe) if grounded else -knee * 0.40, blend)
-		arms[i].rotation.x = lerpf(arms[i].rotation.x, arm, blend)
-		elbows[i].rotation.x = lerpf(elbows[i].rotation.x, elbow, blend)
-		arms[i].rotation.z = side * (-0.13 - tuck * 0.09 - brace * 0.21 - run * 0.05)
+		arms[i].rotation.x = lerpf(arms[i].rotation.x, arm, upper_blend)
+		elbows[i].rotation.x = lerpf(elbows[i].rotation.x, elbow, upper_blend)
+		arms[i].rotation.z = lerpf(arms[i].rotation.z, arm_roll, upper_blend)
+		hands[i].rotation.x = lerpf(hands[i].rotation.x, wrist_pitch, wrist_blend)
+		hands[i].rotation.z = lerpf(hands[i].rotation.z, wrist_roll, wrist_blend)
 	# Keep the lower ankle near its standing height through contacts, including crouched landings.
 	var left_height := model.to_local(boots[0].global_position).y
 	var right_height := model.to_local(boots[1].global_position).y

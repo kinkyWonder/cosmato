@@ -1,8 +1,14 @@
 # Звуки и лицензии
 
-Все звуки в `assets/sounds/` синтезированы процедурно для RoomLink скриптом [`tools/synth_sounds.py`](tools/synth_sounds.py) (Python 3, NumPy, SciPy; фиксированное зерно генератора, 44,1 кГц, 16 бит, моно). Сторонние записи и сэмплы не использовались.
+Звуки Cosmato используют открытые записи и процедурные эффекты. Собственные эффекты генерируются скриптом [`tools/synth_sounds.py`](tools/synth_sounds.py). Записи подготавливаются скриптом [`tools/prepare_combat_audio.py`](tools/prepare_combat_audio.py) в моно PCM 44,1 кГц.
 
 Лицензия звуков и скрипта генерации: **CC0 1.0** (общественное достояние, <https://creativecommons.org/publicdomain/zero/1.0/>).
+
+| Игровые файлы | Запись и автор | Лицензия |
+| --- | --- | --- |
+| `gunshot_0..2`, `gunshot_far`, `automatic_0..3`, `automatic_far` | A_42P, A_34P, C_28P, D_24P. Бен Ящак, Брайан Нельсон, Кевин Херас и Мэттью Нэнни. [The Free Firearm Sound Library](https://opengameart.org/node/21826) | CC0 |
+| `explosion`, `blast_echo` | Dynamite with sensor.wav, Listener. [Dynamite sound effect](https://opengameart.org/content/dynamite-sound-effect) | CC0 |
+| `mag_eject`, `mag_insert`, `slide_rack` | reload.wav, zer0_sol. [Handgun Reload Sound Effect](https://opengameart.org/content/handgun-reload-sound-effect) | CC0 |
 
 | Файлы | Назначение |
 | --- | --- |
@@ -17,7 +23,7 @@
 | `pickup`, `item_drop`, `throw` | подбор, падение и сброс предмета, бросок шашки |
 | `fuse`, `charge_bounce` | горящий фитиль (петля), удар шашки о пол |
 | `hit_body_*`, `hit_wall_*` | попадание в тело и в стену |
-| `pain_*`, `breath_heavy` | вскрик от ранения, тяжёлое дыхание при кровопотере (петля) |
+| `pain_*` | вскрик от ранения |
 | `ui_click` | нажатие кнопки меню |
 
-Пересборка: `python3 tools/synth_sounds.py assets/sounds` (затем открыть проект в Godot для импорта).
+Для пересборки сначала выполни `python3 tools/synth_sounds.py assets/sounds`, затем `python3 tools/prepare_combat_audio.py "Prepared SFX Library" "Dynamite with sensor.wav" reload.wav assets/sounds`. После этого импортируй ресурсы в Godot.

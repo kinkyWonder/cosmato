@@ -120,7 +120,7 @@ func _screen() -> void:
 	feedback.begin(0.05, {})
 	vision = Vision.new()
 	add_child(vision)
-	vision.present(0.05, -1.0)
+	vision.present(0.05, 0.30, -1.0)
 	var tag := Label3D.new()
 	tag.text = "Пилот"
 	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED

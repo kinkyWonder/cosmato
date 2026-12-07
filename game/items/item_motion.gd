@@ -7,6 +7,8 @@ const MAIN_GRIP := Vector3(0, -0.051, -0.021)
 const SUPPORT_GRIP := Vector3(-0.031, -0.035, -0.066)
 const MAG_SEAT := Vector3(0, -0.108, -0.022)
 const SIGHT := Vector3(0.0, -Catalog.REAR.y, -Catalog.SIGHT_DEPTH)
+# Slightly closer to the helmet, but always outside the near plane.
+const PISTOL_EYE_RELIEF := 0.275
 const CHARGE_READY := Vector3(0.22, -0.24, -0.48)
 const CHARGE_IGNITION := Vector3(0.19, -0.36, -0.56)
 const CHARGE_RELEASE := Vector3(0.16, -0.18, -0.45)
@@ -25,11 +27,16 @@ static func carry(kind: int, phase: int, age: float, hand: int, stride: float,
 		up = CHARGE_READY * Vector3(side, 1, 1)
 	var rest := Vector3(0.27 * side, -0.58, -0.25)
 	var advance := Catalog.eased(age / Catalog.DROP_TIME) if phase == Catalog.Phase.DROP else 0.0
-	var base := rest.lerp(up, weight).lerp(SIGHT, aim * weight)
-	base += Vector3(stride * 0.038, stride * 0.018, -advance * 0.23) * (1.0 - aim * 0.87)
+	var focus := smoothstep(0.0, 1.0, aim) * weight if Catalog.is_firearm(kind) else 0.0
+	var sight := Vector3(SIGHT.x, SIGHT.y, -PISTOL_EYE_RELIEF) if kind == Catalog.Kind.PISTOL else SIGHT
+	var ingress := sin(focus * PI)
+	var base := rest.lerp(up, weight).lerp(sight, focus)
+	base += Vector3(0.025 * side, -0.023, 0.024) * ingress
+	base += Vector3(stride * 0.038, stride * 0.018, -advance * 0.23) * (1.0 - focus * 0.87)
 	base += Vector3(0.047 * side, -0.16, 0.04) * lowered
 	var angle := Vector3(-0.44 * (1.0 - weight) - advance * 0.34 - 0.51 * lowered,
 		0.16 * side * (1.0 - weight), 0.19 * side * (1.0 - weight) + lowered * 0.19 * side)
+	angle += Vector3(-0.085, 0.033 * side, 0.07 * side) * ingress
 	if kind == Catalog.Kind.DYNAMITE:
 		angle += Vector3(0.0, CHARGE_READY_YAW * side, -0.18 * side)
 	if phase == Catalog.Phase.RELOAD:

@@ -4,20 +4,20 @@ extends CanvasLayer
 # and the slow eyelid closing after a critical head injury.
 
 const VisionShader := preload("res://game/player/pilot_vision.gdshader")
-const CRITICAL_HOLD := 2.0
-# Two slow blinks, then the lids close and the screen goes fully dark.
+const Damage := preload("res://game/player/pilot_damage.gd")
+# Two uneven blinks follow the first two seconds on the floor.
 const LID_KEYS := [
-	Vector2(0.0, 0.0), Vector2(2.0, 0.0), Vector2(2.65, 0.72), Vector2(3.15, 0.22),
-	Vector2(3.9, 0.86), Vector2(4.4, 0.38), Vector2(5.2, 1.0),
+	Vector2(0.0, 0.0), Vector2(2.0, 0.0), Vector2(2.55, 0.61), Vector2(3.10, 0.14),
+	Vector2(3.95, 0.89), Vector2(4.52, 0.40), Vector2(5.82, 1.0),
 ]
-const BLACK_START := 4.9
-const BLACK_END := 5.3
+const BLACK_START := 4.65
 
 var overlay := ColorRect.new()
 var material := ShaderMaterial.new()
 var darkness := 0.0
 var lids := 0.0
 var black := 0.0
+var tint := 0.0
 
 
 func _ready() -> void:
@@ -43,13 +43,15 @@ static func lids_at(age: float) -> float:
 
 
 static func black_at(age: float) -> float:
-	return smoothstep(BLACK_START, BLACK_END, age)
+	return smoothstep(BLACK_START, Damage.CRITICAL_BLACK_AT, age)
 
 
-func present(dim: float, critical_age: float) -> void:
-	darkness = clampf(dim, 0.0, 1.0)
-	lids = lids_at(critical_age) if critical_age >= 0.0 else 0.0
-	black = black_at(critical_age) if critical_age >= 0.0 else 0.0
+func present(dim: float, critical_age: float, ground_age: float) -> void:
+	var fade := smoothstep(0.35, BLACK_START, ground_age) * 0.38
+	darkness = clampf(maxf(fade, dim), 0.0, 1.0)
+	lids = lids_at(ground_age)
+	black = black_at(ground_age)
+	tint = 0.22 * smoothstep(0.0, 0.16, critical_age) * (1.0 - 0.45 * smoothstep(0.28, 1.7, critical_age))
 	_apply()
 
 
@@ -57,4 +59,5 @@ func _apply() -> void:
 	material.set_shader_parameter("darkness", darkness)
 	material.set_shader_parameter("lids", lids)
 	material.set_shader_parameter("black", black)
-	overlay.visible = darkness > 0.002 or lids > 0.002 or black > 0.002
+	material.set_shader_parameter("tint", tint)
+	overlay.visible = darkness > 0.002 or lids > 0.002 or black > 0.002 or tint > 0.002
