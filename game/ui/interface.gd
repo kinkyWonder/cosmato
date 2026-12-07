@@ -72,6 +72,8 @@ var room_list: ItemList
 var room_refresh: Button
 var room_scan_state := LanDiscovery.ScanState.SEARCHING
 var aim_dot: Panel
+var hit_indicator: Control
+var hit_fade: Tween
 var hotbar: HBoxContainer
 var ammo_gauge: AmmoGauge
 var healing_panel: PanelContainer
@@ -310,6 +312,17 @@ func show_pause(paused: bool) -> void:
 	hotbar.visible = not paused
 	body_status.visible = not paused
 	ammo_gauge.visible = not paused and ammo_gauge.magazine_count() > 0
+
+
+func show_confirmed_hit() -> void:
+	if not hud.visible or overlay.visible:
+		return
+	if hit_fade:
+		hit_fade.kill()
+	hit_indicator.modulate.a = 0.96
+	hit_fade = create_tween()
+	hit_fade.tween_interval(0.06)
+	hit_fade.tween_property(hit_indicator, "modulate:a", 0.0, 0.14)
 
 
 func show_sight(aiming: bool) -> void:
@@ -674,6 +687,17 @@ func _build_hud() -> void:
 	aim_dot.offset_right = 2.0
 	aim_dot.offset_top = -2.0
 	aim_dot.offset_bottom = 2.0
+	hit_indicator = Control.new()
+	hit_indicator.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_child(hit_indicator)
+	hit_indicator.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	hit_indicator.modulate.a = 0.0
+	hit_indicator.draw.connect(func():
+		for x in [-1, 1]:
+			for y in [-1, 1]:
+				var diagonal := Vector2(x, y)
+				hit_indicator.draw_line(diagonal * 5.0, diagonal * 10.0, Color(0.08, 0.10, 0.15), 3.2, true)
+				hit_indicator.draw_line(diagonal * 5.0, diagonal * 10.0, Color(0.84, 0.97, 1.0), 1.55, true))
 	_build_hotbar()
 	ammo_gauge = AmmoGauge.new()
 	hud.add_child(ammo_gauge)

@@ -34,6 +34,10 @@ func input_action(game: Node, action: String) -> void:
 	event.action = action
 	event.pressed = true
 	game._unhandled_input(event)
+	if action == "quick_throw":
+		var released := InputEventAction.new()
+		released.action = action
+		game._unhandled_input(released)
 
 
 func verify_rifle() -> bool:

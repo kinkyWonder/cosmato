@@ -1,5 +1,7 @@
 extends Node3D
 
+signal local_hit_confirmed
+
 signal respawned(peer_id: int)
 
 const Player := preload("res://game/player/player.gd")
@@ -27,8 +29,8 @@ const DRAG_ASSIST_REACH := 1.20
 const DRAG_PENDING_SECONDS := 0.62
 const DRAG_BLOCK_GRACE := 0.18
 const DRAG_ANCHORS := [Limbs.Part.TORSO, Limbs.Part.PELVIS]
-# About 200 ms at the project's 60 physics ticks per second.
-const HIT_HISTORY_TICKS := 12
+# Up to 350 ms at 60 physics ticks per second.
+const HIT_HISTORY_TICKS := 21
 
 @onready var players: Node3D = $"../Players"
 @onready var charges: Node3D = $Charges
@@ -60,7 +62,9 @@ var drag_inputs: Dictionary[int, Dictionary] = {}
 var shoulder_carries: Dictionary[int, Dictionary] = {}
 var shoulder_inputs: Dictionary[int, Dictionary] = {}
 var rng := RandomNumberGenerator.new()
+
 var log_hits := OS.get_cmdline_user_args().has("--hit-diagnostics")
+var peer_pose_history: Dictionary[int, Array] = {}
 var host_pose_history: Array[Dictionary] = []
 
 
@@ -99,6 +103,7 @@ func untrack(peer_id: int) -> bool:
 	states.erase(peer_id)
 	damage_books.erase(peer_id)
 	spawn_guards.erase(peer_id)
+	peer_pose_history.erase(peer_id)
 	_discard_body(peer_id)
 	return died
 
@@ -165,6 +170,7 @@ func clear() -> void:
 	shoulder_inputs.clear()
 	spawn_guards.clear()
 	host_pose_history.clear()
+	peer_pose_history.clear()
 	active_charges.clear()
 	falling.clear()
 	rising.clear()
@@ -182,23 +188,46 @@ func clear() -> void:
 func _process(_delta: float) -> void:
 	if not multiplayer.has_multiplayer_peer() or not multiplayer.is_server():
 		return
-	var host := _pilot(1)
-	if not host or host.posture != Player.Posture.UPRIGHT:
-		host_pose_history.clear()
-		return
+	for peer_id: int in states:
+		var pilot := _pilot(peer_id)
+		if not pilot:
+			continue
+		var history: Array = host_pose_history if peer_id == 1 else peer_pose_history.get(peer_id, [])
+		if pilot.posture != Player.Posture.UPRIGHT or pilot.net_life != pilot.arena_life or pilot.net_body_epoch != pilot.body_epoch:
+			history.clear()
+			continue
+		_capture_pose(pilot, history)
+		if peer_id != 1:
+			peer_pose_history[peer_id] = history
+
+
+func _capture_pose(host: Player, history: Array) -> void:
 	var tick := host.net_pose_tick
-	if tick <= 0 or (not host_pose_history.is_empty() and host_pose_history.back().tick == tick):
+	if tick <= 0 or (not history.is_empty() and history.back().tick >= tick):
 		return
-	host_pose_history.append({"tick": tick, "life": host.arena_life, "epoch": host.body_epoch, "frame": host.pose.frame()})
-	while tick - int(host_pose_history.front().tick) > HIT_HISTORY_TICKS:
-		host_pose_history.pop_front()
+	var frame := host.pose.frame()
+	if not host.is_multiplayer_authority():
+		# Undo this display's smoothing of the remote root before storing the
+		# sender tick; the shooter already sees their own interpolated root.
+		var rendered := Transform3D(Basis(Vector3.UP, host.global_rotation.y), host.global_position)
+		var sampled := Transform3D(Basis(Vector3.UP, host.net_yaw), host.net_position)
+		var difference := sampled * rendered.affine_inverse()
+		for index in range(frame.size()):
+			frame[index] = difference * frame[index]
+	history.append({"tick": tick, "life": host.arena_life, "epoch": host.body_epoch, "frame": frame})
+	while tick - int(history.front().tick) > HIT_HISTORY_TICKS:
+		history.pop_front()
 
 
 func _host_pose_at(host: Player, tick: float) -> Array[Transform3D]:
+	return _historical_pose_at(host, tick, host_pose_history)
+
+
+func _historical_pose_at(host: Player, tick: float, history: Array) -> Array[Transform3D]:
 	if not is_finite(tick) or tick <= 0.0 or tick > host.net_pose_tick or host.net_pose_tick - tick > HIT_HISTORY_TICKS:
 		return []
-	for index in range(host_pose_history.size() - 1, -1, -1):
-		var before := host_pose_history[index]
+	for index in range(history.size() - 1, -1, -1):
+		var before: Dictionary = history[index]
 		if before.tick > tick:
 			continue
 		if before.life != host.arena_life or before.epoch != host.body_epoch:
@@ -206,9 +235,9 @@ func _host_pose_at(host: Player, tick: float) -> Array[Transform3D]:
 		var frame: Array[Transform3D] = before.frame
 		if before.tick == tick:
 			return frame
-		if index == host_pose_history.size() - 1:
+		if index == history.size() - 1:
 			return []
-		var after := host_pose_history[index + 1]
+		var after: Dictionary = history[index + 1]
 		if after.life != before.life or after.epoch != before.epoch:
 			return []
 		var weight := inverse_lerp(float(before.tick), float(after.tick), tick)
@@ -385,11 +414,23 @@ func charge_release_pose(pilot: Player) -> Dictionary:
 	var travel := space.cast_motion(query)[0]
 	if travel < 1.0:
 		release.origin = chest + query.motion * maxf(0.0, travel - 0.05)
-	return {"pose": release, "motion": -view.basis.z * 9.2 + Vector3.UP * 1.55, "clear": travel >= 0.25}
+	return {"pose": release, "motion": -view.basis.z * 13.1 + Vector3.UP * 1.65, "clear": travel >= 0.25}
 
 
 func has_active_charge(peer_id: int) -> bool:
 	return active_charges.has(peer_id)
+
+
+func has_visible_charge(peer_id: int) -> bool:
+	# The host owns the authoritative index. The joining player's copy only
+	# uses replicated models to hide a guide while their previous charge lives.
+	if multiplayer.is_server():
+		return has_active_charge(peer_id)
+	for child in charges.get_children():
+		var charge := child as Charge
+		if charge != null and charge.owner_id == peer_id and not charge.is_queued_for_deletion():
+			return true
+	return false
 
 
 func release_charge(peer_id: int, release: Dictionary, lit_for: float, thrown: bool, impulse_only := false) -> bool:
@@ -685,9 +726,9 @@ func play_blast(point: Vector3, impulse_only := false, flecks := PackedVector3Ar
 
 
 func fire_point(shooter: Player, eye: Vector3, muzzle: Vector3, aim: Vector3, profile: Dictionary,
-		shot_id: int, pose_tick: float) -> Dictionary:
+		shot_id: int, pose_tick: float, peer_ticks := {}) -> Dictionary:
 	assert(multiplayer.is_server())
-	var targets := _shot_targets(shooter, false, pose_tick)
+	var targets := _shot_targets(shooter, false, pose_tick, peer_ticks)
 	var shot := Projectile.trace(get_world_3d().direct_space_state, targets, eye, muzzle, aim, profile)
 	var hit: Dictionary = shot.hit
 	if not hit.is_empty():
@@ -695,15 +736,14 @@ func fire_point(shooter: Player, eye: Vector3, muzzle: Vector3, aim: Vector3, pr
 		hit.shot_id = shot_id
 		hit.shooter = str(shooter.name).to_int()
 		next_puncture += 1
+	if not hit.is_empty() and not _point_impact(hit, profile, eye.distance_to(hit.world)):
+		shot.hit = {}
 	if log_hits:
 		_log_shot_trace("host_trace", shooter, eye, aim, targets, shot, shot_id, pose_tick)
-	if not hit.is_empty():
-		if not _point_impact(hit, profile, eye.distance_to(hit.world)):
-			shot.hit = {}
 	return shot
 
 
-func _shot_targets(shooter: Player, displayed: bool, pose_tick: float) -> Array[Dictionary]:
+func _shot_targets(shooter: Player, displayed: bool, pose_tick: float, peer_ticks := {}) -> Array[Dictionary]:
 	var targets: Array[Dictionary] = []
 	for child in players.get_children():
 		var victim := child as Player
@@ -714,9 +754,11 @@ func _shot_targets(shooter: Player, displayed: bool, pose_tick: float) -> Array[
 		var frame: Array[Transform3D] = []
 		if displayed or (shooter.is_multiplayer_authority() and victim.posture == Player.Posture.UPRIGHT):
 			frame = victim.pose.frame()
-		elif peer == 1 and victim.posture == Player.Posture.UPRIGHT:
-			frame = _host_pose_at(victim, pose_tick)
-			rewound = not frame.is_empty()
+		elif victim.posture == Player.Posture.UPRIGHT:
+			var tick = pose_tick if peer == 1 else peer_ticks.get(peer, 0.0)
+			if tick is float or tick is int:
+				frame = _historical_pose_at(victim, float(tick), host_pose_history if peer == 1 else peer_pose_history.get(peer, []))
+				rewound = not frame.is_empty()
 		if frame.is_empty():
 			frame = _current_frame(peer, victim)
 		targets.append({"peer": peer, "mask": victim.limb_mask, "frame": frame, "rewound": rewound})
@@ -1040,6 +1082,8 @@ func point_damage(peer_id: int, life: int, record: Dictionary, impulse: Vector3)
 			"shooter": record.shooter, "shot_id": record.shot_id,
 			"part": record.part, "current_life": victim != null and victim.arena_life == life})
 	if victim and victim.arena_life == life:
+		if int(record.get("shooter", 0)) == multiplayer.get_unique_id():
+			local_hit_confirmed.emit()
 		victim.punctures.record(record, victim.pose.parts)
 		victim.point_flinch(impulse)
 		var part := int(record.get("part", Limbs.Part.TORSO))

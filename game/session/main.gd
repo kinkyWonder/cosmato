@@ -124,6 +124,7 @@ func _ready() -> void:
 	inventory.slots_changed.connect(ui.set_inventory)
 	inventory.magazines_changed.connect(ui.set_magazines)
 	inventory.healing_changed.connect(ui.set_healing)
+	arena.local_hit_confirmed.connect(ui.show_confirmed_hit)
 	discovery.rooms_changed.connect(ui.set_rooms)
 	discovery.scan_state_changed.connect(ui.set_room_scan_state)
 	ui.room_refresh_requested.connect(discovery.refresh_now)

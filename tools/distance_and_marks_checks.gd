@@ -37,6 +37,21 @@ func run() -> void:
 	root.add_child(visuals)
 	await physics_frame
 	await physics_frame
+	# A target beyond the previous hard cutoff still receives a distant hit.
+	var frame: Array[Transform3D] = []
+	frame.resize(2)
+	frame[0] = Transform3D(Basis.IDENTITY, Vector3(0, 0.3, -48))
+	frame[1] = Transform3D(Basis.IDENTITY, Vector3(0, 0.915, -48))
+	var targets: Array[Dictionary] = [{"peer": 2, "mask": 0, "frame": frame}]
+	var eye := Vector3(0, 1.2, -0.5)
+	var space := root.world_3d.direct_space_state
+	var muzzle := eye + Vector3(0.06, -0.08, -0.5)
+	var distant := Shots.trace(space, targets, eye, muzzle, Vector3.FORWARD, Shots.AUTOMATIC)
+	expect(not distant.hit.is_empty() and distant.hit.peer == 2, "collimator can hit beyond the old cutoff")
+	if not distant.hit.is_empty():
+		expect(is_equal_approx(distant.hit.energy, Shots.AUTOMATIC.energy * 0.38), "long range keeps the planned damage floor")
+	expect(Shots.trace(space, targets, Vector3(0, 1.2, 1), Vector3(0, 1.2, 0.65),
+		Vector3.FORWARD, Shots.AUTOMATIC).hit.is_empty(), "long trace never bypasses cover")
 	var first := FX.impact_mark(visuals, Vector3(0, 0.1, 0.10), Vector3.BACK)
 	expect(first != null and first.global_position.z > 0.102, "mark created just outside contact face")
 	expect(FX.impact_mark(visuals, Vector3(0, 0.1, 0.10), Vector3.BACK) == null, "coincident impacts avoid layering")

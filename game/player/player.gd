@@ -57,7 +57,7 @@ const TURN_BRAKING := 11.0
 const BOOM_OFFSET := Vector3(0.48, 0.16, 2.35)
 const BOOM_AIM_OFFSET := Vector3(0.52, 0.06, 1.30)
 const BOOM_RADIUS := 0.2
-const AIM_REACH := 60.0
+const AIM_REACH := 120.0
 
 @export var net_position := Vector3.ZERO
 @export var net_yaw := 0.0
@@ -178,6 +178,8 @@ var turn_remaining := 0.0
 var turn_cooldown := 0.0
 var turn_side := 0.0
 var camera_bank := 0.0
+var boom_shape := SphereShape3D.new()
+var boom_query := PhysicsShapeQueryParameters3D.new()
 var display_bank := 0.0
 
 
@@ -194,6 +196,9 @@ func _ready() -> void:
 	if not local:
 		return
 
+	boom_shape.radius = BOOM_RADIUS
+	boom_query.shape = boom_shape
+	boom_query.collision_mask = 1
 	look_yaw = rotation.y
 	view_yaw = look_yaw
 	net_body_yaw = rotation.y
@@ -1205,17 +1210,12 @@ func _place_camera(delta: float) -> void:
 func _boom_room(origin: Vector3, motion: Vector3) -> float:
 	if motion.length_squared() < 0.0001:
 		return 0.0
-	var sphere := SphereShape3D.new()
-	sphere.radius = BOOM_RADIUS
-	var query := PhysicsShapeQueryParameters3D.new()
-	query.shape = sphere
-	query.collision_mask = 1
-	query.transform.origin = origin
-	query.motion = motion
+	boom_query.transform.origin = origin
+	boom_query.motion = motion
 	var space := get_world_3d().direct_space_state
-	if not space.intersect_shape(query, 1).is_empty():
+	if not space.intersect_shape(boom_query, 1).is_empty():
 		return 0.0
-	return motion.length() * space.cast_motion(query)[0]
+	return motion.length() * space.cast_motion(boom_query)[0]
 
 
 # Direction the shot and pickups follow, as yaw and pitch. In third person it

@@ -47,7 +47,7 @@ const BUTTONS := [
 		"corner": Corner.BOTTOM_RIGHT, "at": Vector2(-104, -128), "radius": 41.0},
 	{"id": "drag", "icon": "drag", "text": "Тащить", "mode": Mode.HOLD,
 		"corner": Corner.BOTTOM_RIGHT, "at": Vector2(-327, -257), "radius": 39.0},
-	{"id": "quick_throw", "icon": "throw", "action": "quick_throw", "text": "Динамит", "mode": Mode.TAP,
+	{"id": "quick_throw", "icon": "throw", "action": "quick_throw", "text": "Динамит", "mode": Mode.HOLD,
 		"corner": Corner.BOTTOM_RIGHT, "at": Vector2(-103, -360), "radius": 28.0},
 	{"id": "jump", "icon": "jump", "action": "jump", "text": "Прыжок", "mode": Mode.HOLD,
 		"corner": Corner.BOTTOM_RIGHT, "at": Vector2(-228, -82), "radius": 40.0},

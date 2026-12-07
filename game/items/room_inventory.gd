@@ -13,8 +13,11 @@ const Motion := preload("res://game/items/item_motion.gd")
 const DropScene := preload("res://game/items/dropped_item.tscn")
 const Drop := preload("res://game/items/dropped_item.gd")
 const RoomSound := preload("res://game/audio/room_sound.gd")
+const ThrowPreview := preload("res://game/arena/charge_preview.gd")
 # A predicted shot waits this long for the host's report before it is dropped.
 const PREDICTION_WINDOW_MS := 700
+const SHOT_JITTER_GRACE := 0.14
+const SHOT_JITTER_QUEUE := 2
 const SLOT_COUNT := 3
 const PICKUP_REACH := 2.0
 const DROP_REACH := 0.75
@@ -56,21 +59,29 @@ var regrow_limbs := false
 var clearance := SphereShape3D.new()
 var local_actions: Array[Dictionary] = []
 var requested_actions: Array[Dictionary] = []
+var deferred_shots: Dictionary[int, Array] = {}
 # Only audiovisual cues are predicted. The replicated magazine stays authoritative.
 var predicted_shots: Dictionary[int, Dictionary] = {}
 var predicted_cooldown := 0.0
 var next_shot_id := 1
 var repeat_fire := 0.0
 var healing_ui_active := false
+var local_grenades := 0
+var throw_held := false
+var throw_preview := ThrowPreview.new()
 
 
 func _ready() -> void:
 	spawner.spawn_function = _make_drop
 	clearance.radius = 0.156
+	throw_preview.name = "ThrowPreview"
+	add_child(throw_preview)
 
 
 func enter(player: Player) -> void:
 	local_player = player
+	_clear_throw_preview()
+	local_grenades = 0
 	selected_slot = 0
 	local_actions.clear()
 	aim_sent = false
@@ -164,6 +175,7 @@ func remove_player(peer_id: int, died: bool) -> void:
 		"impulse_only": state.life_impulse_only}
 	inventories.erase(peer_id)
 	equipment.erase(peer_id)
+	deferred_shots.erase(peer_id)
 
 
 func respawn(peer_id: int) -> void:
@@ -177,11 +189,14 @@ func respawn(peer_id: int) -> void:
 
 
 func stop() -> void:
+	_clear_throw_preview()
+	local_grenades = 0
 	local_player = null
 	healing_ui_active = false
 	healing_changed.emit(false, 0.0)
 	local_actions.clear()
 	requested_actions.clear()
+	deferred_shots.clear()
 	predicted_shots.clear()
 	predicted_cooldown = 0.0
 	next_shot_id = 1
@@ -201,6 +216,15 @@ func stop() -> void:
 
 
 func handle_input(event: InputEvent) -> bool:
+	if event.is_action("quick_throw"):
+		if event.is_action_pressed("quick_throw") and not event.is_echo():
+			throw_held = _can_preview_throw()
+		elif event.is_action_released("quick_throw"):
+			var should_throw := throw_held and _can_preview_throw()
+			_clear_throw_preview()
+			if should_throw:
+				local_actions.append({"type": Action.QUICK_THROW, "slot": MEDKIT_SLOT})
+		return true
 	for slot in range(SLOT_COUNT):
 		if event.is_action_pressed("inventory_slot_%d" % (slot + 1)):
 			_select(slot)
@@ -218,9 +242,6 @@ func handle_input(event: InputEvent) -> bool:
 		return false
 	if event.is_action_pressed("weapon_reload"):
 		local_actions.append({"type": Action.RELOAD, "slot": selected_slot})
-		return true
-	if event.is_action_pressed("quick_throw"):
-		local_actions.append({"type": Action.QUICK_THROW, "slot": MEDKIT_SLOT})
 		return true
 	if event.is_action_pressed("inventory_throw"):
 		if not event.is_echo():
@@ -256,12 +277,19 @@ func _queue_item_use() -> void:
 	if Catalog.is_firearm(local_kinds[selected_slot]):
 		var look := local_player.aim_look()
 		var pose_tick := 0.0
+		var peer_ticks := {}
 		if not multiplayer.is_server():
-			var host := _pilot(1)
-			if host and host.posture == Player.Posture.UPRIGHT and host.net_life == host.arena_life and host.net_body_epoch == host.body_epoch:
-				pose_tick = host.displayed_pose_tick
+			for node in players.get_children():
+				var target := node as Player
+				if target and target != local_player and target.posture == Player.Posture.UPRIGHT \
+						and target.net_life == target.arena_life and target.net_body_epoch == target.body_epoch:
+					var peer := int(target.name)
+					if peer == 1:
+						pose_tick = target.displayed_pose_tick
+					else:
+						peer_ticks[peer] = target.displayed_pose_tick
 		action.merge({"look": look, "pose_tick": pose_tick, "shot_id": next_shot_id,
-			"life": local_player.arena_life, "item": local_slots[selected_slot]})
+			"life": local_player.arena_life, "item": local_slots[selected_slot], "peer_ticks": peer_ticks})
 		if arena.log_hits:
 			arena.log_hit_event("input", {"shooter": multiplayer.get_unique_id(), "shot_id": next_shot_id,
 				"life": action.life, "look": look, "pose_tick": pose_tick, "rounds": local_rounds[selected_slot]})
@@ -288,7 +316,31 @@ func _process(_delta: float) -> void:
 	healing_ui_active = active
 
 
+func _can_preview_throw() -> bool:
+	if not is_instance_valid(local_player) or not local_player.input_enabled or local_grenades == 0:
+		return false
+	return local_player.can_hold(Catalog.Kind.DYNAMITE) and local_player.held_phase != Catalog.Phase.HEAL \
+		and not _carrying_on_shoulder(local_player) and not arena.has_visible_charge(multiplayer.get_unique_id())
+
+
+func _clear_throw_preview() -> void:
+	throw_held = false
+	throw_preview.clear()
+
+
+func _update_throw_preview(delta: float) -> void:
+	if not throw_held:
+		return
+	if not _can_preview_throw():
+		_clear_throw_preview()
+		return
+	if throw_preview.needs_sample(delta):
+		var release: Dictionary = arena.charge_release_pose(local_player)
+		throw_preview.show_path(throw_preview.sample_path(get_world_3d().direct_space_state, release))
+
+
 func _physics_process(delta: float) -> void:
+	_update_throw_preview(delta)
 	predicted_cooldown = maxf(0.0, predicted_cooldown - delta)
 	if not multiplayer.has_multiplayer_peer():
 		return
@@ -302,12 +354,53 @@ func _physics_process(delta: float) -> void:
 	_flush_input()
 	if not multiplayer.is_server():
 		return
-	for request in requested_actions:
-		_apply_action(request.peer, request.life, request.action, request.slot, request.id,
-			request.look, request.shot_id, request.pose_tick)
-	requested_actions.clear()
 	for peer_id in equipment:
 		_advance(peer_id, delta)
+	_flush_deferred_shots()
+	for request in requested_actions:
+		_accept_request(request)
+	requested_actions.clear()
+
+
+func _accept_request(request: Dictionary) -> void:
+	var peer := int(request.peer)
+	var pilot := _pilot(peer)
+	var state: Dictionary = equipment.get(peer, {})
+	if not pilot or state.is_empty() or pilot.arena_life != int(request.life):
+		return
+	if request.action in [Action.SELECT, Action.CANCEL, Action.RELOAD, Action.DROP]:
+		deferred_shots.erase(peer)
+	if request.action == Action.USE and request.shot_id > 0 and request.shot_id > int(state.last_shot) \
+			and state.slot == request.slot and state.id == request.id and state.phase == Catalog.Phase.READY:
+		var entry: Dictionary = items.get(state.id, {})
+		var cooldown := float(state.cooldown)
+		if Catalog.is_automatic(int(entry.get("kind", Catalog.Kind.NONE))) and cooldown > 0.00001 and cooldown <= SHOT_JITTER_GRACE:
+			var waiting: Array = deferred_shots.get(peer, [])
+			if waiting.size() < SHOT_JITTER_QUEUE and (waiting.is_empty() or int(waiting.back().shot_id) < int(request.shot_id)):
+				request.expires = Time.get_ticks_msec() + int(SHOT_JITTER_GRACE * 1000)
+				waiting.append(request)
+				deferred_shots[peer] = waiting
+			return
+	_apply_request(request)
+
+
+func _apply_request(request: Dictionary) -> void:
+	_apply_action(request.peer, request.life, request.action, request.slot, request.id,
+		request.look, request.shot_id, request.pose_tick, request.peer_ticks)
+
+
+func _flush_deferred_shots() -> void:
+	if deferred_shots.is_empty():
+		return
+	var now := Time.get_ticks_msec()
+	for peer: int in deferred_shots.keys():
+		var waiting: Array = deferred_shots[peer]
+		while not waiting.is_empty() and int(waiting.front().expires) < now:
+			waiting.pop_front()
+		if not waiting.is_empty() and equipment.has(peer) and float(equipment[peer].cooldown) <= 0.00001:
+			_apply_request(waiting.pop_front())
+		if waiting.is_empty() or not equipment.has(peer):
+			deferred_shots.erase(peer)
 
 
 func _flush_input() -> void:
@@ -330,6 +423,7 @@ func _flush_input() -> void:
 
 
 func cancel_controls() -> void:
+	_clear_throw_preview()
 	local_actions.clear()
 	aim_sent = false
 	if multiplayer.has_multiplayer_peer() and is_instance_valid(local_player):
@@ -350,7 +444,7 @@ func _submit(action: int, slot: int, id: int, input: Dictionary = {}) -> void:
 	if multiplayer.is_server():
 		_apply_action(1, life, action, slot, id, look, shot_id, pose_tick)
 	else:
-		request_action.rpc_id(1, life, action, slot, id, look, shot_id, pose_tick)
+		request_action.rpc_id(1, life, action, slot, id, look, shot_id, pose_tick, input.get("peer_ticks", {}))
 
 
 
@@ -380,11 +474,11 @@ func mobile_item_action(item_id: int) -> void:
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func request_action(life: int, action: int, slot: int, id: int, look: Vector2, shot_id: int, pose_tick: float) -> void:
+func request_action(life: int, action: int, slot: int, id: int, look: Vector2, shot_id: int, pose_tick: float, peer_ticks: Dictionary) -> void:
 	var peer := multiplayer.get_remote_sender_id()
 	if multiplayer.is_server() and equipment.has(peer) and requested_actions.size() < 32:
 		requested_actions.append({"peer": peer, "life": life, "action": action, "slot": slot, "id": id,
-			"look": look, "shot_id": shot_id, "pose_tick": pose_tick})
+			"look": look, "shot_id": shot_id, "pose_tick": pose_tick, "peer_ticks": peer_ticks if peer_ticks.size() <= 7 else {}})
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -396,7 +490,8 @@ func receive_magazines(loaded: int, spares: PackedInt32Array, capacity: int) -> 
 
 
 @rpc("authority", "call_remote", "reliable")
-func receive_slots(slots: PackedInt32Array, kinds: PackedInt32Array, rounds: PackedInt32Array) -> void:
+func receive_slots(slots: PackedInt32Array, kinds: PackedInt32Array, rounds: PackedInt32Array, grenades: int) -> void:
+	local_grenades = grenades
 	local_slots = slots
 	local_kinds = kinds
 	local_rounds = rounds
@@ -428,11 +523,12 @@ func _send_slots(peer_id: int) -> void:
 	var capacity := Catalog.magazine_size(kinds[weapon_slot]) if weapon_slot >= 0 else Catalog.MAGAZINE
 	if infinite_magazines and weapon_slot >= 0:
 		spares = PackedInt32Array([-1])
+	var grenades := -1 if infinite_grenades else maxi(0, Catalog.CHARGES_PER_LIFE - int(state.charges_used))
 	if peer_id == 1:
-		receive_slots(slots, kinds, rounds)
+		receive_slots(slots, kinds, rounds, grenades)
 		receive_magazines(loaded, spares, capacity)
 	else:
-		receive_slots.rpc_id(peer_id, slots, kinds, rounds)
+		receive_slots.rpc_id(peer_id, slots, kinds, rounds, grenades)
 		receive_magazines.rpc_id(peer_id, loaded, spares, capacity)
 
 
@@ -442,7 +538,7 @@ func _emit_slots() -> void:
 
 
 func _apply_action(peer_id: int, life: int, action: int, slot: int, item_id: int, look: Vector2,
-		shot_id: int, pose_tick: float) -> void:
+		shot_id: int, pose_tick: float, peer_ticks := {}) -> void:
 	var pilot := _pilot(peer_id)
 	if not pilot or pilot.arena_life != life or not equipment.has(peer_id) or slot < 0 or slot >= SLOT_COUNT:
 		return
@@ -499,7 +595,7 @@ func _apply_action(peer_id: int, life: int, action: int, slot: int, item_id: int
 			_begin(peer_id, state, Catalog.Phase.HEAL, item_id, Catalog.MEDKIT_TIME)
 	elif Catalog.is_firearm(kind):
 		if action == Action.USE and shot_id > 0:
-			_fire(peer_id, pilot, state, look, shot_id, pose_tick)
+			_fire(peer_id, pilot, state, look, shot_id, pose_tick, peer_ticks)
 		elif action == Action.RELOAD and _can_reload(pilot, state, items[item_id]):
 			state.inserted = false
 			state.ejected = not items[item_id].get("loaded", true)
@@ -533,7 +629,7 @@ func _set_aim(peer_id: int, pilot: Player, state: Dictionary, enabled: bool) -> 
 		equip_update.rpc(peer_id, pilot.arena_life, _presentation(state, _phase_age(state)))
 
 
-func _fire(peer_id: int, pilot: Player, state: Dictionary, look: Vector2, shot_id: int, pose_tick: float) -> void:
+func _fire(peer_id: int, pilot: Player, state: Dictionary, look: Vector2, shot_id: int, pose_tick: float, peer_ticks: Dictionary) -> void:
 	if state.cooldown > 0.00001 or not look.is_finite() or not _fire_motion_allowed(pilot):
 		if arena.log_hits:
 			arena.log_hit_event("host_fire_rejected", {"shooter": peer_id, "life": pilot.arena_life, "shot_id": shot_id,
@@ -554,7 +650,7 @@ func _fire(peer_id: int, pilot: Player, state: Dictionary, look: Vector2, shot_i
 	entry.ammo = int(entry.ammo) - 1
 	_send_slots(peer_id)
 	var direction := shot_direction(basis, kind, state.aim, shot_id, peer_id)
-	var hit: Dictionary = arena.fire_point(pilot, eye, muzzle, direction, _profile(kind), shot_id, pose_tick)
+	var hit: Dictionary = arena.fire_point(pilot, eye, muzzle, direction, _profile(kind), shot_id, pose_tick, peer_ticks)
 	pistol_report.rpc(peer_id, pilot.arena_life, shot_id, hit.muzzle, hit.direction, true, hit.surface, kind, hit.end)
 
 
@@ -564,7 +660,7 @@ static func shot_direction(basis: Basis, kind: int, aimed: bool, shot_id: int, p
 	var direction := -basis.z
 	var spread := 0.0
 	match kind:
-		Catalog.Kind.AUTOMATIC: spread = 0.015 if aimed else 0.048
+		Catalog.Kind.AUTOMATIC: spread = 0.0 if aimed else 0.048
 		Catalog.Kind.COMPACT: spread = 0.021 if aimed else 0.052
 		Catalog.Kind.RIFLE: spread = 0.0 if aimed else 0.20
 	if spread == 0.0:
@@ -590,6 +686,7 @@ static func _profile(kind: int) -> Dictionary:
 	match kind:
 		Catalog.Kind.AUTOMATIC: return Projectile.AUTOMATIC
 		Catalog.Kind.COMPACT: return Projectile.COMPACT
+		Catalog.Kind.RIFLE: return Projectile.RIFLE
 	return Projectile.PISTOL
 
 
@@ -768,6 +865,7 @@ func _quick_throw(peer_id: int, pilot: Player, state: Dictionary) -> void:
 	if not release.is_empty() and release.clear and arena.release_charge(peer_id, release, 0.0, true, bool(state.life_impulse_only)):
 		if not infinite_grenades:
 			state.charges_used += 1
+			_send_slots(peer_id)
 
 
 func _carrying_on_shoulder(pilot: Player) -> bool:

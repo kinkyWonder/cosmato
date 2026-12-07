@@ -7,9 +7,12 @@ enum Result { EMBEDDED, THROUGH }
 
 # Values describe only the room game's damage budget and animation response.
 # caliber scales the damage one round deposits in a body part.
-const AUTOMATIC := {"id": "automatic", "range": 36.0, "energy": 1.15, "caliber": 1.25, "penetration": 0.47, "motion": 2.85}
-const COMPACT := {"id": "compact", "range": 29.0, "energy": 0.80, "caliber": 0.85, "penetration": 0.33, "motion": 2.25}
-const PISTOL := {"id": "pistol", "range": 36.0, "energy": 1.0, "caliber": 1.0, "penetration": 0.39, "motion": 2.45}
+const AUTOMATIC := {"id": "automatic", "range": 36.0, "trace_range": 85.0, "energy": 1.15, "caliber": 1.25, "penetration": 0.47, "motion": 2.85}
+const COMPACT := {"id": "compact", "range": 29.0, "trace_range": 60.0, "energy": 0.80, "caliber": 0.85, "penetration": 0.33, "motion": 2.25}
+const PISTOL := {"id": "pistol", "range": 36.0, "trace_range": 65.0, "energy": 1.0, "caliber": 1.0, "penetration": 0.39, "motion": 2.45}
+
+
+const RIFLE := {"id": "pistol", "range": 36.0, "trace_range": 115.0, "energy": 1.0, "caliber": 1.0, "penetration": 0.39, "motion": 2.45}
 
 
 static func trace(space: PhysicsDirectSpaceState3D, targets: Array[Dictionary], eye: Vector3,
@@ -17,7 +20,7 @@ static func trace(space: PhysicsDirectSpaceState3D, targets: Array[Dictionary], 
 	var cover := _wall(space, eye, muzzle)
 	if not cover.is_empty():
 		return {"muzzle": eye.lerp(cover.position, 0.90), "direction": aim, "surface": cover, "hit": {}, "end": cover.position}
-	var range_limit := float(profile.range)
+	var range_limit := float(profile.get("trace_range", profile.range))
 	var wanted := eye + aim * range_limit
 	var sight_wall := _wall(space, eye, wanted)
 	var sight_distance := range_limit if sight_wall.is_empty() else eye.distance_to(sight_wall.position)
@@ -37,7 +40,7 @@ static func trace(space: PhysicsDirectSpaceState3D, targets: Array[Dictionary], 
 		var penetration := float(profile.penetration)
 		var through := _thin(hit.part, depth) and penetration > depth * 1.65 and float(hit.leave) < limit
 		hit.result = Result.THROUGH if through else Result.EMBEDDED
-		hit.energy = float(profile.energy) * damage_scale(eye.distance_to(hit.world), range_limit)
+		hit.energy = float(profile.energy) * damage_scale(eye.distance_to(hit.world), float(profile.range))
 		hit.remaining = maxf(0.0, penetration - depth * 1.65) if through else 0.0
 		hit.profile = profile.id
 		hit.direction = direction
@@ -85,8 +88,9 @@ static func _nearest(targets: Array[Dictionary], from: Vector3, direction: Vecto
 			var segment := frame[part]
 			var center := Vector3(Rig.PADDING[part])
 			var size := _half_extent(part)
-			var local_from := segment.affine_inverse() * from
-			var local_direction := segment.basis.inverse() * direction
+			var inverse := segment.affine_inverse()
+			var local_from := inverse * from
+			var local_direction := inverse.basis * direction
 			var first := (local_from - center) / size
 			var tangent := local_direction / size
 			var a := tangent.length_squared()

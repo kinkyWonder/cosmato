@@ -14,6 +14,9 @@ const CHARGE_RELEASE := Vector3(0.16, -0.18, -0.45)
 const CHARGE_READY_YAW := -0.40
 const CHARGE_IGNITION_PITCH := 0.36
 const RIFLE_CYCLE_TIME := Catalog.RIFLE_INTERVAL
+# Center of the visible round knob, in the animated BoltHandle mesh's space.
+const RIFLE_KNOB := Vector3(0.056, -0.023, 0.002)
+const RIFLE_PALM_CLEARANCE := Vector3(0.022, -0.009, 0.0)
 const AUTHORED_SWAP := {Catalog.Kind.PISTOL: Vector3(0.42, 1.18, 1.66),
 	Catalog.Kind.AUTOMATIC: Vector3(0.46, 1.48, 2.04), Catalog.Kind.RIFLE: Vector3(0.84, 1.92, 2.15)}
 
@@ -171,8 +174,10 @@ static func arm_targets(pose: Transform3D, kind: int, hand: int,
 static func presented_arm_targets(item: Node3D, pose: Transform3D, kind: int, hand: int,
 		phase: int, age: float, shot_age: float) -> Array[Vector3]:
 	var targets := arm_targets(pose, kind, hand, phase, age)
+	if kind == Catalog.Kind.RIFLE:
+		return _rifle_arm_targets(item, pose, hand, phase, age, shot_age, targets)
 	if not item.get_meta("previous_authored_parts", []).is_empty():
-		var control := item.get_node_or_null("Bolt" if kind == Catalog.Kind.RIFLE else "Slide") as Node3D
+		var control := item.get_node_or_null("Slide") as Node3D
 		if control == null:
 			return targets
 		var side := 1.0 if hand == 1 else -1.0
@@ -181,12 +186,33 @@ static func presented_arm_targets(item: Node3D, pose: Transform3D, kind: int, ha
 			var beat := _reload_pose_age(age, kind)
 			var follow := smoothstep(Catalog.RELOAD_INSERT, 1.14, beat) * (1.0 - smoothstep(1.34, Catalog.RELOAD_TIME, beat))
 			targets[1] = targets[1].lerp(pose * local, follow)
-		elif kind == Catalog.Kind.RIFLE and phase == Catalog.Phase.READY:
-			# The support hand stays on the fore-end while the firing hand
-			# reaches for the authored bolt during the visible cycle.
-			var progress := shot_age / RIFLE_CYCLE_TIME
-			var follow := smoothstep(0.15, 0.27, progress) * (1.0 - smoothstep(0.67, 0.87, progress))
-			targets[0] = targets[0].lerp(pose * local, follow)
+	return targets
+
+
+static func _rifle_arm_targets(item: Node3D, pose: Transform3D, hand: int,
+		phase: int, age: float, shot_age: float, targets: Array[Vector3]) -> Array[Vector3]:
+	var bolt := item.get_node_or_null("Bolt") as Node3D
+	var handle := item.get_node_or_null("Bolt/BoltHandle") as Node3D
+	if bolt == null or handle == null or item.get_meta("previous_authored_parts", []).is_empty():
+		return targets
+	var palm := pose * bolt.transform * handle.transform * (RIFLE_KNOB + RIFLE_PALM_CLEARANCE)
+	var contact := 0.0
+	if phase == Catalog.Phase.READY:
+		# Approach before the clip lifts the handle; stay attached until it settles.
+		var progress := shot_age / RIFLE_CYCLE_TIME
+		contact = smoothstep(0.10, 0.19, progress) * (1.0 - smoothstep(0.69, 0.85, progress))
+	elif phase == Catalog.Phase.RELOAD and age > Catalog.reload_insert(Catalog.Kind.RIFLE):
+		var player := item.get_node_or_null("AnimationPlayer") as AnimationPlayer
+		var length := player.get_animation("Reload").length
+		var sample := _reload_sample_time(age, Catalog.Kind.RIFLE, AUTHORED_SWAP[Catalog.Kind.RIFLE], length)
+		# The support hand seats the magazine; the main hand contacts the knob
+		# for the closing motion while the support hand returns to the fore-end.
+		contact = smoothstep(1.95, 2.19, sample) * (1.0 - smoothstep(2.48, 2.78, sample))
+		var rest := arm_targets(pose, Catalog.Kind.RIFLE, hand)[1]
+		var magazine_grip := pose * (_magazine_seat(Catalog.Kind.RIFLE)
+			+ Vector3(-0.026 if hand == 1 else 0.026, -0.022, 0.019))
+		targets[1] = magazine_grip.lerp(rest, smoothstep(1.92, 2.14, sample))
+	targets[0] = targets[0].lerp(palm, contact)
 	return targets
 
 

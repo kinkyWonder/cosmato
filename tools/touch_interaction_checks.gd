@@ -110,6 +110,10 @@ func run() -> void:
 
 	var old_id: int = inv.inventories[1][0]
 	inv.inventories[1][0] = 0
+	# Clear the fixture-only equipped reference before deleting its entry.
+	# Live gameplay removes entries via the inventory action path instead.
+	if inv.equipment[1].id == old_id:
+		inv._begin(1, inv.equipment[1], Catalog.Phase.EMPTY, 0, 0.0)
 	inv.items.erase(old_id)
 	var point: Vector2 = touch.centers.interact
 	aim(host, target)
@@ -175,9 +179,12 @@ func run() -> void:
 	aim(host, host.global_position + Vector3(3.0, 1.0, -5.0))
 	screen_edge(touch, "quick_throw", 8, true)
 	await frames(3)
+	expect(game.inventory.throw_held and game.inventory.throw_preview.visible
+		and not game.arena.has_active_charge(1), "held phone grenade control previews without launching")
 	screen_edge(touch, "quick_throw", 8, false)
 	await frames(3)
-	expect(game.arena.has_active_charge(1), "dedicated phone control takes the same quick-throw path as G")
+	expect(game.arena.has_active_charge(1) and not game.inventory.throw_preview.visible,
+		"released phone grenade control launches and dismisses the guide")
 
 	# Seed an authoritative carry to isolate the decline edge, without keeping
 	# an unrelated second ragdoll simulation running during this input test.

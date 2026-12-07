@@ -230,6 +230,10 @@ func press(game: Node, action: StringName) -> void:
 	event.action = action
 	event.pressed = true
 	expect(game.inventory.handle_input(event), "test action accepted: " + action)
+	if action == &"quick_throw":
+		var released := InputEventAction.new()
+		released.action = action
+		expect(game.inventory.handle_input(released), "quick throw accepts the release edge")
 
 
 func check_menu_details(ui: Node) -> void:
@@ -588,7 +592,7 @@ func hit_cases(game: Node, host: bool) -> void:
 		var marker := folder.path_join("shot_%d" % index)
 		var layout := PackedVector3Array()
 		if scenario == 2 or scenario == 3:
-			var wall_x := -0.95 if scenario == 2 else 0.0
+			var wall_x := -1.02 if scenario == 2 else 0.0
 			layout = PackedVector3Array([Vector3(wall_x, 1, 1), Vector3(2, 2, 0.35)])
 		game.room.set_cover(layout)
 		local.global_position = Vector3(0, 0.03, 3.8) if shooter else Vector3(-1.35 if walking else 0.0, 0.03, -3.8)
@@ -635,7 +639,7 @@ func hit_cases(game: Node, host: bool) -> void:
 						request.item, request.look, request.shot_id, request.pose_tick)
 				else:
 					game.inventory.request_action.rpc_id(1, request.life, Inventory.Action.USE, request.slot,
-						request.item, request.look, request.shot_id, request.pose_tick)
+						request.item, request.look, request.shot_id, request.pose_tick, {})
 		elif walking:
 			Input.action_press("move_right")
 		await create_timer(1.0).timeout

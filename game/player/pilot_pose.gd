@@ -8,6 +8,8 @@ const MAX_HEAD_YAW := deg_to_rad(56.0)
 # Anchors on the visible game meshes, measured at the rear pad.
 const AUTO_BUTT := Vector3(0, 0.012, 0.143)
 const RIFLE_BUTT := Vector3(0, -0.035, 0.340)
+# The full-size camera prop overwhelms the short suit arms in the world view.
+const RIFLE_WORLD_SCALE := 0.82
 
 
 var model: Node3D
@@ -110,6 +112,7 @@ func present_item(kind: int, view: Transform3D, hand: int, visible_item: bool, w
 	if not held_visual.visible:
 		return
 	var world := head.global_transform.translated_local(Vector3(0, 0.155, -0.035)) * view
+	var rifle := kind == Catalog.Kind.RIFLE
 	# Place the visible item where both arms can reach its authored contacts.
 	# This affects only the model held by the suit, not the shot trace.
 	var anchors := ItemMotion.arm_targets(Transform3D.IDENTITY, kind, hand, phase, age)
@@ -118,18 +121,21 @@ func present_item(kind: int, view: Transform3D, hand: int, visible_item: bool, w
 	var two_handed_item := Catalog.is_firearm(kind) or kind == Catalog.Kind.MEDKIT
 	var coordinated := not support_locked and two_handed_item \
 		and Limbs.loss(limb_mask, offhand) == Limbs.Loss.INTACT
-	var off_at := arms[offhand].global_position - world.basis * anchors[1]
-	for pass_index in range(4 if coordinated else 1):
-		world.origin = shoulder_at + (world.origin - shoulder_at).limit_length(0.385)
-		if coordinated:
-			world.origin = off_at + (world.origin - off_at).limit_length(0.385)
+	if not rifle:
+		var off_at := arms[offhand].global_position - world.basis * anchors[1]
+		for pass_index in range(4 if coordinated else 1):
+			world.origin = shoulder_at + (world.origin - shoulder_at).limit_length(0.385)
+			if coordinated:
+				world.origin = off_at + (world.origin - off_at).limit_length(0.385)
 	var brace := brace_weight if shoulder_weapon and not support_locked else 0.0
 	var braced_support := anchors[1]
+	if rifle:
+		world = _rifle_carry_pose(world, hand, phase, brace)
 	if brace > 0.001:
 		var braced := _shoulder_pose(kind, hand, kick, anchors[0])
 		# The support hand slides back along the visible item if the
 		# old extended pose would pull it outside the suit's arm reach.
-		if coordinated and phase == Catalog.Phase.READY:
+		if not rifle and coordinated and phase == Catalog.Phase.READY:
 			braced_support = _reachable_support(braced, offhand, anchors[1])
 		world = world.interpolate_with(braced, brace)
 	held_visual.global_transform = world
@@ -141,8 +147,22 @@ func present_item(kind: int, view: Transform3D, hand: int, visible_item: bool, w
 		ItemMotion.move_pistol_parts(held_visual, phase, age, hand, kick, magazine, kind, shot_age, true)
 	world = held_visual.global_transform
 	var targets := ItemMotion.presented_arm_targets(held_visual, world, kind, hand, phase, age, shot_age)
-	if coordinated and brace > 0.001 and phase == Catalog.Phase.READY:
-		targets[1] = world * anchors[1].lerp(braced_support, brace)
+	if coordinated:
+		if rifle and phase in [Catalog.Phase.READY, Catalog.Phase.RELOAD]:
+			var seat := Catalog.reload_insert(kind)
+			var steady := 1.0 if phase == Catalog.Phase.READY else smoothstep(seat, seat + 0.32, age)
+			if steady > 0.0:
+				var fore_end := ItemMotion.arm_targets(Transform3D.IDENTITY, kind, hand)[1]
+				targets[1] = targets[1].lerp(world * _reachable_support(world, offhand, fore_end), steady)
+		elif brace > 0.001 and phase == Catalog.Phase.READY:
+			targets[1] = world * anchors[1].lerp(braced_support, brace)
+	if rifle:
+		var fitted := _fit_rifle_contacts(world, targets, hand, coordinated, brace)
+		var correction := fitted.origin - world.origin
+		held_visual.global_transform = fitted
+		world = fitted
+		targets[0] += correction
+		targets[1] += correction
 	var grip_basis := world.basis.orthonormalized()
 	for side in range(2):
 		if side != hand and (support_locked or not two_handed_item or Limbs.loss(limb_mask, side) != Limbs.Loss.INTACT):
@@ -161,7 +181,44 @@ func present_item(kind: int, view: Transform3D, hand: int, visible_item: bool, w
 		arms[side].global_basis = arms[side].global_basis.orthonormalized().slerp(arm_basis.orthonormalized(), weight).orthonormalized()
 		elbows[side].global_basis = elbows[side].global_basis.orthonormalized().slerp(elbow_basis.orthonormalized(), weight).orthonormalized()
 		grip.global_basis = grip.global_basis.orthonormalized().slerp(grip_basis, weight).orthonormalized()
+		if rifle:
+			grip.global_position = grip.global_position.lerp(wrist, weight)
 
+
+# The long prop uses a torso-relative stock mount, not the camera's hip pose.
+# Angle the relaxed carry across the chest, rising toward the existing brace.
+func _rifle_carry_pose(view: Transform3D, hand: int, phase: int, brace: float) -> Transform3D:
+	var side := 1.0 if hand == 1 else -1.0
+	var relaxed := 1.0 - brace
+	var torso_basis := torso.global_basis.orthonormalized()
+	var across := Basis(Vector3.UP, side * 0.49 * relaxed)
+	var basis := (torso_basis * across * torso_basis.inverse() * view.basis).scaled_local(Vector3.ONE * RIFLE_WORLD_SCALE)
+	var stock := torso.to_local(view * RIFLE_BUTT)
+	stock.x = clampf(stock.x * side, 0.17, 0.24) * side
+	stock.z = minf(stock.z, -0.085)
+	if phase == Catalog.Phase.READY:
+		stock.y = clampf(stock.y, 0.16, 0.38)
+	return Transform3D(basis, torso.to_global(stock) - basis * RIFLE_BUTT)
+
+
+func _fit_rifle_contacts(world: Transform3D, targets: Array[Vector3], hand: int,
+		coordinated: bool, brace: float) -> Transform3D:
+	var shift := Vector3.ZERO
+	var front := -torso.global_basis.z.normalized()
+	var stock := torso.to_local(world * RIFLE_BUTT)
+	# Include the pad corners so tilt never lets its silhouette cut through
+	# the back, even if the authored cycle translates/rolls the whole mesh.
+	var local_basis := torso.global_basis.inverse() * world.basis
+	var rear := stock.z + absf(local_basis.x.z) * 0.028 + absf(local_basis.y.z) * 0.071 + 0.003
+	var front_margin := lerpf(0.059, 0.022, brace)
+	for pass_index in range(4 if coordinated else 2):
+		for index in range(2 if coordinated else 1):
+			var shoulder := arms[hand if index == 0 else 1 - hand].global_position
+			var reach := targets[index] + shift - shoulder
+			shift += reach.limit_length(0.390) - reach
+		shift += front * maxf(0.0, rear + front_margin - shift.dot(front))
+	world.origin += shift
+	return world
 
 
 # External model pose only. Drawing the stock to the shoulder does not
@@ -171,6 +228,8 @@ func _shoulder_pose(kind: int, hand: int, kick: float, primary: Vector3) -> Tran
 	var side := 1.0 if hand == 1 else -1.0
 	var pad := RIFLE_BUTT if rifle else AUTO_BUTT
 	var rotation := Basis.from_euler(Vector3(held_look.y + kick * 0.024, held_look.x, side * -0.029))
+	if rifle:
+		rotation = rotation.scaled_local(Vector3.ONE * RIFLE_WORLD_SCALE)
 	var pocket := arms[hand].global_position + torso.global_basis * Vector3(-0.109 * side,
 		0.060 if rifle else 0.102, -0.077 + kick * 0.005)
 	var at := pocket - rotation * pad

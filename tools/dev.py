@@ -113,6 +113,8 @@ def smoke(base, network, hit_diagnostics, round_rules=False):
                                     ("traversal_checks.gd", "COSMATO_TRAVERSAL_OK"),
                                     ("shard_feedback_checks.gd", "COSMATO_SHARD_FEEDBACK_CHECKS_OK"),
                                     ("automatic_tuning_checks.gd", "COSMATO_AUTOMATIC_TUNING_OK"),
+                                    ("charge_preview_checks.gd", "COSMATO_CHARGE_PREVIEW_OK"),
+                                    ("rifle_presentation_checks.gd", "COSMATO_RIFLE_PRESENTATION_OK"),
                                     ("loadout_balance_checks.gd", "COSMATO_LOADOUT_BALANCE_OK"),
                                     ("gear_palette_checks.gd", "GEAR_PALETTE_OK"),
                                     ("equipment_motion_checks.gd", "COSMATO_EQUIPMENT_MOTION_OK"),

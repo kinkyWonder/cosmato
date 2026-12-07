@@ -28,7 +28,7 @@ func _initialize() -> void:
 		var previous_hip := (ahead + basis.x * seeded.randf_range(-0.048, 0.048)
 			+ basis.y * seeded.randf_range(-0.048, 0.048)).normalized()
 		expect(hip.is_equal_approx(previous_hip), "hip fire remains identical")
-		expect(ahead.angle_to(aim) <= ahead.angle_to(hip) * 0.33 + 0.0001, "sights tighten the same random shot")
+		expect(aim.is_equal_approx(ahead), "collimator removes random deviation while aimed")
 		expect(pistol.is_equal_approx(ahead), "no additional pistol spread")
 	expect(not Lan.is_compatible("0.15.0-alpha.11+net.11"), "different cooldown contracts cannot mix")
 	print("COSMATO_AUTOMATIC_TUNING_OK" if failures == 0 else "COSMATO_AUTOMATIC_TUNING_FAILED")
