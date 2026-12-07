@@ -13,6 +13,7 @@ signal binding_changed(action: String, code: int)
 signal bindings_reset
 signal audio_changed(master: float, effects: float)
 signal third_person_changed(enabled: bool)
+signal nickname_submitted(text: String)
 
 const LanDiscovery := preload("res://game/network/lan_discovery.gd")
 const Catalog := preload("res://game/items/item_catalog.gd")
@@ -26,6 +27,8 @@ const AmmoGauge := preload("res://game/ui/ammo_gauge.gd")
 const ItemIcon := preload("res://game/ui/item_icon.gd")
 const BodyStatus := preload("res://game/ui/body_status.gd")
 const RoomSound := preload("res://game/audio/room_sound.gd")
+const Profile := preload("res://game/session/profile.gd")
+const Interfaces := preload("res://game/network/lan_interfaces.gd")
 const TEXT := Color("#edeff0")
 const MUTED := Color("#aeb5b6")
 const ACCENT := Color("#a7bdb7")
@@ -87,6 +90,11 @@ var third_person_toggle: CheckButton
 var loading_layer: Control
 var loading_bar: ProgressBar
 var loading_text: Label
+var profile_page: Control
+var nickname_edit: LineEdit
+var nickname_status: Label
+var address_rows: VBoxContainer
+var menu_name: Label
 
 
 func _ready() -> void:
@@ -319,6 +327,7 @@ func _build_menu() -> void:
 	_label(gallery, "Пилот", 20)
 	_build_preview(gallery)
 	_label(gallery, "Версия %s" % LanDiscovery.game_version(), 14, MUTED)
+	menu_name = _label(gallery, "", 14, MUTED)
 	controls_hint = _label(gallery, "", 15, MUTED)
 	controls_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
@@ -511,6 +520,10 @@ func _build_settings() -> void:
 	_button(categories, "Звук").pressed.connect(func():
 		settings_categories.hide()
 		audio_page.show())
+	_button(categories, "Профиль и сеть").pressed.connect(func():
+		settings_categories.hide()
+		refresh_addresses()
+		profile_page.show())
 	_button(categories, "Назад").pressed.connect(_close_settings)
 
 	var video := _card(center, 440)
@@ -552,6 +565,30 @@ func _build_settings() -> void:
 			_show_audio_values()
 			audio_changed.emit(master_slider.value, effects_slider.value))
 	_button(audio, "Назад").pressed.connect(_show_settings_categories)
+
+	var profile := _card(center, 440)
+	profile_page = profile.get_parent()
+	_label(profile, "Профиль и сеть", 32)
+	_label(profile, "Имя игрока", 16, MUTED)
+	var name_row := HBoxContainer.new()
+	name_row.add_theme_constant_override("separation", 8)
+	profile.add_child(name_row)
+	nickname_edit = LineEdit.new()
+	nickname_edit.max_length = Profile.MAX_LENGTH
+	nickname_edit.placeholder_text = "Хост или Гость по умолчанию"
+	nickname_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	nickname_edit.add_theme_stylebox_override("normal", _style(INK, BORDER))
+	nickname_edit.text_submitted.connect(func(text: String): nickname_submitted.emit(text))
+	name_row.add_child(nickname_edit)
+	_button(name_row, "Сохранить").pressed.connect(func(): nickname_submitted.emit(nickname_edit.text))
+	nickname_status = _label(profile, "Имя видно второму игроку над головой и в чате.", 14, MUTED)
+	nickname_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_label(profile, "Мои IP-адреса для прямого входа", 16, MUTED)
+	address_rows = VBoxContainer.new()
+	address_rows.add_theme_constant_override("separation", 6)
+	profile.add_child(address_rows)
+	_button(profile, "Обновить адреса").pressed.connect(refresh_addresses)
+	_button(profile, "Назад").pressed.connect(_show_settings_categories)
 	_button(video, "Назад").pressed.connect(_show_settings_categories)
 
 	var menu := _card(center, 440)
@@ -620,6 +657,7 @@ func _show_settings_categories() -> void:
 	controls_page.hide()
 	video_page.hide()
 	audio_page.hide()
+	profile_page.hide()
 	settings_categories.show()
 
 
@@ -641,7 +679,7 @@ func handle_settings_input(event: InputEvent) -> bool:
 	if binding_action.is_empty():
 		if not event.is_action_pressed("ui_cancel"):
 			return false
-		if controls_page.visible or video_page.visible or audio_page.visible:
+		if controls_page.visible or video_page.visible or audio_page.visible or profile_page.visible:
 			_show_settings_categories()
 		else:
 			_close_settings()
@@ -695,6 +733,43 @@ func set_audio(master: float, effects: float) -> void:
 func _show_audio_values() -> void:
 	master_value.text = "%d%%" % roundi(master_slider.value * 100.0)
 	effects_value.text = "%d%%" % roundi(effects_slider.value * 100.0)
+
+
+func set_nickname(value: String) -> void:
+	nickname_edit.text = value
+	nickname_status.text = "Сохранено: %s. Имя видно второму игроку над головой и в чате." % (value if not value.is_empty() else "имя по умолчанию")
+	nickname_status.add_theme_color_override("font_color", MUTED)
+	if menu_name:
+		menu_name.text = "Имя: %s" % (value if not value.is_empty() else "по умолчанию (Хост / Гость)")
+
+
+func show_nickname_error(message: String) -> void:
+	nickname_status.text = message
+	nickname_status.add_theme_color_override("font_color", Color("#e7a07a"))
+
+
+# One row per local IPv4 address with a copy button.
+func refresh_addresses(addresses := PackedStringArray()) -> void:
+	if addresses.is_empty():
+		addresses = Interfaces.ipv4_addresses()
+	for child in address_rows.get_children():
+		address_rows.remove_child(child)
+		child.queue_free()
+	var rows := Profile.address_rows(addresses)
+	if rows.is_empty():
+		_label(address_rows, "Сетевые адаптеры не найдены", 15, MUTED)
+		return
+	for row: Dictionary in rows:
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", 8)
+		address_rows.add_child(line)
+		var text := _label(line, "%s   ·   %s" % [row.address, row.kind], 16)
+		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var copy := _button(line, "Копировать")
+		var address: String = row.address
+		copy.pressed.connect(func():
+			DisplayServer.clipboard_set(address)
+			copy.text = "Скопировано")
 
 
 func set_third_person(enabled: bool) -> void:

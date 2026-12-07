@@ -14,6 +14,7 @@ const Vision := preload("res://game/player/pilot_vision.gd")
 const Damage := preload("res://game/player/pilot_damage.gd")
 const Prone := preload("res://game/player/pilot_prone.gd")
 const RoomSound := preload("res://game/audio/room_sound.gd")
+const Profile := preload("res://game/session/profile.gd")
 enum Posture { UPRIGHT, RAGDOLL, RECOVERING, PRONE }
 const WALK_SPEED := 3.4
 const SPRINT_SPEED := 5.8
@@ -64,6 +65,8 @@ const AIM_REACH := 60.0
 @export var net_body_epoch := 0
 @export var net_sprinting := false
 @export var net_crouched := false
+# Chosen by the owning peer; every view cleans it with Profile.sanitize.
+@export var net_nickname := ""
 
 var color_id := 0
 var ears_enabled := false
@@ -127,6 +130,7 @@ var airborne_low := 0.0
 var cue_age := 0.0
 var hurt_cooldown := 0.0
 var breath: AudioStreamPlayer3D
+var name_tag: Label3D
 @onready var collider: CollisionShape3D = $Collider
 
 var look_yaw := 0.0
@@ -157,6 +161,7 @@ func _ready() -> void:
 	collider.shape = collider.shape.duplicate()
 	standing_clearance.radius = (collider.shape as CapsuleShape3D).radius
 	if not local:
+		_build_name_tag()
 		return
 
 	look_yaw = rotation.y
@@ -326,6 +331,7 @@ func _follow_head(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	_sound_cues(delta)
+	_update_name_tag()
 	impact_age += delta
 	if critical:
 		critical_age += delta
@@ -1012,3 +1018,33 @@ func _breathing() -> void:
 	breath.volume_db = -20.0 + 14.0 * level
 	if not breath.playing:
 		breath.play()
+
+
+
+# --- nickname ---
+
+func display_name() -> String:
+	return Profile.display_name(net_nickname, str(name).to_int())
+
+
+func _build_name_tag() -> void:
+	name_tag = Label3D.new()
+	name_tag.top_level = true
+	name_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	name_tag.pixel_size = 0.0032
+	name_tag.font_size = 40
+	name_tag.outline_size = 12
+	name_tag.modulate = Color("#edeff0")
+	name_tag.outline_modulate = Color("#1b1e20")
+	name_tag.fixed_size = false
+	name_tag.no_depth_test = false
+	add_child(name_tag)
+
+
+func _update_name_tag() -> void:
+	if not name_tag:
+		return
+	name_tag.text = display_name()
+	var head := pose.head.global_position if pose else global_position + Vector3.UP * 1.6
+	name_tag.global_position = head + Vector3.UP * 0.55
+	name_tag.visible = not critical

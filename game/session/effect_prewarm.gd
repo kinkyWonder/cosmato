@@ -121,3 +121,9 @@ func _screen() -> void:
 	vision = Vision.new()
 	add_child(vision)
 	vision.present(0.05, -1.0)
+	var tag := Label3D.new()
+	tag.text = "Пилот"
+	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	tag.outline_size = 12
+	add_child(tag)
+	tag.global_position = _front(2.5) + Vector3.UP
