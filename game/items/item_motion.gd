@@ -116,7 +116,8 @@ static func move_pistol_parts(item: Node3D, phase: int, age: float, hand: int, k
 	var slide := item.get_node("Slide") as Node3D
 	var changing := phase == Catalog.Phase.RELOAD and age >= 0.31 and age < Catalog.RELOAD_INSERT
 	clip.visible = not changing
-	loose.visible = changing and (age < 0.55 or age >= 0.64)
+	# The old magazine is let go at RELOAD_EJECT; the spare comes from the pocket.
+	loose.visible = changing and (age < Catalog.RELOAD_EJECT or age >= 0.64)
 	if loose.visible:
 		loose.position = magazine_position(age, 1.0 if hand == 1 else -1.0)
 		loose.rotation.z = sin(clampf((age - 0.31) / 0.68, 0.0, 1.0) * PI) * (0.32 if hand == 1 else -0.32)

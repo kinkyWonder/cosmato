@@ -8,6 +8,7 @@ signal resume_requested
 signal respawn_requested
 signal exit_requested
 signal sensitivity_changed(value: float)
+signal fov_changed(value: float)
 signal binding_changed(action: String, code: int)
 signal bindings_reset
 
@@ -19,6 +20,10 @@ const SLOT_SIZE := 46.0
 const SLOT_GAP := 8
 const RoomChatView := preload("res://game/ui/room_chat_view.gd")
 const Models := preload("res://game/player/models.gd")
+const ItemIcon := preload("res://game/ui/item_icon.gd")
+const AmmoView := preload("res://game/ui/ammo_view.gd")
+const Player := preload("res://game/player/player.gd")
+const EDGE := 20.0
 const TEXT := Color("#edeff0")
 const MUTED := Color("#aeb5b6")
 const ACCENT := Color("#a7bdb7")
@@ -39,7 +44,8 @@ var room_list: ItemList
 var aim_dot: Panel
 var hotbar: HBoxContainer
 var slot_panels: Array[Panel] = []
-var slot_icons: Array[ColorRect] = []
+var slot_icons: Array[ItemIcon] = []
+var ammo_view: AmmoView
 var slot_counts: Array[Label] = []
 var slot_keys: Array[Label] = []
 var inactive_slot_style: StyleBoxFlat
@@ -64,6 +70,14 @@ var binding_cancel: Button
 var binding_buttons: Dictionary[String, Button] = {}
 var binding_action := ""
 var controls_hint: Label
+var video_page: Control
+var fov_slider: HSlider
+var fov_value: Label
+var menu_columns: BoxContainer
+# Cards remember the width they were designed for and shrink in narrow windows.
+var cards: Dictionary[Control, float] = {}
+var preview_view: SubViewportContainer
+var binding_scroll: ScrollContainer
 
 
 func _ready() -> void:
@@ -71,6 +85,8 @@ func _ready() -> void:
 	_build_hud()
 	_build_overlay()
 	_build_settings()
+	get_viewport().size_changed.connect(_relayout)
+	_relayout()
 	_choose_color(0)
 	set_rooms([])
 	show_menu()
@@ -176,13 +192,12 @@ func _choose_color(index: int) -> void:
 func _build_menu() -> void:
 	main_menu = _layer()
 	_shade(main_menu, Color("#121314cc"))
-	var center := CenterContainer.new()
-	main_menu.add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := _scroll_center(main_menu)
 
-	var columns := HBoxContainer.new()
+	var columns := BoxContainer.new()
 	columns.add_theme_constant_override("separation", 20)
 	center.add_child(columns)
+	menu_columns = columns
 	var menu := _card(columns, 390)
 	_label(menu, "Room Link", 44)
 	_label(menu, "Игра вдвоём по локальной сети", 16, MUTED)
@@ -252,7 +267,7 @@ func _build_menu() -> void:
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status.custom_minimum_size.y = 36
 
-	var gallery := _card(columns, 382)
+	var gallery := _card(columns, 360)
 	_label(gallery, "Пилот", 20)
 	_build_preview(gallery)
 	_label(gallery, "Версия %s" % LanDiscovery.game_version(), 14, MUTED)
@@ -262,7 +277,8 @@ func _build_menu() -> void:
 
 func _build_preview(parent: Container) -> void:
 	var view := SubViewportContainer.new()
-	view.custom_minimum_size = Vector2(382, 338)
+	view.custom_minimum_size = Vector2(360, 318)
+	preview_view = view
 	view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	view.stretch = true
 	view.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -320,8 +336,15 @@ func _build_hud() -> void:
 
 func _build_hotbar() -> void:
 	inactive_slot_style = _style(Color("#1b1e20e8"), BORDER)
-	active_slot_style = _style(Color("#252d2bec"), ACCENT)
+	active_slot_style = _style(Color("#252d2bec"), Color("#f2f5f4"))
 	active_slot_style.set_border_width_all(2)
+	# A dark halo keeps the light frame readable over bright walls and sky.
+	active_slot_style.shadow_color = Color("#000000c0")
+	active_slot_style.shadow_size = 3
+	active_slot_style.expand_margin_left = 1
+	active_slot_style.expand_margin_top = 1
+	active_slot_style.expand_margin_right = 1
+	active_slot_style.expand_margin_bottom = 1
 	hotbar = HBoxContainer.new()
 	hotbar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hotbar.add_theme_constant_override("separation", SLOT_GAP)
@@ -349,46 +372,55 @@ func _build_hotbar() -> void:
 		slot_keys.append(number)
 		number.clip_text = true
 		number.size.x = SLOT_SIZE - 12
-		var icon := ColorRect.new()
-		icon.color = ACCENT
-		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var icon := ItemIcon.new()
 		panel.add_child(icon)
-		icon.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-		icon.offset_left = -6
-		icon.offset_top = -6
-		icon.offset_right = 6
-		icon.offset_bottom = 6
+		# Leave the top-left corner to the key label.
+		icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		icon.offset_left = 7
+		icon.offset_top = 9
+		icon.offset_right = -5
+		icon.offset_bottom = -5
 		slot_icons.append(icon)
 		var count := Label.new()
 		count.text = "∞"
-		count.position = Vector2(30, 25)
+		count.position = Vector2(29, 27)
+		count.add_theme_color_override("font_outline_color", Color("#0b0d0e"))
+		count.add_theme_constant_override("outline_size", 4)
 		count.add_theme_font_size_override("font_size", 12)
 		count.add_theme_color_override("font_color", MUTED)
 		count.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		panel.add_child(count)
 		slot_counts.append(count)
-	set_inventory(PackedInt32Array([0, 0, 0]), 0, PackedInt32Array([0, 0, 0]))
+	ammo_view = AmmoView.new()
+	hud.add_child(ammo_view)
+	ammo_view.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	ammo_view.offset_left = -160.0 - EDGE
+	ammo_view.offset_top = -AmmoView.MAG_SIZE.y - EDGE - 1.0
+	ammo_view.offset_right = -EDGE
+	ammo_view.offset_bottom = -EDGE
+	set_inventory(PackedInt32Array([0, 0, 0]), 0, PackedInt32Array([0, 0, 0]), 0)
 
 
-func set_inventory(slots: PackedInt32Array, selected: int, rounds: PackedInt32Array) -> void:
+func set_inventory(slots: PackedInt32Array, selected: int, rounds: PackedInt32Array, spare := 0) -> void:
+	var loaded := -1
 	for index in range(slot_panels.size()):
 		slot_panels[index].add_theme_stylebox_override(
 			"panel", active_slot_style if index == selected else inactive_slot_style)
 		var dynamite := slots[index] == Catalog.Kind.DYNAMITE
 		var pistol := slots[index] == Catalog.Kind.PISTOL
-		slot_icons[index].color = Color("#d6796f") if dynamite else ACCENT
-		slot_icons[index].visible = slots[index] != 0
+		slot_icons[index].kind = slots[index]
 		slot_counts[index].visible = dynamite or pistol
-		slot_counts[index].text = "∞" if dynamite else str(rounds[index])
-		slot_icons[index].offset_bottom = 2 if pistol else 6
+		slot_counts[index].text = "∞" if dynamite else ("—" if rounds[index] < 0 else str(rounds[index]))
+		# The selected pistol drives the gauge; otherwise the first one carried.
+		if pistol and (loaded == -1 or index == selected):
+			loaded = rounds[index]
+	ammo_view.set_state(loaded, spare)
 
 
 func _build_overlay() -> void:
 	overlay = _layer()
 	_shade(overlay, Color("#121314c9"))
-	var center := CenterContainer.new()
-	overlay.add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := _scroll_center(overlay)
 	var menu := _card(center, 325)
 	_label(menu, "Пауза", 36)
 	_button(menu, "Продолжить", true).pressed.connect(func(): resume_requested.emit())
@@ -400,16 +432,41 @@ func _build_overlay() -> void:
 func _build_settings() -> void:
 	settings_layer = _layer()
 	_shade(settings_layer, Color("#121314"))
-	var center := CenterContainer.new()
-	settings_layer.add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := _scroll_center(settings_layer)
 	var categories := _card(center, 325)
 	settings_categories = categories.get_parent()
 	_label(categories, "Настройки", 36)
 	_button(categories, "Управление", true).pressed.connect(func():
 		settings_categories.hide()
 		controls_page.show())
+	_button(categories, "Видео").pressed.connect(func():
+		settings_categories.hide()
+		video_page.show())
 	_button(categories, "Назад").pressed.connect(_close_settings)
+
+	var video := _card(center, 440)
+	video_page = video.get_parent()
+	_label(video, "Видео", 32)
+	var fov_row := HBoxContainer.new()
+	video.add_child(fov_row)
+	var fov_caption := _label(fov_row, "Поле зрения (по вертикали)", 16, MUTED)
+	fov_caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	fov_value = _label(fov_row, "77°", 16, ACCENT)
+	fov_slider = HSlider.new()
+	fov_slider.min_value = Player.MIN_FOV
+	fov_slider.max_value = Player.MAX_FOV
+	fov_slider.step = 1.0
+	fov_slider.value = Player.DEFAULT_FOV
+	fov_slider.custom_minimum_size.y = 25.0
+	fov_slider.value_changed.connect(func(value: float):
+		fov_value.text = "%d°" % int(value)
+		fov_changed.emit(value))
+	video.add_child(fov_slider)
+	var fov_note := _label(video, "При прицеливании обзор сужается на %d°." % int(Player.SIGHT_ZOOM), 14, MUTED)
+	fov_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_button(video, "По умолчанию (%d°)" % int(Player.DEFAULT_FOV)).pressed.connect(func():
+		fov_slider.value = Player.DEFAULT_FOV)
+	_button(video, "Назад").pressed.connect(_show_settings_categories)
 
 	var menu := _card(center, 440)
 	controls_page = menu.get_parent()
@@ -432,6 +489,7 @@ func _build_settings() -> void:
 
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size.y = 315
+	binding_scroll = scroll
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.follow_focus = true
 	menu.add_child(scroll)
@@ -475,6 +533,7 @@ func _close_settings() -> void:
 func _show_settings_categories() -> void:
 	_cancel_binding()
 	controls_page.hide()
+	video_page.hide()
 	settings_categories.show()
 
 
@@ -496,7 +555,7 @@ func handle_settings_input(event: InputEvent) -> bool:
 	if binding_action.is_empty():
 		if not event.is_action_pressed("ui_cancel"):
 			return false
-		if controls_page.visible:
+		if controls_page.visible or video_page.visible:
 			_show_settings_categories()
 		else:
 			_close_settings()
@@ -538,6 +597,11 @@ func refresh_bindings() -> void:
 	]
 
 
+func set_fov(value: float) -> void:
+	fov_slider.set_value_no_signal(value)
+	fov_value.text = "%d°" % int(value)
+
+
 func set_sensitivity(value: float) -> void:
 	sensitivity_slider.set_value_no_signal(value)
 	sensitivity_value.text = "%.1f" % value
@@ -560,6 +624,36 @@ func _layer() -> Control:
 	return root
 
 
+# Centers content while it fits and scrolls it once the window is too small.
+func _scroll_center(parent: Control) -> CenterContainer:
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	parent.add_child(scroll)
+	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := CenterContainer.new()
+	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.add_child(center)
+	return center
+
+
+func _relayout() -> void:
+	var area := get_viewport().get_visible_rect().size
+	var room := maxf(220.0, area.x - 2.0 * EDGE - 52.0)
+	for column: Control in cards:
+		column.custom_minimum_size.x = minf(cards[column], room)
+	var preview_width := minf(360.0, room)
+	preview_view.custom_minimum_size = Vector2(preview_width, preview_width * 318.0 / 360.0)
+	# Measure the side-by-side layout and stack the cards when it would not fit.
+	menu_columns.vertical = false
+	menu_columns.vertical = menu_columns.get_combined_minimum_size().x > area.x - 8.0
+	# The bindings list gives up height first so the buttons below stay on screen.
+	binding_scroll.custom_minimum_size.y = clampf(area.y - 420.0, 140.0, 315.0)
+	for button: Button in binding_buttons.values():
+		button.custom_minimum_size.x = 150.0 if room >= 400.0 else 110.0
+
+
 func _shade(parent: Control, color: Color) -> void:
 	var shade := ColorRect.new()
 	shade.color = color
@@ -577,6 +671,7 @@ func _card(parent: Container, width: float) -> VBoxContainer:
 	parent.add_child(panel)
 	var column := VBoxContainer.new()
 	column.custom_minimum_size.x = width
+	cards[column] = width
 	column.add_theme_constant_override("separation", 11)
 	panel.add_child(column)
 	return column

@@ -11,6 +11,8 @@ const HOLSTER_TIME := 0.25
 const DROP_TIME := 0.23
 const RELOAD_TIME := 1.53
 const RELOAD_INSERT := 0.99
+## Moment the old magazine leaves the hand and falls to the floor.
+const RELOAD_EJECT := 0.47
 const FIRE_INTERVAL := 0.23
 const THROW_WINDUP_TIME := 0.20
 const THROW_LIT_TIME := 0.35

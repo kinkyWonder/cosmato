@@ -20,6 +20,10 @@ const GRAVITY := 14.5
 const JUMP_SPEED := 4.7
 const LOOK_SPEED := 0.0024
 const DEFAULT_SENSITIVITY := 3.0
+const DEFAULT_FOV := 77.0
+const MIN_FOV := 37.0
+const MAX_FOV := 117.0
+const SIGHT_ZOOM := 9.0
 const MAX_PITCH := 1.40
 const EYE_HEIGHT := 1.57
 const CAPSULE_RADIUS := 0.35
@@ -67,6 +71,8 @@ var input_enabled := false
 var crouched := false
 var standing_clearance := CapsuleShape3D.new()
 var mouse_sensitivity := DEFAULT_SENSITIVITY
+## Base vertical field of view; aiming narrows it by SIGHT_ZOOM.
+var base_fov := DEFAULT_FOV
 var camera: Camera3D
 var pose: PilotPose
 var posture := Posture.UPRIGHT
@@ -130,7 +136,7 @@ func _ready() -> void:
 	previous_position = global_position
 	camera = Camera3D.new()
 	camera.top_level = true
-	camera.fov = 77.0
+	camera.fov = base_fov
 	camera.near = 0.032
 	add_child(camera)
 	camera.global_position = global_position + Vector3.UP * EYE_HEIGHT
@@ -283,7 +289,7 @@ func _update_camera(delta: float) -> void:
 	var look_blend := 1.0 - exp(-27.0 * delta)
 	var kick := ItemMotion.kick_at(pistol_age)
 	shot_turn = Vector2(pistol_twist * kick * 0.016, kick * 0.067)
-	camera.fov = lerpf(77.0, 68.0, sight_weight)
+	camera.fov = lerpf(base_fov, base_fov - SIGHT_ZOOM, sight_weight)
 	view_yaw = wrapf(lerp_angle(view_yaw, look_yaw, look_blend), -PI, PI)
 	view_pitch = lerpf(view_pitch, look_pitch, look_blend)
 
@@ -485,7 +491,7 @@ func _display_physical_pose(delta: float) -> void:
 	if not camera:
 		return
 	blast_feedback.advance(delta)
-	camera.fov = lerpf(camera.fov, 77.0, blend)
+	camera.fov = lerpf(camera.fov, base_fov, blend)
 	shot_turn = Vector2.ZERO
 	var helmet := pose.parts[Limbs.Part.HEAD].global_transform
 	# Keep control relative to the resting helmet, with less roll during the tumble.

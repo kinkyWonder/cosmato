@@ -1,6 +1,6 @@
 extends Node3D
 
-signal slots_changed(kinds: PackedInt32Array, selected: int, rounds: PackedInt32Array)
+signal slots_changed(kinds: PackedInt32Array, selected: int, rounds: PackedInt32Array, spare: int)
 
 const Player := preload("res://game/player/player.gd")
 const Catalog := preload("res://game/items/item_catalog.gd")
@@ -14,6 +14,10 @@ const PICKUP_REACH := 2.0
 const DROP_REACH := 0.75
 const MIN_DROP_REACH := 0.34
 const WORLD_AND_ITEMS := 5
+## Magazines a pilot carries outside the slots, besides the one in the pistol.
+const SPARE_MAGAZINES := 1
+const SPENT_MAGAZINE_LIFETIME := 4.0
+const SPENT_MAGAZINE_FADE := 0.6
 
 enum Action { PICKUP, DROP, USE, SELECT, AIM, RELOAD, CANCEL }
 
@@ -28,6 +32,7 @@ var aim_sent := false
 var local_slots := PackedInt32Array([0, 0, 0])
 var local_kinds := PackedInt32Array([0, 0, 0])
 var local_rounds := PackedInt32Array([0, 0, 0])
+var local_spare := 0
 var inventories: Dictionary[int, PackedInt32Array] = {}
 var items: Dictionary[int, Dictionary] = {}
 var equipment: Dictionary[int, Dictionary] = {}
@@ -56,6 +61,7 @@ func enter(player: Player) -> void:
 		local_slots.fill(0)
 		local_kinds.fill(0)
 		local_rounds.fill(0)
+		local_spare = 0
 		_emit_slots()
 
 
@@ -63,7 +69,8 @@ func add_player(peer_id: int) -> void:
 	inventories[peer_id] = PackedInt32Array([_register_item(Catalog.Kind.DYNAMITE),
 		_register_item(Catalog.Kind.PISTOL), 0])
 	equipment[peer_id] = {"wish": 0, "slot": 0, "id": 0, "phase": Catalog.Phase.EMPTY,
-		"left": 0.0, "serial": 0, "aim": false, "cooldown": 0.0}
+		"left": 0.0, "serial": 0, "aim": false, "cooldown": 0.0,
+		"spare": SPARE_MAGAZINES, "inserted": false, "ejected": false}
 
 
 func send_roster(peer_id: int) -> void:
@@ -206,10 +213,11 @@ func request_action(life: int, action: int, slot: int, id: int, look: Vector2) -
 
 
 @rpc("authority", "call_remote", "reliable")
-func receive_slots(slots: PackedInt32Array, kinds: PackedInt32Array, rounds: PackedInt32Array) -> void:
+func receive_slots(slots: PackedInt32Array, kinds: PackedInt32Array, rounds: PackedInt32Array, spare: int) -> void:
 	local_slots = slots
 	local_kinds = kinds
 	local_rounds = rounds
+	local_spare = spare
 	_emit_slots()
 
 
@@ -220,15 +228,17 @@ func _send_slots(peer_id: int) -> void:
 	for id in slots:
 		var entry: Dictionary = items.get(id, {})
 		kinds.append(entry.get("kind", Catalog.Kind.NONE))
-		rounds.append(entry.get("ammo", 0))
+		# -1 marks a pistol whose magazine is out.
+		rounds.append(entry.get("ammo", 0) if entry.get("mag", true) else -1)
+	var spare := int(equipment.get(peer_id, {}).get("spare", 0))
 	if peer_id == 1:
-		receive_slots(slots, kinds, rounds)
+		receive_slots(slots, kinds, rounds, spare)
 	else:
-		receive_slots.rpc_id(peer_id, slots, kinds, rounds)
+		receive_slots.rpc_id(peer_id, slots, kinds, rounds, spare)
 
 
 func _emit_slots() -> void:
-	slots_changed.emit(local_kinds, selected_slot, local_rounds)
+	slots_changed.emit(local_kinds, selected_slot, local_rounds, local_spare)
 
 
 func _apply_action(peer_id: int, life: int, action: int, slot: int, item_id: int, look: Vector2) -> void:
@@ -267,8 +277,11 @@ func _apply_action(peer_id: int, life: int, action: int, slot: int, item_id: int
 	elif kind == Catalog.Kind.PISTOL:
 		if action == Action.USE:
 			_fire(peer_id, pilot, state, look)
-		elif action == Action.RELOAD and pilot.has_two_hands() and pilot.net_grounded and not pilot.net_sprinting 				and int(items[item_id].ammo) < Catalog.MAGAZINE:
+		elif action == Action.RELOAD and pilot.has_two_hands() and pilot.net_grounded and not pilot.net_sprinting \
+				and int(state.spare) > 0 \
+				and (not items[item_id].get("mag", true) or int(items[item_id].ammo) < Catalog.MAGAZINE):
 			state.inserted = false
+			state.ejected = not items[item_id].get("mag", true)
 			_begin(peer_id, state, Catalog.Phase.RELOAD, item_id, Catalog.RELOAD_TIME)
 
 
@@ -409,8 +422,19 @@ func _advance_reload(peer_id: int, pilot: Player, state: Dictionary, desired: in
 		_begin(peer_id, state, Catalog.Phase.READY, state.id, 0.0)
 		return
 	state.left = maxf(0.0, float(state.left) - delta)
-	if not state.inserted and Catalog.RELOAD_TIME - float(state.left) >= Catalog.RELOAD_INSERT:
-		items[int(state.id)].ammo = Catalog.MAGAZINE
+	var age := Catalog.RELOAD_TIME - float(state.left)
+	var entry := items[int(state.id)]
+	if not state.ejected and age >= Catalog.RELOAD_EJECT:
+		state.ejected = true
+		var left_in := int(entry.ammo)
+		entry.ammo = 0
+		entry.mag = false
+		_eject_magazine(pilot, left_in)
+		_send_slots(peer_id)
+	if not state.inserted and age >= Catalog.RELOAD_INSERT and int(state.spare) > 0:
+		entry.ammo = Catalog.MAGAZINE
+		entry.mag = true
+		state.spare = int(state.spare) - 1
 		state.inserted = true
 		_send_slots(peer_id)
 	if state.left <= 0.0:
@@ -508,7 +532,7 @@ func _clearance_query(at: Vector3) -> PhysicsShapeQueryParameters3D:
 func _register_item(kind: int) -> int:
 	var id := next_item_id
 	next_item_id += 1
-	items[id] = {"kind": kind, "ammo": Catalog.MAGAZINE if kind == Catalog.Kind.PISTOL else 0}
+	items[id] = {"kind": kind, "ammo": Catalog.MAGAZINE if kind == Catalog.Kind.PISTOL else 0, "mag": true}
 	return id
 
 
@@ -560,6 +584,43 @@ func _release_departing_items() -> void:
 				slots[i] = 0
 		player.slots = slots
 	departure = departure.filter(func(player: Dictionary): return player.slots.count(0) != SLOT_COUNT)
+
+
+# The host decides when the magazine leaves the pistol; every peer then drops
+# the same spent magazine locally. It is scenery only and cannot be picked up.
+func _eject_magazine(pilot: Player, rounds: int) -> void:
+	var basis := Basis.from_euler(Vector3(clampf(pilot.net_pitch, -Player.MAX_PITCH, Player.MAX_PITCH) * 0.5,
+		pilot.net_yaw, 0.0))
+	var side := 1.0 if pilot.firing_hand() == 1 else -1.0
+	var eye := pilot.arena_position() + Vector3.UP * pilot.inventory_eye_height()
+	var at := eye + basis * Vector3(Catalog.HIP.x * side * 0.8, Catalog.HIP.y - 0.12, Catalog.HIP.z + 0.06)
+	var motion := basis * Vector3(0.25 * side, -0.4, -0.15)
+	magazine_ejected.rpc(at, motion, pilot.net_yaw, rounds)
+
+
+@rpc("authority", "call_local", "reliable")
+func magazine_ejected(at: Vector3, motion: Vector3, yaw: float, _rounds: int) -> void:
+	var body := RigidBody3D.new()
+	body.collision_layer = 0
+	body.collision_mask = 1
+	body.mass = 0.12
+	body.continuous_cd = true
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(0.05, 0.07, 0.065)
+	shape.shape = box
+	shape.position.y = 0.026
+	body.add_child(shape)
+	body.add_child(Catalog.build_magazine())
+	arena.effects.add_child(body)
+	body.global_position = at
+	body.rotation.y = yaw
+	body.linear_velocity = motion
+	body.angular_velocity = Vector3(1.8, 0.0, 0.9)
+	var fade := body.create_tween()
+	fade.tween_interval(SPENT_MAGAZINE_LIFETIME - SPENT_MAGAZINE_FADE)
+	fade.tween_property(body, "scale", Vector3.ONE * 0.01, SPENT_MAGAZINE_FADE)
+	fade.tween_callback(body.queue_free)
 
 
 func _pilot(id: int) -> Player:
