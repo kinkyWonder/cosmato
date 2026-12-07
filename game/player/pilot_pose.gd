@@ -104,6 +104,7 @@ func present_item(kind: int, view: Transform3D, hand: int, visible_item: bool, w
 	elif kind == Catalog.Kind.PISTOL:
 		ItemMotion.move_pistol_parts(held_visual, phase, age, hand, kick, magazine)
 	var targets := ItemMotion.arm_targets(world, kind, hand, phase, age)
+	var grip_basis := world.basis.orthonormalized()
 	for side in range(2):
 		if side != hand and (support_locked or kind != Catalog.Kind.PISTOL or Limbs.loss(limb_mask, side) != Limbs.Loss.INTACT):
 			continue
@@ -117,7 +118,7 @@ func present_item(kind: int, view: Transform3D, hand: int, visible_item: bool, w
 		var grip: Node3D = elbows[side].get_node("Hand")
 		arms[side].global_basis = arms[side].global_basis.slerp(arm_basis, weight).orthonormalized()
 		elbows[side].global_basis = elbows[side].global_basis.slerp(elbow_basis, weight).orthonormalized()
-		grip.global_basis = grip.global_basis.slerp(world.basis, weight).orthonormalized()
+		grip.global_basis = grip.global_basis.orthonormalized().slerp(grip_basis, weight).orthonormalized()
 
 
 

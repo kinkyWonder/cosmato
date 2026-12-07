@@ -154,6 +154,9 @@ func handle_input(event: InputEvent) -> bool:
 		return true
 	if event.is_action_pressed("inventory_throw"):
 		local_actions.append(Vector2i(Action.USE, selected_slot))
+		if arena.log_hits and local_kinds[selected_slot] == Catalog.Kind.PISTOL:
+			arena.log_hit_event("input", {"shooter": multiplayer.get_unique_id(),
+				"life": local_player.arena_life, "look": local_player.aim_look(), "rounds": local_rounds[selected_slot]})
 		_predict_shot()
 		return true
 	if event.is_action_pressed("inventory_pickup"):
@@ -211,6 +214,10 @@ func cancel_controls() -> void:
 
 func _submit(action: int, slot: int, id: int) -> void:
 	var look := local_player.aim_look()
+	if arena.log_hits and action == Action.USE and local_kinds[slot] == Catalog.Kind.PISTOL:
+		var basis := _fire_basis(look)
+		arena.log_shot_view(local_player, local_player.shot_eye(),
+			muzzle_at(local_player, basis, local_player.held_aim), -basis.z, Projectile.PISTOL)
 	if multiplayer.is_server():
 		_apply_action(1, local_player.arena_life, action, slot, id, look)
 	else:
@@ -341,9 +348,12 @@ func _set_aim(peer_id: int, pilot: Player, state: Dictionary, enabled: bool) -> 
 
 func _fire(peer_id: int, pilot: Player, state: Dictionary, look: Vector2) -> void:
 	if state.cooldown > 0.0 or not look.is_finite() or not pilot.net_grounded 			or pilot.net_sprinting or pilot.net_speed > 3.78:
+		if arena.log_hits:
+			arena.log_hit_event("host_fire_rejected", {"shooter": peer_id, "life": pilot.arena_life,
+				"cooldown": state.cooldown, "finite_look": look.is_finite(), "grounded": pilot.net_grounded,
+				"sprinting": pilot.net_sprinting, "speed": pilot.net_speed})
 		return
-	var basis := Basis.from_euler(Vector3(clampf(look.y, -Player.MAX_PITCH, Player.MAX_PITCH),
-		wrapf(look.x, -PI, PI), 0.0))
+	var basis := _fire_basis(look)
 	var eye := pilot.shot_eye()
 	var muzzle := muzzle_at(pilot, basis, state.aim)
 	var entry := items[int(state.id)]
@@ -355,6 +365,11 @@ func _fire(peer_id: int, pilot: Player, state: Dictionary, look: Vector2) -> voi
 	_send_slots(peer_id)
 	var hit: Dictionary = arena.fire_point(pilot, eye, muzzle, -basis.z, Projectile.PISTOL)
 	pistol_report.rpc(peer_id, pilot.arena_life, hit.muzzle, hit.direction, true, hit.surface)
+
+
+static func _fire_basis(look: Vector2) -> Basis:
+	return Basis.from_euler(Vector3(clampf(look.y, -Player.MAX_PITCH, Player.MAX_PITCH),
+		wrapf(look.x, -PI, PI), 0.0))
 
 
 static func muzzle_at(pilot: Player, basis: Basis, aim: bool) -> Vector3:
@@ -370,6 +385,9 @@ func pistol_report(peer_id: int, life: int, muzzle: Vector3, direction: Vector3,
 	var pilot := _pilot(peer_id)
 	# A guest already played its own shot when the button went down.
 	var predicted := peer_id == multiplayer.get_unique_id() and _take_prediction(fired)
+	if arena.log_hits:
+		arena.log_hit_event("fire_report", {"shooter": peer_id, "life": life, "fired": fired,
+			"reused_local_cue": predicted, "wall": surface.get("position")})
 	if not predicted:
 		if pilot and pilot.arena_life == life and fired:
 			pilot.pistol_kick()

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Shared RoomLink developer entry point (Windows, Linux and macOS)."""
 import argparse
+import json
 import os
 from pathlib import Path
 import shutil
@@ -41,7 +42,40 @@ def run(cmd, *, env=None, capture=False, timeout=None):
     return result.stdout
 
 
-def smoke(base, network):
+def report_hit_cases(host_log, guest_log):
+    def read_events(log):
+        records = {}
+        for line in log.splitlines():
+            if line.startswith("ROOMLINK_HIT "):
+                record = json.loads(line.removeprefix("ROOMLINK_HIT "))
+                records.setdefault(record["event"], []).append(record)
+        return records
+
+    def impacts(records):
+        return [(record["impact_id"], record["target"], record["part"], record["current_life"])
+                for record in records.get("impact_report", [])]
+
+    host = read_events(host_log)
+    guest = read_events(guest_log)
+    authority = host.get("host_trace", [])
+    for records in (host, guest):
+        if (len(records.get("input", [])) != 3 or len(records.get("display_trace", [])) != 3
+                or len(records.get("fire_report", [])) != 6):
+            raise SystemExit("Hit diagnostics did not record all six shots.")
+    confirmed = [(shot["impact_id"], shot["target"], shot["part"], True)
+                 for shot in authority if shot["impact_id"] is not None]
+    if impacts(host) != confirmed or impacts(guest) != confirmed:
+        raise SystemExit("Host and guest did not receive the same confirmed impacts.")
+    for role, records in (("host", host), ("guest", guest)):
+        cases = records["display_trace"]
+        traces = [shot for shot in authority if shot["shooter"] == cases[0]["shooter"]]
+        if len(traces) != 3:
+            raise SystemExit(f"Hit diagnostics did not record three host decisions for the {role} shooter.")
+        for scenario, view, accepted in zip(("stationary", "moving", "cover edge"), cases, traces):
+            print(f"HIT CASE {role} / {scenario}: displayed part={view['part']}, host part={accepted['part']}")
+
+
+def smoke(base, network, hit_diagnostics):
     with tempfile.TemporaryDirectory(prefix="roomlink-check-") as tmp:
         location = Path(tmp)
         desktop = isolated_env(location / "pc")
@@ -51,9 +85,12 @@ def smoke(base, network):
         for env, args in [(desktop, ["--desktop-preview"]), (phone, ["--touch-preview"])]:
             if "ROOMLINK_CHECK_OK" not in run(entry + args, env=env, capture=True, timeout=30):
                 raise SystemExit("Smoke check did not reach completion")
-        if not network:
+        if not network and not hit_diagnostics:
             return
-        print("Checking direct PC ↔ touch-preview connection on loopback (UDP 7000/7001).", flush=True)
+        print("Checking direct PC to touch-preview connection on loopback (UDP 7000/7001).", flush=True)
+        if hit_diagnostics:
+            desktop["ROOMLINK_HIT_CASES_DIR"] = phone["ROOMLINK_HIT_CASES_DIR"] = str(location)
+            entry = entry + ["--hit-diagnostics"]
         log_path = location / "host.log"
         with log_path.open("w", encoding="utf-8") as log:
             host = subprocess.Popen(entry + ["--desktop-preview", "--host"], cwd=ROOT, env=desktop, stdout=log, stderr=subprocess.STDOUT)
@@ -72,6 +109,8 @@ def smoke(base, network):
                 host_log = log_path.read_text(encoding="utf-8", errors="replace")
                 if "SCRIPT ERROR:" in host_log or "ROOMLINK_CHECK_OK" not in host_log:
                     raise SystemExit("Host smoke check did not reach completion.")
+                if hit_diagnostics:
+                    report_hit_cases(host_log, guest_log)
             finally:
                 if host.poll() is None:
                     host.terminate()
@@ -91,6 +130,7 @@ def main():
     commands.add_parser("phone", help="preview the phone layout with mouse-as-touch on desktop")
     check = commands.add_parser("check", help="import and smoke-test both layouts; optionally test a two-peer room")
     check.add_argument("--network", action="store_true", help="also open a local test room; UDP 7000/7001 must be free")
+    check.add_argument("--hit-diagnostics", action="store_true", help="compare shots in a local two-peer room")
     build = commands.add_parser("build", help="export builds with the installed Godot templates and Android SDK")
     build.add_argument("target", choices=["all", *OUTPUTS])
     args = parser.parse_args()
@@ -105,7 +145,7 @@ def main():
             godot = str(console)
     base = [godot, "--path", str(ROOT)]
     if args.command == "check":
-        smoke(base, args.network)
+        smoke(base, args.network, args.hit_diagnostics)
     elif args.command == "build":
         run(base + ["--headless", "--editor", "--import"], capture=True, timeout=120)
         folder = ROOT / "build"

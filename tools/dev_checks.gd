@@ -1,6 +1,9 @@
 extends SceneTree
 
 const Lan := preload("res://game/network/lan_discovery.gd")
+const Catalog := preload("res://game/items/item_catalog.gd")
+const Limbs := preload("res://game/player/pilot_limbs.gd")
+const Rig := preload("res://game/player/pilot_ragdoll.gd")
 var failures := 0
 
 
@@ -72,8 +75,87 @@ func run() -> void:
 					break
 				await create_timer(0.1).timeout
 			expect(paired, "direct join between desktop and touch preview")
-			if paired:
+			if paired and args.has("--hit-diagnostics"):
+				await hit_cases(game, host)
+				game._leave_room()
+				await process_frame
+			elif paired:
 				await create_timer(2.0).timeout
 	if failures == 0:
 		print("ROOMLINK_CHECK_OK")
 	quit(0 if failures == 0 else 1)
+
+
+func press(game: Node, action: StringName) -> void:
+	var event := InputEventAction.new()
+	event.action = action
+	event.pressed = true
+	expect(game.inventory.handle_input(event), "test action accepted: " + action)
+
+
+func rendezvous(marker: String, host: bool) -> bool:
+	var local := FileAccess.open(marker + (".host" if host else ".guest"), FileAccess.WRITE)
+	if local == null:
+		return false
+	local.close()
+	var remote := marker + (".guest" if host else ".host")
+	for attempt in range(120):
+		if FileAccess.file_exists(remote):
+			return true
+		await create_timer(0.05).timeout
+	return false
+
+
+func hit_cases(game: Node, host: bool) -> void:
+	var folder := OS.get_environment("ROOMLINK_HIT_CASES_DIR")
+	var local = game.local_player
+	var other: Node3D
+	for player in game.players.get_children():
+		if player != local:
+			other = player
+	for attempt in range(100):
+		if local.input_enabled:
+			break
+		await create_timer(0.05).timeout
+	if folder.is_empty() or not local.input_enabled or other == null:
+		expect(false, "hit diagnostics are ready on both peers")
+		return
+	press(game, &"inventory_slot_2")
+	for index in range(6):
+		var shooter := host == (index < 3)
+		var scenario := index % 3
+		var marker := folder.path_join("shot_%d" % index)
+		var layout := PackedVector3Array()
+		if scenario == 2:
+			layout = PackedVector3Array([Vector3(-0.95, 1, 1), Vector3(2, 2, 0.35)])
+		game.room.set_cover(layout)
+		local.global_position = Vector3(0, 0.03, 3.8) if shooter else Vector3(-1.35 if scenario else 0.0, 0.03, -3.8)
+		local.velocity = Vector3.ZERO
+		local.look_yaw = 0.0
+		local.look_pitch = 0.0
+		await create_timer(0.7).timeout
+		if not await rendezvous(marker + "_ready", host):
+			expect(false, "both peers reached case %d" % index)
+			return
+		if shooter:
+			if scenario > 0:
+				for attempt in range(105):
+					if other.position.x >= 0.13:
+						break
+					await physics_frame
+				expect(other.position.x >= 0.13, "target reached the lateral firing point")
+			var pose: Transform3D = other.pose.parts[Limbs.Part.TORSO].global_transform
+			var aim: Vector3 = local.shot_eye().direction_to(pose * Rig.PADDING[Limbs.Part.TORSO])
+			local.look_yaw = atan2(-aim.x, -aim.z)
+			local.look_pitch = asin(aim.y)
+			local.view_yaw = local.look_yaw
+			local.view_pitch = local.look_pitch
+			expect(local.held_phase == Catalog.Phase.READY, "pistol is equipped")
+			press(game, &"inventory_throw")
+		elif scenario > 0:
+			Input.action_press("move_right")
+		await create_timer(1.0).timeout
+		Input.action_release("move_right")
+		if not await rendezvous(marker + "_done", host):
+			expect(false, "both peers finished case %d" % index)
+			return

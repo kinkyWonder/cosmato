@@ -40,6 +40,7 @@ var body_time := 0.0
 var blood_time := 0.0
 var damage_books: Dictionary[int, Damage] = {}
 var rng := RandomNumberGenerator.new()
+var log_hits := OS.get_cmdline_user_args().has("--hit-diagnostics")
 
 
 func _ready() -> void:
@@ -424,18 +425,60 @@ func play_blast(point: Vector3) -> void:
 
 func fire_point(shooter: Player, eye: Vector3, muzzle: Vector3, aim: Vector3, profile: Dictionary) -> Dictionary:
 	assert(multiplayer.is_server())
+	var targets := _shot_targets(shooter)
+	var shot := Projectile.trace(get_world_3d().direct_space_state, targets, eye, muzzle, aim, profile)
+	var hit: Dictionary = shot.hit
+	if not hit.is_empty():
+		hit.id = next_puncture
+		next_puncture += 1
+	if log_hits:
+		_log_shot_trace("host_trace", shooter, eye, aim, targets, shot)
+	if not hit.is_empty():
+		_point_impact(hit, profile, eye.distance_to(hit.world))
+	return shot
+
+
+func _shot_targets(shooter: Player, displayed := false) -> Array[Dictionary]:
 	var targets: Array[Dictionary] = []
 	for child in players.get_children():
 		var victim := child as Player
 		if not victim or victim == shooter or victim.is_queued_for_deletion():
 			continue
 		var peer := str(victim.name).to_int()
-		targets.append({"peer": peer, "mask": victim.limb_mask, "frame": _current_frame(peer, victim)})
+		var frame := victim.pose.frame() if displayed else _current_frame(peer, victim)
+		targets.append({"peer": peer, "mask": victim.limb_mask, "frame": frame})
+	return targets
+
+
+# Run the same geometry test against the pose displayed on the shooting peer.
+# This probe runs during physics processing and never applies damage or cues.
+func log_shot_view(shooter: Player, eye: Vector3, muzzle: Vector3, aim: Vector3, profile: Dictionary) -> void:
+	var targets := _shot_targets(shooter, true)
 	var shot := Projectile.trace(get_world_3d().direct_space_state, targets, eye, muzzle, aim, profile)
-	var hit: Dictionary = shot.hit
-	if not hit.is_empty():
-		_point_impact(hit, profile, eye.distance_to(hit.world))
-	return shot
+	_log_shot_trace("display_trace", shooter, eye, aim, targets, shot)
+
+
+func _log_shot_trace(event: String, shooter: Player, eye: Vector3, aim: Vector3, targets: Array[Dictionary], shot: Dictionary) -> void:
+	var poses: Array[Dictionary] = []
+	for target in targets:
+		var pilot := _pilot(target.peer)
+		var torso: Transform3D = target.frame[Limbs.Part.TORSO]
+		poses.append({"peer": target.peer, "life": pilot.arena_life, "posture": pilot.posture,
+			"mask": target.mask, "speed": pilot.net_speed, "displayed_root": pilot.global_position,
+			"replicated_root": pilot.net_position, "sampled_torso": torso.origin})
+	var contact: Dictionary = shot.hit
+	log_hit_event(event, {"shooter": str(shooter.name).to_int(), "life": shooter.arena_life,
+		"targets": poses, "eye": eye, "aim": aim, "muzzle": shot.muzzle, "direction": shot.direction,
+		"wall": shot.surface.get("position"), "target": contact.get("peer"), "part": contact.get("part"),
+		"contact": contact.get("world"), "impact_id": contact.get("id")})
+
+
+func log_hit_event(event: String, fields: Dictionary) -> void:
+	fields.event = event
+	fields.observer = multiplayer.get_unique_id()
+	fields.tick = Engine.get_physics_frames()
+	fields.ms = Time.get_ticks_msec()
+	print("ROOMLINK_HIT ", JSON.stringify(fields))
 
 
 func _point_impact(hit: Dictionary, profile: Dictionary, distance: float) -> void:
@@ -443,8 +486,6 @@ func _point_impact(hit: Dictionary, profile: Dictionary, distance: float) -> voi
 	var victim := _pilot(peer)
 	if not victim:
 		return
-	hit.id = next_puncture
-	next_puncture += 1
 	var part := int(hit.part)
 	var direction: Vector3 = hit.direction
 	var lateral := Vector3(direction.x, 0, direction.z)
@@ -581,6 +622,9 @@ func _breaks_support(peer_id: int, pilot: Player, part: int) -> bool:
 @rpc("authority", "call_local", "reliable")
 func point_damage(peer_id: int, life: int, record: Dictionary, impulse: Vector3) -> void:
 	var victim := _pilot(peer_id)
+	if log_hits:
+		log_hit_event("impact_report", {"target": peer_id, "life": life, "impact_id": record.id,
+			"part": record.part, "current_life": victim != null and victim.arena_life == life})
 	if victim and victim.arena_life == life:
 		victim.punctures.record(record, victim.pose.parts)
 		victim.point_flinch(impulse)
