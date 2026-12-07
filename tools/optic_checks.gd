@@ -112,7 +112,7 @@ func run() -> void:
 		tap_aim(touch)
 	else:
 		mouse_aim(true)
-	await frames(24)
+	await frames(ceili(Catalog.aim_seconds(Catalog.Kind.RIFLE) * 60) + 6)
 	var feed := player.optic.feed
 	var glass := player.optic.lens
 	expect(feed != null and glass.visible, "actual aim input opens the eyepiece")
