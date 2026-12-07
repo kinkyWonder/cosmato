@@ -88,7 +88,7 @@ func _shots() -> void:
 	var forward := -camera.global_basis.z
 	PistolFx.shot(self, _front(1.6, 0.3), forward, true)
 	PistolFx.shot(self, _front(1.6, -0.3), forward, false)
-	PistolFx.surface(self, _front(2.4), -forward)
+	PistolFx.surface(self, _front(2.4), -forward, false)
 	var item := Catalog.build(Catalog.Kind.PISTOL)
 	add_child(item)
 	item.global_position = _front(1.4, -0.5)

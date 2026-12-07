@@ -10,6 +10,7 @@ extends Control
 signal look_dragged(turn: Vector2)
 signal chat_close_requested
 signal interaction_changed(held: bool)
+signal drag_changed(held: bool)
 
 const Layout := preload("res://game/mobile/touch_layout.gd")
 const Controls := preload("res://game/ui/room_controls.gd")
@@ -39,6 +40,10 @@ const BUTTONS := [
 		"corner": Corner.BOTTOM_RIGHT, "at": Vector2(-104, -262), "radius": 38.0},
 	{"id": "interact", "icon": "interact", "text": "Взаимодействие", "mode": Mode.HOLD,
 		"corner": Corner.BOTTOM_RIGHT, "at": Vector2(-104, -128), "radius": 41.0},
+	{"id": "drag", "icon": "drag", "text": "Тащить", "mode": Mode.HOLD,
+		"corner": Corner.BOTTOM_RIGHT, "at": Vector2(-327, -257), "radius": 39.0},
+	{"id": "quick_throw", "icon": "throw", "action": "quick_throw", "text": "Динамит", "mode": Mode.TAP,
+		"corner": Corner.BOTTOM_RIGHT, "at": Vector2(-103, -360), "radius": 28.0},
 	{"id": "jump", "icon": "jump", "action": "jump", "text": "Прыжок", "mode": Mode.HOLD,
 		"corner": Corner.BOTTOM_RIGHT, "at": Vector2(-228, -82), "radius": 40.0},
 	{"id": "crouch", "icon": "crouch", "action": "crouch", "text": "Присесть", "mode": Mode.TOGGLE,
@@ -57,6 +62,7 @@ const BUTTONS := [
 
 var playing := false
 var chat_mode := false
+var drag_available := false
 var opacity := DEFAULT_OPACITY
 var button_scale := DEFAULT_SCALE
 var layout_scale := DEFAULT_SCALE
@@ -83,7 +89,7 @@ var look_finger := -1
 
 
 func _ready() -> void:
-	for name in ["fire", "throw", "action", "aim", "interact", "jump", "crouch", "drop", "sprint", "pause", "chat", "close", "view"]:
+	for name in ["fire", "throw", "action", "aim", "interact", "jump", "crouch", "drop", "sprint", "pause", "chat", "close", "view", "drag", "medkit"]:
 		var texture := load(ICON_DIR + name + ".svg") as Texture2D
 		if texture:
 			icons[name] = texture
@@ -106,19 +112,30 @@ func set_state(is_playing: bool, is_chat: bool) -> void:
 		return
 	playing = is_playing
 	chat_mode = is_chat
+	if not playing:
+		drag_available = false
 	release_all()
 	queue_redraw()
 
 
+func set_drag_available(available: bool) -> void:
+	if drag_available == available:
+		return
+	drag_available = available
+	queue_redraw()
+
+
 func set_item(kind: int) -> void:
-	fire_text = "Бросок" if kind == Catalog.Kind.DYNAMITE else "Огонь"
-	fire_icon = "throw" if kind == Catalog.Kind.DYNAMITE else "fire"
+	fire_text = "Перевязка" if kind == Catalog.Kind.MEDKIT else "Огонь"
+	fire_icon = "medkit" if kind == Catalog.Kind.MEDKIT else "fire"
 	queue_redraw()
 
 
 func release_all() -> void:
 	if finger_buttons.values().has("interact"):
 		interaction_changed.emit(false)
+	if finger_buttons.values().has("drag"):
+		drag_changed.emit(false)
 	finger_buttons.clear()
 	latched.clear()
 	stick_finger = -1
@@ -252,6 +269,8 @@ func icon_name(id: String) -> String:
 func _button_enabled(id: String) -> bool:
 	if chat_mode:
 		return id == "chat"
+	if id == "drag":
+		return playing and (drag_available or finger_buttons.values().has("drag"))
 	return playing
 
 
@@ -347,6 +366,8 @@ func _touch_ended(index: int) -> bool:
 		if int(button.mode) == Mode.HOLD and not finger_buttons.values().has(id):
 			if id == "interact":
 				interaction_changed.emit(false)
+			elif id == "drag":
+				drag_changed.emit(false)
 			else:
 				Controls.touch_action(button.action, false)
 		queue_redraw()
@@ -369,6 +390,9 @@ func _press_button(index: int, id: String) -> void:
 			if id == "interact":
 				if first:
 					interaction_changed.emit(true)
+			elif id == "drag":
+				if first:
+					drag_changed.emit(true)
 			else:
 				Controls.touch_action(button.action, true)
 		Mode.TOGGLE:

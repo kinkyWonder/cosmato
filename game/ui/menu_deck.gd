@@ -306,7 +306,7 @@ func show_rooms(rooms: Array, selected: String, message: String) -> void:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 8)
 		panel.add_child(row)
-		var map_label := str(Maps.LABELS.get(str(room.get("map_id", "arena")), "Арена"))
+		var map_label := str(Maps.LABELS.get(str(room.get("map_id", Maps.DEFAULT)), Maps.LABELS[Maps.DEFAULT]))
 		var server := "%s · %s" % [room.name, map_label]
 		var title := Chrome.label(server, 18)
 		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL

@@ -24,6 +24,9 @@ func ray(space: PhysicsDirectSpaceState3D, origin: Vector3, end: Vector3) -> Dic
 
 
 func run() -> void:
+	expect(Maps.LABELS.keys() == ["cafeteria_har", "fregat_fab"], "exactly the two selected maps")
+	expect(not Maps.has_map("arena") and not Maps.has_map("cafeteria_gem") and not Maps.has_map("fregat_har"),
+		"retired maps cannot be selected in a match")
 	var shape := CapsuleShape3D.new()
 	shape.radius = Pilot.CAPSULE_RADIUS
 	shape.height = Pilot.STANDING_HEIGHT
@@ -61,8 +64,6 @@ func run() -> void:
 			spawns.append(feet)
 			var eye := feet + Vector3.UP * 1.53
 			expect(ray(space, eye, eye - placement.basis.z * 1.0).is_empty(), name + " faces accessible space")
-		if id == "cafeteria_gem":
-			await check_gem_routes(map, shape, space)
 		map.generate_cover()
 		expect(map.active_cover_layout().size() % 2 == 0, id + " cover data consists of center and size pairs")
 		map.set_cover(PackedVector3Array(), PackedByteArray())
@@ -71,33 +72,3 @@ func run() -> void:
 		await physics_frame
 	print("MAP_CATALOG_CHECKS: %d PASS / %d FAIL" % [checks - failures, failures])
 	quit(1 if failures else 0)
-
-
-
-func check_gem_routes(map: Node3D, capsule: CapsuleShape3D, space: PhysicsDirectSpaceState3D) -> void:
-	for origin in [Vector3(0, 1.15, 3), Vector3(0, 1.15, 14), Vector3(13.5, 1.10, 0), Vector3(-13.5, 1.10, 0)]:
-		var misses := 0
-		for i in range(144):
-			var angle := TAU * float(i) / 144
-			if ray(space, origin, origin + Vector3(cos(angle), 0.0, sin(angle)) * 40.0).is_empty():
-				misses += 1
-		expect(misses == 0, "cafeteria_gem lower hull closed at %s (%d misses)" % [origin, misses])
-	for side in [-1, 1]:
-		var walker := CharacterBody3D.new()
-		var shape := CollisionShape3D.new()
-		shape.shape = capsule
-		shape.position.y = capsule.height * 0.5
-		walker.add_child(shape)
-		walker.position = Vector3(4.5 * side, 0.03, 0.0)
-		walker.floor_snap_length = 0.22
-		walker.collision_layer = 0
-		walker.collision_mask = 1
-		map.add_child(walker)
-		for frame in range(165):
-			await physics_frame
-			var y := 0.0 if walker.is_on_floor() else walker.velocity.y - 14.5 / 60.0
-			walker.velocity = Vector3(3.5 * side, y, 0.0)
-			walker.move_and_slide()
-		expect(absf(walker.position.x) > 11.4 and absf(walker.position.y - 3.6) < 0.12,
-			"cafeteria_gem stair %d reaches upper wing, at %s" % [side, walker.position])
-		walker.queue_free()

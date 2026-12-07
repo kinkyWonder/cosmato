@@ -135,6 +135,7 @@ var punctures := Punctures.new()
 var impact_age := 2.0
 var impact_turn := Vector3.ZERO
 var wound_emitters: Dictionary[int, Node3D] = {}
+var sealed_stump_mask := 0
 # Damage per body part from the host, as a share of the part's toughness.
 var part_severity := PackedFloat32Array()
 var third_person := false
@@ -1005,13 +1006,25 @@ func _sync_wounds(old: int, mask: int, renewed: bool) -> void:
 			remove_child(previous)
 			previous.queue_free()
 			wound_emitters.erase(limb)
-		if Limbs.loss(mask, limb) != Limbs.Loss.INTACT:
+		if Limbs.loss(mask, limb) != Limbs.Loss.INTACT and Limbs.loss(mask, limb) != Limbs.loss(sealed_stump_mask, limb):
 			var wound := Node3D.new()
 			wound.top_level = true
 			add_child(wound)
 			wound.global_position = pose.wound_position(limb)
 			wound_emitters[limb] = wound
 			Blood.add_drips(wound)
+
+
+func active_bleed_rate() -> float:
+	return Damage.bleed_rate(limb_mask, punctures.bleeding_count(), sealed_stump_mask)
+
+
+func apply_medkit_wounds(mask: int, treated_id: int) -> void:
+	punctures.treat_through(treated_id)
+	if sealed_stump_mask == mask:
+		return
+	sealed_stump_mask = mask
+	_sync_wounds(limb_mask, limb_mask, true)
 
 
 func _update_wounds() -> void:
@@ -1055,6 +1068,7 @@ func apply_arena_state(mask: int, life: int, held: bool) -> void:
 		impact_age = 2.0
 		impact_turn = Vector3.ZERO
 		punctures.clear()
+		sealed_stump_mask = 0
 		part_severity = PackedFloat32Array()
 		blood_loss = 0.0
 		critical = false
@@ -1276,7 +1290,7 @@ func _sound_cues(delta: float) -> void:
 			cue = "step_run"
 		var foot := pose.boots[floori(phase / PI) % 2]
 		var at: Vector3 = foot.global_position if foot.visible else global_position
-		RoomSound.play(cue, at, linear_to_db(clampf(speed / WALK_SPEED, 0.45, 1.2)))
+		RoomSound.play(cue, at, linear_to_db(clampf(speed / WALK_SPEED, 0.45, 1.2)), is_multiplayer_authority())
 	stride_before = phase
 
 

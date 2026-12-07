@@ -1,12 +1,14 @@
 extends RefCounted
 
-enum Kind { NONE, DYNAMITE, PISTOL, AUTOMATIC }
-enum Phase { EMPTY, DRAW, READY, HOLSTER, DROP, RELOAD, THROW_WINDUP, THROW_LIT, THROW_RECOVER }
+enum Kind { NONE, DYNAMITE, PISTOL, AUTOMATIC, MEDKIT }
+enum Phase { EMPTY, DRAW, READY, HOLSTER, DROP, RELOAD, THROW_WINDUP, THROW_LIT, THROW_RECOVER, HEAL }
 
 const Models := preload("res://game/player/models.gd")
 const Charge := preload("res://game/arena/arena_charge.gd")
 const MAGAZINE := 8
 const CHARGES_PER_LIFE := 3
+const MEDKITS_PER_LIFE := 3
+const MEDKIT_TIME := 5.0
 const DRAW_TIME := 0.34
 const HOLSTER_TIME := 0.25
 const DROP_TIME := 0.23
@@ -53,6 +55,8 @@ static func fire_interval(kind: int) -> float:
 
 
 static func build(kind: int) -> Node3D:
+	if kind == Kind.MEDKIT:
+		return _build_medkit()
 	if kind == Kind.DYNAMITE:
 		var grip := Node3D.new()
 		var bundle := Charge.build_bundle()
@@ -66,6 +70,26 @@ static func build(kind: int) -> Node3D:
 	if cosmetic != null:
 		return cosmetic
 	return _build_automatic() if kind == Kind.AUTOMATIC else _build_pistol()
+
+
+static func _build_medkit() -> Node3D:
+	var pack := Node3D.new()
+	var case := Node3D.new()
+	case.name = "Case"
+	pack.add_child(case)
+	Models.box(case, Vector3(0.114, 0.066, 0.092), Vector3(0.0, 0.041, 0.0), Color("#e6ebe7"))
+	Models.box(case, Vector3(0.120, 0.012, 0.096), Vector3(0.0, 0.050, 0.0), Color("#344d57"))
+	var wrap := Node3D.new()
+	wrap.name = "Wrap"
+	pack.add_child(wrap)
+	for index in range(3):
+		var loop := Models.box(wrap, Vector3(0.078, 0.043, 0.023),
+			Vector3(0.0, -0.014 + index * 0.004, -0.036 + index * 0.019), Color("#fff1da"))
+		loop.rotation.z = float(index - 1) * 0.12
+	wrap.hide()
+	for extent in [Vector3(0.038, 0.005, 0.013), Vector3(0.013, 0.005, 0.038)]:
+		Models.box(case, extent, Vector3(0.0, 0.075, 0.0), Color("#b54b52"))
+	return pack
 
 
 static func _instantiate_equipment_art(kind: int) -> Node3D:

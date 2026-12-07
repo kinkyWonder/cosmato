@@ -9,6 +9,7 @@ const Room := preload("res://game/arena/room.gd")
 const Maps := preload("res://game/maps/map_catalog.gd")
 const Controls := preload("res://game/ui/room_controls.gd")
 const SETTINGS_PATH := "user://settings.cfg"
+const SettingsStorage := preload("res://game/session/settings_storage.gd")
 const SETTINGS_SAVE_DELAY := 0.30
 const PORT := 7000
 const JOIN_TIMEOUT := 9.0
@@ -39,6 +40,7 @@ var sensitivity := Player.DEFAULT_SENSITIVITY
 var field_of_view := Player.DEFAULT_FOV
 var camera_shake := Player.DEFAULT_CAMERA_SHAKE
 var camera_shake_dirty := false
+var settings_dirty := false
 var settings_save_timer := Timer.new()
 var graphics_quality := Graphics.Preset.HIGH
 # Phone settings; stored on PC too so a shared config keeps them.
@@ -59,8 +61,10 @@ var map_id := "arena"
 var max_players := 2
 var room_prepared := false
 var touch_interaction_pending := false
-var touch_interaction_held := false
+var touch_drag_held := false
+var touch_drag_pending := false
 var touch_drag_started := false
+var touch_drag_scan := 0.0
 var desktop_drag_pending := false
 
 var admissions: Dictionary[int, Dictionary] = {}
@@ -110,6 +114,7 @@ func _ready() -> void:
 	_load_settings()
 	inventory.slots_changed.connect(ui.set_inventory)
 	inventory.magazines_changed.connect(ui.set_magazines)
+	inventory.healing_changed.connect(ui.set_healing)
 	discovery.rooms_changed.connect(ui.set_rooms)
 	discovery.scan_state_changed.connect(ui.set_room_scan_state)
 	ui.room_refresh_requested.connect(discovery.refresh_now)
@@ -125,6 +130,7 @@ func _connect_touch() -> void:
 		ui.touch.look_dragged.connect(_touch_look)
 		ui.touch.chat_close_requested.connect(_set_chat_open.bind(false))
 		ui.touch.interaction_changed.connect(_touch_interaction)
+		ui.touch.drag_changed.connect(_touch_drag)
 	ui.set_touch_settings(mobile.look, mobile.button_scale, mobile.opacity)
 	if ui.mobile:
 		ui.mobile.set_layout(mobile.layout)
@@ -137,46 +143,72 @@ func _touch_look(drag: Vector2) -> void:
 
 
 func _touch_interaction(held: bool) -> void:
-	touch_interaction_held = held
 	if held:
 		touch_interaction_pending = true
-	elif touch_drag_started:
-		touch_drag_started = false
-		arena.set_local_drag(false)
 
 
-func _physics_process(_delta: float) -> void:
+func _touch_drag(held: bool) -> void:
+	touch_drag_held = held
+	touch_drag_pending = held
+	if not held:
+		touch_drag_scan = 0.0
+		if touch_drag_started or (is_instance_valid(local_player) and local_player.carrying_pilot):
+			touch_drag_started = false
+			arena.set_local_drag(false)
+
+
+func _physics_process(delta: float) -> void:
 	if desktop_drag_pending:
 		desktop_drag_pending = false
 		if is_instance_valid(local_player) and local_player.input_enabled:
 			arena.set_local_drag(true)
+	_update_touch_drag(delta)
 	if not touch_interaction_pending:
 		return
 	touch_interaction_pending = false
 	if not is_instance_valid(local_player) or not local_player.input_enabled:
 		return
 	if local_player.posture == Player.Posture.RAGDOLL:
-		# A carried pilot can decline with the same button as H on desktop.
+		# The downed pilot can decline, but this request cannot start a drag.
 		arena.set_local_drag(true, 0)
 		return
-	if not local_player.can_use_items():
+	if local_player.can_use_items():
+		var item: Dictionary = inventory.aimed_pickup()
+		inventory.mobile_item_action(int(item.get("id", 0)))
+
+
+func _update_touch_drag(delta: float) -> void:
+	if not ui.touch:
 		return
-	var item: Dictionary = inventory.aimed_pickup()
-	var body: Dictionary = arena.aimed_drag_target(local_player)
-	var body_wins := not body.is_empty() and (item.is_empty() \
-		or (not bool(body.assisted) and float(body.distance) < float(item.get("distance", INF))))
-	if body_wins:
-		if touch_interaction_held:
-			touch_drag_started = true
-			arena.set_local_drag(true, int(body.id))
+	if not ui.touch.playing or not is_instance_valid(local_player) or not local_player.input_enabled:
+		ui.touch.set_drag_available(false)
+		touch_drag_pending = false
+		touch_drag_scan = 0.0
 		return
-	inventory.mobile_item_action(int(item.get("id", 0)))
+	if touch_drag_pending:
+		touch_drag_pending = false
+		if touch_drag_held and local_player.can_use_items():
+			var selected: Dictionary = arena.aimed_drag_target(local_player)
+			if not selected.is_empty():
+				touch_drag_started = true
+				arena.set_local_drag(true, int(selected.id))
+	if touch_drag_held or local_player.carrying_pilot:
+		ui.touch.set_drag_available(true)
+		return
+	touch_drag_scan -= delta
+	if touch_drag_scan <= 0.0:
+		# Poll a little slower than physics and always revalidate on button down.
+		touch_drag_scan = 0.06
+		ui.touch.set_drag_available(local_player.can_use_items() \
+			and not arena.aimed_drag_target(local_player).is_empty())
+
 
 func _notification(what: int) -> void:
 	match what:
+		NOTIFICATION_WM_CLOSE_REQUEST:
+			_flush_pending_settings()
 		NOTIFICATION_APPLICATION_PAUSED:
-			if camera_shake_dirty:
-				_save_settings()
+			_flush_pending_settings()
 			# The phone left the game: stop moving and open the pause menu. The
 			# connection survives a short absence; ENet drops it after its timeout.
 			if is_instance_valid(local_player) and not paused:
@@ -278,7 +310,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 
 
-func _host_room(color_id: int, selected_map := "arena", capacity := 2, unlimited := false) -> void:
+func _host_room(color_id: int, selected_map := Maps.DEFAULT, capacity := 2, unlimited := false) -> void:
 	if session != Session.MENU:
 		return
 	if not _valid_room(selected_map, capacity):
@@ -292,6 +324,7 @@ func _host_room(color_id: int, selected_map := "arena", capacity := 2, unlimited
 		peer.close()
 		ui.show_menu("Не удалось загрузить карту.")
 		return
+	_store_host_defaults(selected_map, capacity, unlimited)
 	room.generate_cover()
 	# Direct IP remains available if another process owns the discovery port.
 	if discovery.start_host(capacity, selected_map) != OK:
@@ -312,15 +345,30 @@ func _configure_room(selected_map: String, capacity: int, unlimited: bool) -> bo
 	if not _valid_room(selected_map, capacity):
 		return false
 	if selected_map != map_id:
-		var next_room: Node3D = default_room if selected_map == "arena" else Maps.instantiate(selected_map)
+		var next_room := _instantiate_match_room(selected_map)
 		if next_room == null:
 			return false
-		remove_child(room)
-		if room != default_room:
-			room.queue_free()
-		room = next_room
-		room.name = "Room"
-		add_child(room)
+		_install_room_scene(next_room)
+	_apply_room_parameters(selected_map, capacity, unlimited)
+	return true
+
+
+func _instantiate_match_room(selected_map: String) -> Node3D:
+	return Maps.instantiate(selected_map)
+
+
+func _install_room_scene(next_room: Node3D) -> void:
+	if next_room == room:
+		return
+	remove_child(room)
+	if room != default_room:
+		room.queue_free()
+	room = next_room
+	room.name = "Room"
+	add_child(room)
+
+
+func _apply_room_parameters(selected_map: String, capacity: int, unlimited: bool) -> void:
 	map_id = selected_map
 	max_players = capacity
 	spawner.spawn_limit = capacity
@@ -328,7 +376,6 @@ func _configure_room(selected_map: String, capacity: int, unlimited: bool) -> bo
 	arena.room = room
 	inventory.infinite_magazines = unlimited
 	_apply_graphics_quality()
-	return true
 
 
 func _seat(player: Node) -> int:
@@ -530,6 +577,7 @@ func _on_server_disconnected() -> void:
 
 
 func _on_focus_exited() -> void:
+	_flush_pending_settings()
 	if is_instance_valid(local_player) and not paused:
 		_set_paused(true)
 
@@ -577,8 +625,11 @@ func _leave_room(message := "") -> void:
 		multiplayer.multiplayer_peer = null
 	local_player = null
 	touch_interaction_pending = false
-	touch_interaction_held = false
+	touch_drag_held = false
+	touch_drag_pending = false
 	touch_drag_started = false
+	touch_drag_scan = 0.0
+	desktop_drag_pending = false
 	if is_instance_valid(prewarm):
 		prewarm.queue_free()
 		_finish_prewarm()
@@ -595,7 +646,8 @@ func _leave_room(message := "") -> void:
 	paused = false
 	if ui.touch:
 		ui.touch.set_state(false, false)
-	_configure_room("arena", 2, false)
+	_install_room_scene(default_room)
+	_apply_room_parameters("arena", 2, false)
 	room.set_cover(PackedVector3Array())
 	menu_camera.make_current()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -605,8 +657,8 @@ func _leave_room(message := "") -> void:
 
 func _exit_tree() -> void:
 	# Android may suspend the scene, and a normal close can arrive before debounce.
-	if camera_shake_dirty:
-		settings.save(SETTINGS_PATH)
+	if settings_dirty:
+		SettingsStorage.write(settings, SETTINGS_PATH)
 	if is_instance_valid(default_room) and default_room.get_parent() == null:
 		default_room.free()
 
@@ -646,6 +698,7 @@ func _update_player_input() -> void:
 	local_player.input_enabled = playable
 	if not playable:
 		touch_interaction_pending = false
+		touch_drag_pending = false
 		desktop_drag_pending = false
 	if ui.touch:
 		ui.touch.set_state(playable, chat_open and not paused)
@@ -665,11 +718,10 @@ func _send_chat(text: String) -> void:
 
 
 func _load_settings() -> void:
-	if camera_shake_dirty:
-		_save_settings()
+	_flush_pending_settings()
 	camera_shake = Player.DEFAULT_CAMERA_SHAKE
 	graphics_quality = Graphics.default_for_phone(ui.touch != null)
-	if settings.load(SETTINGS_PATH) == OK:
+	if settings_dirty or SettingsStorage.read(settings, SETTINGS_PATH) == OK:
 		graphics_quality = int(_stored_float("video", "graphics_quality", graphics_quality, Graphics.Preset.LOW, Graphics.Preset.HIGH))
 		var stored: Variant = settings.get_value("controls", "mouse_sensitivity", Player.DEFAULT_SENSITIVITY)
 		if (stored is float or stored is int) and is_finite(float(stored)):
@@ -688,6 +740,7 @@ func _load_settings() -> void:
 		var panel: Variant = settings.get_value("hud", "body_expanded", false)
 		body_expanded = panel is bool and panel
 		nickname = Profile.sanitize(str(settings.get_value("profile", "nickname", "")))
+	_apply_host_defaults()
 	controls.load_bindings(settings)
 	RoomSound.set_volumes(master_volume, effects_volume)
 	ui.set_audio(master_volume, effects_volume)
@@ -709,6 +762,25 @@ func _load_settings() -> void:
 	ui.set_touch_settings(mobile.look, mobile.button_scale, mobile.opacity)
 	if ui.mobile:
 		ui.mobile.set_layout(mobile.layout)
+
+
+func _apply_host_defaults() -> void:
+	var selected_map := str(settings.get_value("host", "map_id", Maps.DEFAULT))
+	if not Maps.has_map(selected_map):
+		ui.set_host_defaults(Maps.DEFAULT, 2, false)
+		return
+	var capacity := int(_stored_float("host", "capacity", 2, 2, int(Maps.CAPACITIES.get(selected_map, 2))))
+	var unlimited: Variant = settings.get_value("host", "infinite_magazines", false)
+	ui.set_host_defaults(selected_map, capacity, unlimited is bool and unlimited)
+
+
+func _store_host_defaults(selected_map: String, capacity: int, unlimited: bool) -> void:
+	if not _valid_room(selected_map, capacity):
+		return
+	settings.set_value("host", "map_id", selected_map)
+	settings.set_value("host", "capacity", capacity)
+	settings.set_value("host", "infinite_magazines", unlimited)
+	_save_settings()
 
 
 func _save_appearance(color_id: int, headgear_id: int) -> void:
@@ -821,6 +893,7 @@ func _set_camera_shake(value: float) -> void:
 		local_player.set_camera_shake(camera_shake)
 	settings.set_value("video", "camera_shake", camera_shake)
 	camera_shake_dirty = true
+	settings_dirty = true
 	settings_save_timer.start(SETTINGS_SAVE_DELAY)
 
 
@@ -835,9 +908,16 @@ func _reset_bindings() -> void:
 	_save_settings()
 
 
+func _flush_pending_settings() -> void:
+	if settings_dirty:
+		_save_settings()
+
+
 func _save_settings() -> void:
+	settings_dirty = true
 	settings_save_timer.stop()
-	if settings.save(SETTINGS_PATH) == OK:
+	if SettingsStorage.write(settings, SETTINGS_PATH) == OK:
+		settings_dirty = false
 		camera_shake_dirty = false
 	else:
 		ui.show_settings_error("Не удалось сохранить настройки")

@@ -9,6 +9,7 @@ const Player := preload("res://game/player/player.gd")
 const Damage := preload("res://game/player/pilot_damage.gd")
 const Vision := preload("res://game/player/pilot_vision.gd")
 const HIT_CASE_COUNT := 5
+const DiagnosticSession := preload("res://tools/diagnostic_room_session.gd")
 var failures := 0
 
 
@@ -23,10 +24,14 @@ func expect(condition: bool, message: String) -> void:
 
 
 func run() -> void:
+	var args := OS.get_cmdline_user_args()
 	var game: Node = load("res://game/session/main.tscn").instantiate()
+	# Use only the bundled training backdrop for deterministic collision
+	# fixtures; production discovery and map validation stay unchanged.
+	if args.has("--hit-diagnostics") or args.has("--round-rules"):
+		game.set_script(DiagnosticSession)
 	root.add_child(game)
 	await process_frame
-	var args := OS.get_cmdline_user_args()
 	var ui: Node = game.get_node("Interface")
 	expect((ui.mobile != null) == args.has("--touch-preview"), "platform layer")
 	game.discovery.stop()
@@ -394,7 +399,7 @@ func round_cases(game: Node, host: bool) -> void:
 	var fresh := func() -> bool:
 		return inventory.local_rounds == PackedInt32Array([24, 8, 3]) and inventory.local_loaded == 24 and inventory.local_spares == PackedInt32Array([24])
 	expect(await wait_until(fresh), "fresh loadout: %s ammo=%s spare=%s" % [inventory.local_rounds, inventory.local_loaded, inventory.local_spares])
-	expect(game.ui.slot_counts[2].text == "3", "grenade count on existing HUD")
+	expect(game.ui.slot_counts[2].text == "3" and inventory.local_kinds[2] == Catalog.Kind.MEDKIT, "three medkits in slot 3")
 	if not host:
 		var auto_start: int = inventory.local_rounds[0]
 		Input.action_press("inventory_throw")
@@ -413,13 +418,14 @@ func round_cases(game: Node, host: bool) -> void:
 		expect(await wait_until(func() -> bool: return inventory.local_spares.is_empty() and game.local_player.held_phase == Catalog.Phase.READY), "guest spent spare magazine")
 		press(game, &"inventory_throw")
 		expect(await wait_until(func() -> bool: return inventory.local_loaded == 7), "guest used the replacement magazine")
-		for remaining in [2, 1, 0]:
+		for _charge in range(Catalog.CHARGES_PER_LIFE):
 			press(game, &"quick_throw")
-			expect(await wait_until(func() -> bool: return inventory.local_rounds[2] == remaining), "one charge consumed without switching weapons")
+			expect(await wait_until(func() -> bool: return arena.charges.get_child_count() == 1), "quick throw uses hidden charge")
 			expect(await wait_until(func() -> bool: return arena.charges.get_child_count() == 0), "charge detonated")
+			expect(inventory.local_rounds[2] == 3 and inventory.local_kinds[2] == Catalog.Kind.MEDKIT, "throw does not change medkit slot")
 		press(game, &"quick_throw")
 		await create_timer(0.7).timeout
-		expect(inventory.local_kinds[2] == Catalog.Kind.NONE, "fourth charge unavailable")
+		expect(arena.charges.get_child_count() == 0, "fourth hidden charge unavailable")
 	if not await rendezvous(marker + "_used", host, 520):
 		expect(false, "spent-loadout checks on both peers")
 		return
@@ -433,8 +439,10 @@ func round_cases(game: Node, host: bool) -> void:
 		var eye: Vector3 = guest.arena_position() + Vector3.UP * guest.inventory_eye_height()
 		await physics_frame
 		expect(item != null and inventory._can_reach(eye, item), "pickup candidate in reach")
+		var medkit_id: int = inventory.inventories[guest_id][2]
 		inventory._pickup(guest_id, guest, inventory.inventories[guest_id], 2, item_id)
-		expect(inventory.world_items.has(item_id) and inventory.inventories[guest_id][2] == 0, "pickup cannot replenish an exhausted life")
+		expect(inventory.world_items.has(item_id) and inventory.inventories[guest_id][2] == medkit_id, "charge never replaces the medkit slot")
+		expect(inventory.equipment[guest_id].charges_used == Catalog.CHARGES_PER_LIFE, "pickup cannot refill hidden supply")
 	if not await rendezvous(marker + "_pickup", host):
 		expect(false, "pickup check completed")
 		return
@@ -451,7 +459,7 @@ func round_cases(game: Node, host: bool) -> void:
 		expect(game.room.cover_states == PackedByteArray([2]) and game.room.cover_sections[0].get_node_or_null("Solid") == null,
 			"late join received the breached cover snapshot")
 		press(game, &"inventory_slot_2")
-		expect(await wait_until(func() -> bool: return inventory.local_kinds[2] == Catalog.Kind.NONE and inventory.local_loaded == 7 and inventory.local_spares.is_empty()), "reconnect preserved consumed equipment")
+		expect(await wait_until(func() -> bool: return inventory.local_kinds[2] == Catalog.Kind.MEDKIT and inventory.local_rounds[2] == 3 and inventory.local_loaded == 7 and inventory.local_spares.is_empty()), "reconnect preserved consumed equipment")
 	if not await rendezvous(marker + "_rejoined", host):
 		expect(false, "reconnect checks completed")
 		return

@@ -41,6 +41,8 @@ var list_width := LIST_WIDTH
 var mask := 0
 var severity := PackedFloat32Array()
 var wounds := PackedInt32Array()
+var open_wounds := PackedInt32Array()
+var sealed_stump_mask := 0
 var blood := 1.0
 var bleed_rate := 0.0
 var critical := false
@@ -54,6 +56,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	font = get_theme_default_font()
 	wounds.resize(Limbs.PART_COUNT)
+	open_wounds.resize(Limbs.PART_COUNT)
 	report_scroll = ScrollContainer.new()
 	report_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	add_child(report_scroll)
@@ -97,19 +100,25 @@ func present(pilot) -> void:
 	if pilot == null:
 		return
 	var next_wounds := PackedInt32Array()
+	var next_open := PackedInt32Array()
 	next_wounds.resize(Limbs.PART_COUNT)
-	for entry: Dictionary in pilot.punctures.entries.values():
-		var part := int(entry.part)
+	next_open.resize(Limbs.PART_COUNT)
+	for id: int in pilot.punctures.entries:
+		var part := int(pilot.punctures.entries[id].part)
 		if part >= 0 and part < Limbs.PART_COUNT:
 			next_wounds[part] += 1
+			if pilot.punctures.is_bleeding(id):
+				next_open[part] += 1
 	var next_blood: float = Damage.blood_level(pilot.blood_loss)
-	var next_rate: float = Damage.bleed_rate(pilot.limb_mask, pilot.punctures.entries.size())
-	if pilot.limb_mask == mask and next_wounds == wounds and pilot.part_severity == severity \
-			and is_equal_approx(next_blood, blood) and pilot.critical == critical and is_equal_approx(next_rate, bleed_rate):
+	var next_rate: float = pilot.active_bleed_rate()
+	var report_changed: bool = pilot.limb_mask != mask or next_wounds != wounds or next_open != open_wounds \
+		or pilot.part_severity != severity or pilot.critical != critical or sealed_stump_mask != pilot.sealed_stump_mask
+	if not report_changed and is_equal_approx(next_blood, blood) and is_equal_approx(next_rate, bleed_rate):
 		return
-	var report_changed: bool = pilot.limb_mask != mask or next_wounds != wounds or pilot.part_severity != severity or pilot.critical != critical
 	mask = pilot.limb_mask
 	wounds = next_wounds
+	open_wounds = next_open
+	sealed_stump_mask = pilot.sealed_stump_mask
 	severity = pilot.part_severity.duplicate()
 	blood = next_blood
 	bleed_rate = next_rate
@@ -155,7 +164,7 @@ func part_state(part: int) -> String:
 		return "lost"
 	if part == Limbs.Part.HEAD and critical:
 		return "critical"
-	if wounds[part] > 0:
+	if open_wounds[part] > 0:
 		return "bleeding"
 	var value := part_severity(part)
 	if value >= 0.6:
@@ -189,13 +198,15 @@ func report() -> PackedStringArray:
 		var state := Limbs.loss(mask, limb)
 		if state != Limbs.Loss.INTACT:
 			var first := Limbs.cut_part(limb, state)
-			lines.append("%s: потеря%s, кровотечение" % [PART_NAMES[first], "" if state == Limbs.Loss.TIP else " и ниже"])
+			var status := "перевязано" if state == Limbs.loss(sealed_stump_mask, limb) else "кровотечение"
+			lines.append("%s: потеря%s, %s" % [PART_NAMES[first], "" if state == Limbs.Loss.TIP else " и ниже", status])
 	for part in range(Limbs.PART_COUNT):
 		if not Limbs.has_part(mask, part):
 			continue
 		var details := PackedStringArray()
 		if wounds[part] > 0:
-			details.append("ранение ×%d, кровотечение" % wounds[part] if wounds[part] > 1 else "ранение, кровотечение")
+			var status := "кровотечение" if open_wounds[part] > 0 else "перевязано"
+			details.append("ранение ×%d, %s" % [wounds[part], status] if wounds[part] > 1 else "ранение, " + status)
 		var value := part_severity(part)
 		if value >= 0.6:
 			details.append("тяжёлое повреждение")
@@ -227,7 +238,9 @@ func _draw() -> void:
 			draw_rect(rect, Color(0, 0, 0, 0.45) if Limbs.has_part(mask, part) else LOST_EDGE, false, 1.0)
 		if Limbs.has_part(mask, part) and is_stump(part):
 			var joint := Vector2(rect.get_center().x, rect.end.y)
-			draw_circle(joint, maxf(2.0, 3.2 * scale_value), BLEEDING)
+			var limb := Damage.limb_of(part)
+			var treated := Limbs.loss(mask, limb) == Limbs.loss(sealed_stump_mask, limb)
+			draw_circle(joint, maxf(2.0, 3.2 * scale_value), Color("#e6ebe7") if treated else BLEEDING)
 		if wounds[part] > 0:
 			draw_circle(rect.get_center(), maxf(1.6, 2.6 * scale_value), Color(1, 1, 1, 0.85))
 	# Blood level bar.

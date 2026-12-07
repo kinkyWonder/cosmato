@@ -36,7 +36,7 @@ static func trace(space: PhysicsDirectSpaceState3D, targets: Array[Dictionary], 
 		var penetration := float(profile.penetration)
 		var through := _thin(hit.part, depth) and penetration > depth * 1.65 and float(hit.leave) < limit
 		hit.result = Result.THROUGH if through else Result.EMBEDDED
-		hit.energy = float(profile.energy)
+		hit.energy = float(profile.energy) * damage_scale(eye.distance_to(hit.world), range_limit)
 		hit.remaining = maxf(0.0, penetration - depth * 1.65) if through else 0.0
 		hit.profile = profile.id
 		hit.direction = direction
@@ -56,6 +56,13 @@ static func trace(space: PhysicsDirectSpaceState3D, targets: Array[Dictionary], 
 	elif not hit.is_empty():
 		endpoint = hit.world
 	return {"muzzle": muzzle, "direction": direction, "hit": hit, "surface": wall, "end": endpoint}
+
+
+# Arcade balance curve in scene units. At short range the previous
+# damage is unchanged; long shots drop smoothly to the same floor.
+static func damage_scale(distance: float, range_limit: float = 36.0) -> float:
+	var first := range_limit * 0.085
+	return lerpf(1.0, 0.38, smoothstep(first, range_limit, distance))
 
 
 static func _wall(space: PhysicsDirectSpaceState3D, from: Vector3, to: Vector3) -> Dictionary:

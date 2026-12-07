@@ -20,9 +20,9 @@ const CUES := {
 	"dry_fire": [["dry_fire"], -6.0, 2.0, 14.0, 0.05, 0.0],
 	"explosion": [["explosion"], 5.0, 16.0, 120.0, 0.025, 5.0],
 	"blast_echo": [["blast_echo"], 0.0, 12.0, 80.0, 0.05, 3.0],
-	"step_walk": [["step_walk_0", "step_walk_1", "step_walk_2", "step_walk_3"], -9.0, 2.6, 26.0, 0.09, -2.0],
-	"step_run": [["step_run_0", "step_run_1", "step_run_2", "step_run_3"], -5.0, 3.2, 32.0, 0.08, 0.0],
-	"step_crouch": [["step_crouch_0", "step_crouch_1", "step_crouch_2", "step_crouch_3"], -15.0, 1.8, 16.0, 0.08, -6.0],
+	"step_walk": [["step_walk_0", "step_walk_1", "step_walk_2", "step_walk_3"], -7.5, 2.6, 26.0, 0.035, -2.0],
+	"step_run": [["step_run_0", "step_run_1", "step_run_2", "step_run_3"], -5.0, 3.2, 32.0, 0.036, 0.0],
+	"step_crouch": [["step_crouch_0", "step_crouch_1", "step_crouch_2", "step_crouch_3"], -13.5, 1.8, 16.0, 0.028, -6.0],
 	"jump": [["jump"], -9.0, 2.5, 20.0, 0.06, -3.0],
 	"land": [["land"], -2.0, 3.0, 30.0, 0.06, 2.0],
 	"mag_release": [["mag_release"], -8.0, 1.8, 14.0, 0.04, -2.0],
@@ -227,7 +227,9 @@ func _play(cue: String, at: Vector3, gain_db: float, local: bool) -> AudioStream
 		and _behind_wall(camera, at + (Vector3.UP * 0.12 if is_step else Vector3.ZERO))
 	var index := variants.size() - 1 if far else _choose_close_variant(cue, variants.size() - int(is_shot))
 	var stream: AudioStream = streams.get(variants[index])
-	var bus := FOREGROUND_BUS if ((is_shot and not far) or is_step) and not blocked else &"World"
+	# A wall muffles distant soles but must not add the slapback of the
+	# explosion bus; that double tap makes even dry concrete sound hollow.
+	var bus := FOREGROUND_BUS if is_step or (is_shot and not far and not blocked) else &"World"
 	history.append({"cue": cue, "at": at, "time": Time.get_ticks_msec(), "local": local,
 		"variant": variants[index], "bus": bus, "blocked": blocked})
 	if history.size() > HISTORY:

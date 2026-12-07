@@ -41,12 +41,14 @@ func present(next_kind: int, pose: Transform3D, hand: int, two_hands: bool, visi
 	item.transform = pose
 	if kind == Catalog.Kind.DYNAMITE:
 		Motion.show_held_charge(item, phase, age)
+	elif kind == Catalog.Kind.MEDKIT:
+		Motion.show_medkit(item, phase, age)
 	elif Catalog.is_firearm(kind):
 		Motion.move_pistol_parts(item, phase, age, hand, kick, magazine, kind)
 	var targets := Motion.arm_targets(pose, kind, hand, phase, age)
 	for side in range(2):
 		var main := side == hand
-		var active := main or (two_hands and Catalog.is_firearm(kind))
+		var active := main or (two_hands and (Catalog.is_firearm(kind) or kind == Catalog.Kind.MEDKIT))
 		var gripping := main and kind == Catalog.Kind.DYNAMITE and phase != Catalog.Phase.THROW_RECOVER
 		charge_grips[side].visible = gripping
 		if gripping:

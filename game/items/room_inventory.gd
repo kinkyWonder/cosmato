@@ -2,6 +2,7 @@ extends Node3D
 
 signal slots_changed(kinds: PackedInt32Array, selected: int, rounds: PackedInt32Array)
 signal magazines_changed(loaded: int, spares: PackedInt32Array, capacity: int)
+signal healing_changed(active: bool, progress: float)
 
 const Player := preload("res://game/player/player.gd")
 const Catalog := preload("res://game/items/item_catalog.gd")
@@ -19,7 +20,7 @@ const DROP_REACH := 0.75
 const MIN_DROP_REACH := 0.34
 const WORLD_AND_ITEMS := 5
 const EJECTED_SECONDS := 4.0
-const GRENADE_SLOT := 2
+const MEDKIT_SLOT := 2
 
 enum Action { PICKUP, DROP, USE, SELECT, AIM, RELOAD, CANCEL, QUICK_THROW }
 
@@ -53,6 +54,7 @@ var predicted_shots: Dictionary[int, Dictionary] = {}
 var predicted_cooldown := 0.0
 var next_shot_id := 1
 var repeat_fire := 0.0
+var healing_ui_active := false
 
 
 func _ready() -> void:
@@ -97,8 +99,11 @@ func _restore_loadout(peer_id: int, state: Dictionary) -> void:
 	for index in range(old_slots.size()):
 		var id := old_slots[index]
 		if Catalog.is_firearm(int(items.get(id, {}).get("kind", Catalog.Kind.NONE))):
-			var preferred := index if index != GRENADE_SLOT and slots[index] == 0 else slots.find(0)
-			slots[preferred] = id
+			var preferred := index if index < MEDKIT_SLOT and slots[index] == 0 else slots.find(0)
+			if preferred >= 0 and preferred < MEDKIT_SLOT:
+				slots[preferred] = id
+			else:
+				items.erase(id)
 		elif id > 0:
 			items.erase(id)
 	for id in world_items.keys():
@@ -107,9 +112,9 @@ func _restore_loadout(peer_id: int, state: Dictionary) -> void:
 			continue
 		if Catalog.is_firearm(int(entry.kind)):
 			var index := int(entry.slot)
-			if index < 0 or index == GRENADE_SLOT or slots[index] != 0:
+			if index < 0 or index == MEDKIT_SLOT or slots[index] != 0:
 				index = slots.find(0)
-			if index >= 0 and index != GRENADE_SLOT:
+			if index >= 0 and index != MEDKIT_SLOT:
 				slots[index] = id
 			else:
 				items.erase(id)
@@ -125,7 +130,7 @@ func _restore_loadout(peer_id: int, state: Dictionary) -> void:
 		if id > 0:
 			items[id].ammo = Catalog.magazine_size(items[id].kind)
 			items[id].loaded = true
-	slots[GRENADE_SLOT] = _register_item(Catalog.Kind.DYNAMITE, seat)
+	slots[MEDKIT_SLOT] = _register_item(Catalog.Kind.MEDKIT, seat)
 	inventories[peer_id] = slots
 	state.spares = _full_spares()
 	state.charges_used = 0
@@ -150,8 +155,6 @@ func remove_player(peer_id: int, died: bool) -> void:
 	if not equipment.has(peer_id):
 		return
 	var state := equipment[peer_id]
-	if state.phase == Catalog.Phase.THROW_LIT:
-		_release_lit_charge(peer_id, state, false)
 	if died:
 		_restore_loadout(peer_id, state)
 	disconnected_guests[int(state.seat)] = {"slots": inventories[peer_id], "spares": state.spares, "charges_used": state.charges_used}
@@ -163,8 +166,6 @@ func respawn(peer_id: int) -> void:
 	if not multiplayer.is_server() or not equipment.has(peer_id):
 		return
 	var state := equipment[peer_id]
-	if state.phase == Catalog.Phase.THROW_LIT:
-		_release_lit_charge(peer_id, state, false)
 	_begin(peer_id, state, Catalog.Phase.EMPTY, 0, 0.0)
 	state.cooldown = 0.0
 	_restore_loadout(peer_id, state)
@@ -173,6 +174,8 @@ func respawn(peer_id: int) -> void:
 
 func stop() -> void:
 	local_player = null
+	healing_ui_active = false
+	healing_changed.emit(false, 0.0)
 	local_actions.clear()
 	requested_actions.clear()
 	predicted_shots.clear()
@@ -207,7 +210,7 @@ func handle_input(event: InputEvent) -> bool:
 		local_actions.append({"type": Action.RELOAD, "slot": selected_slot})
 		return true
 	if event.is_action_pressed("quick_throw"):
-		local_actions.append({"type": Action.QUICK_THROW, "slot": GRENADE_SLOT})
+		local_actions.append({"type": Action.QUICK_THROW, "slot": MEDKIT_SLOT})
 		return true
 	if event.is_action_pressed("inventory_throw"):
 		if not event.is_echo():
@@ -254,6 +257,15 @@ func _select(slot: int) -> void:
 		selected_slot = slot
 		_emit_slots()
 		local_actions.append({"type": Action.SELECT, "slot": slot})
+
+
+func _process(_delta: float) -> void:
+	if not is_instance_valid(local_player):
+		return
+	var active := local_player.held_phase == Catalog.Phase.HEAL and local_player.input_enabled
+	if active or healing_ui_active:
+		healing_changed.emit(active, clampf(local_player.held_age / Catalog.MEDKIT_TIME, 0.0, 1.0) if active else 0.0)
+	healing_ui_active = active
 
 
 func _physics_process(delta: float) -> void:
@@ -421,7 +433,7 @@ func _apply_action(peer_id: int, life: int, action: int, slot: int, item_id: int
 		_send_slots(peer_id)
 		return
 	if action == Action.CANCEL:
-		if state.phase == Catalog.Phase.RELOAD:
+		if state.phase in [Catalog.Phase.RELOAD, Catalog.Phase.HEAL]:
 			_begin(peer_id, state, Catalog.Phase.READY, state.id, 0.0)
 		_set_aim(peer_id, pilot, state, false)
 		return
@@ -431,14 +443,14 @@ func _apply_action(peer_id: int, life: int, action: int, slot: int, item_id: int
 	if not pilot.can_use_items():
 		return
 	if action == Action.QUICK_THROW:
-		_quick_throw(peer_id, pilot, state, slots)
+		_quick_throw(peer_id, pilot, state)
 		return
 	if action == Action.PICKUP:
 		_pickup(peer_id, pilot, slots, slot, item_id)
 		return
 	if state.slot != slot or state.wish != slot or state.id != item_id or item_id <= 0:
 		return
-	if action == Action.DROP and state.phase in [Catalog.Phase.READY, Catalog.Phase.RELOAD]:
+	if action == Action.DROP and state.phase in [Catalog.Phase.READY, Catalog.Phase.RELOAD] and Catalog.is_firearm(int(items[item_id].kind)):
 		if _drop_position(pilot) is Vector3:
 			_begin(peer_id, state, Catalog.Phase.DROP, item_id, Catalog.DROP_TIME)
 		return
@@ -447,8 +459,11 @@ func _apply_action(peer_id: int, life: int, action: int, slot: int, item_id: int
 	var kind := int(items[item_id].kind)
 	if not pilot.can_hold(kind):
 		return
-	if kind == Catalog.Kind.DYNAMITE and action == Action.USE:
-		_start_throw(peer_id, pilot, state)
+	if kind == Catalog.Kind.MEDKIT and action == Action.USE and int(items[item_id].ammo) > 0:
+		if _can_heal(pilot):
+			state.heal_mask = pilot.limb_mask
+			state.heal_wound_id = pilot.punctures.latest_id
+			_begin(peer_id, state, Catalog.Phase.HEAL, item_id, Catalog.MEDKIT_TIME)
 	elif Catalog.is_firearm(kind):
 		if action == Action.USE and shot_id > 0:
 			_fire(peer_id, pilot, state, look, shot_id, pose_tick)
@@ -613,35 +628,26 @@ func _pickup(peer_id: int, pilot: Player, slots: PackedInt32Array, slot: int, id
 	var item: Drop = world_items.get(id)
 	if not item:
 		return
-	var free := GRENADE_SLOT if item.kind == Catalog.Kind.DYNAMITE else (slot if slot < GRENADE_SLOT and slots[slot] == 0 else -1)
-	if free < 0 and Catalog.is_firearm(item.kind):
-		for index in range(GRENADE_SLOT):
+	if not Catalog.is_firearm(item.kind):
+		return
+	var free := slot if slot < MEDKIT_SLOT and slots[slot] == 0 else -1
+	if free < 0:
+		for index in range(MEDKIT_SLOT):
 			if slots[index] == 0:
 				free = index
 				break
-	if free >= 0 and slots[free] != 0:
-		return
 	var eyes := pilot.arena_position() + Vector3.UP * pilot.inventory_eye_height()
-	if free < 0 or not item or not _can_reach(eyes, item):
+	if free < 0 or not _can_reach(eyes, item):
 		return
-	if item.kind == Catalog.Kind.DYNAMITE:
-		var capacity := Catalog.CHARGES_PER_LIFE - int(equipment[peer_id].charges_used)
-		for held_id in slots:
-			var entry: Dictionary = items.get(held_id, {})
-			if entry.get("kind") == Catalog.Kind.DYNAMITE:
-				capacity -= int(entry.ammo)
-		if int(items[id].ammo) > capacity:
+	var seat := int(equipment[peer_id].seat)
+	if items[id].seat != seat:
+		var owned := 0
+		for entry in items.values():
+			if Catalog.is_firearm(entry.kind) and entry.seat == seat:
+				owned += 1
+		if owned >= MEDKIT_SLOT:
 			return
-	elif Catalog.is_firearm(item.kind):
-		var seat := int(equipment[peer_id].seat)
-		if items[id].seat != seat:
-			var owned := 0
-			for entry in items.values():
-				if Catalog.is_firearm(entry.kind) and entry.seat == seat:
-					owned += 1
-			if owned >= SLOT_COUNT - 1:
-				return
-			items[id].seat = seat
+		items[id].seat = seat
 	world_items.erase(id)
 	item_sound.rpc("pickup", item.global_position)
 	# Deactivate immediately so a second pickup in the same tick sees the new owner.
@@ -664,9 +670,6 @@ func _advance(peer_id: int, delta: float) -> void:
 	var state := equipment[peer_id]
 	state.cooldown = maxf(0.0, float(state.cooldown) - delta)
 	if not pilot.can_use_items():
-		if state.phase == Catalog.Phase.THROW_LIT:
-			_release_lit_charge(peer_id, state, false)
-			_send_slots(peer_id)
 		if state.phase != Catalog.Phase.EMPTY:
 			_begin(peer_id, state, Catalog.Phase.EMPTY, 0, 0.0)
 		return
@@ -684,8 +687,8 @@ func _advance(peer_id: int, delta: float) -> void:
 				_set_aim(peer_id, pilot, state, false)
 		Catalog.Phase.RELOAD:
 			_advance_reload(peer_id, pilot, state, desired, delta)
-		Catalog.Phase.THROW_WINDUP, Catalog.Phase.THROW_LIT, Catalog.Phase.THROW_RECOVER:
-			_advance_throw(peer_id, pilot, state, delta)
+		Catalog.Phase.HEAL:
+			_advance_heal(peer_id, pilot, state, desired, delta)
 		_:
 			state.left = maxf(0.0, float(state.left) - delta)
 			if state.left > 0.0:
@@ -699,70 +702,35 @@ func _advance(peer_id: int, delta: float) -> void:
 					_release_item(peer_id, pilot, state, slots)
 
 
-func _quick_throw(peer_id: int, pilot: Player, state: Dictionary, slots: PackedInt32Array) -> void:
-	if not pilot.can_hold(Catalog.Kind.DYNAMITE) or arena.has_active_charge(peer_id) \
-			or state.charges_used >= Catalog.CHARGES_PER_LIFE or state.phase in [Catalog.Phase.THROW_WINDUP, Catalog.Phase.THROW_LIT]:
-		return
-	var id := int(slots[GRENADE_SLOT])
-	var entry: Dictionary = items.get(id, {})
-	if entry.get("kind") != Catalog.Kind.DYNAMITE or int(entry.get("ammo", 0)) <= 0:
+func _quick_throw(peer_id: int, pilot: Player, state: Dictionary) -> void:
+	if state.phase == Catalog.Phase.HEAL or not pilot.can_hold(Catalog.Kind.DYNAMITE) \
+			or arena.has_active_charge(peer_id) or state.charges_used >= Catalog.CHARGES_PER_LIFE:
 		return
 	var release: Dictionary = arena.charge_release_pose(pilot)
-	if release.is_empty() or not release.clear or not arena.release_charge(peer_id, release, 0.0, true):
+	if not release.is_empty() and release.clear and arena.release_charge(peer_id, release, 0.0, true):
+		state.charges_used += 1
+
+
+func _can_heal(pilot: Player) -> bool:
+	return pilot.can_hold(Catalog.Kind.MEDKIT) and pilot.net_grounded \
+		and not pilot.net_sprinting and pilot.active_bleed_rate() > 0.0
+
+
+func _advance_heal(peer_id: int, pilot: Player, state: Dictionary, desired: int, delta: float) -> void:
+	if desired != state.id:
+		_begin(peer_id, state, Catalog.Phase.HOLSTER, state.id, Catalog.HOLSTER_TIME)
 		return
-	state.charges_used += 1
-	entry.ammo -= 1
-	if int(entry.ammo) == 0:
-		slots[GRENADE_SLOT] = 0
-		inventories[peer_id] = slots
-		items.erase(id)
-		if state.id == id:
-			_begin(peer_id, state, Catalog.Phase.EMPTY, 0, 0.0)
-	_send_slots(peer_id)
-
-
-func _start_throw(peer_id: int, pilot: Player, state: Dictionary) -> void:
-	if arena.has_active_charge(peer_id) or state.charges_used >= Catalog.CHARGES_PER_LIFE or items[state.id].ammo <= 0:
+	if not _can_heal(pilot) or pilot.limb_mask != state.heal_mask or pilot.punctures.latest_id != state.heal_wound_id:
+		_begin(peer_id, state, Catalog.Phase.READY, state.id, 0.0)
 		return
-	var release: Dictionary = arena.charge_release_pose(pilot)
-	if release.is_empty():
-		return
-	state.charge_release = release
-	_begin(peer_id, state, Catalog.Phase.THROW_WINDUP, state.id, Catalog.THROW_WINDUP_TIME)
-
-
-func _advance_throw(peer_id: int, pilot: Player, state: Dictionary, delta: float) -> void:
-	if state.phase != Catalog.Phase.THROW_RECOVER:
-		var release: Dictionary = arena.charge_release_pose(pilot)
-		if not release.is_empty():
-			state.charge_release = release
 	state.left = maxf(0.0, float(state.left) - delta)
 	if state.left > 0.0001:
 		return
-	match int(state.phase):
-		Catalog.Phase.THROW_WINDUP:
-			_begin(peer_id, state, Catalog.Phase.THROW_LIT, state.id, Catalog.THROW_LIT_TIME)
-		Catalog.Phase.THROW_LIT:
-			_release_lit_charge(peer_id, state, true)
-			_send_slots(peer_id)
-			_begin(peer_id, state, Catalog.Phase.THROW_RECOVER, state.id, Catalog.THROW_RECOVER_TIME)
-		Catalog.Phase.THROW_RECOVER:
-			_begin(peer_id, state, Catalog.Phase.EMPTY, 0, 0.0)
-
-
-func _release_lit_charge(peer_id: int, state: Dictionary, thrown: bool) -> void:
-	var lit_for := Catalog.THROW_LIT_TIME - float(state.left)
-	if not arena.release_charge(peer_id, state.charge_release, lit_for, thrown):
-		return
-	var id := int(state.id)
-	state.charges_used += 1
-	items[id].ammo -= 1
-	if items[id].ammo == 0:
-		var slots := inventories[peer_id]
-		slots[state.slot] = 0
-		inventories[peer_id] = slots
-		items.erase(id)
-		state.id = 0
+	var item := int(state.id)
+	if arena.complete_medkit(peer_id):
+		items[item].ammo -= 1
+		_send_slots(peer_id)
+	_begin(peer_id, state, Catalog.Phase.READY, item, 0.0)
 
 
 func _advance_reload(peer_id: int, pilot: Player, state: Dictionary, desired: int, delta: float) -> void:
@@ -872,7 +840,7 @@ func _begin(peer_id: int, state: Dictionary, phase: int, id: int, seconds: float
 
 func _presentation(state: Dictionary, age: float) -> Dictionary:
 	var entry: Dictionary = items.get(state.id, {})
-	var kind := Catalog.Kind.DYNAMITE if state.phase == Catalog.Phase.THROW_RECOVER else int(entry.get("kind", Catalog.Kind.NONE))
+	var kind := int(entry.get("kind", Catalog.Kind.NONE))
 	var magazine := 0
 	if entry.get("loaded", true):
 		magazine |= Catalog.MAG_LOADED
@@ -898,6 +866,8 @@ func _duration(phase: int) -> float:
 			return Catalog.THROW_LIT_TIME
 		Catalog.Phase.THROW_RECOVER:
 			return Catalog.THROW_RECOVER_TIME
+		Catalog.Phase.HEAL:
+			return Catalog.MEDKIT_TIME
 	return 0.0
 
 
@@ -947,8 +917,8 @@ func _register_item(kind: int, seat := -1) -> int:
 	var ammo := 0
 	if Catalog.is_firearm(kind):
 		ammo = Catalog.magazine_size(kind)
-	elif kind == Catalog.Kind.DYNAMITE:
-		ammo = 1 if seat < 0 else Catalog.CHARGES_PER_LIFE
+	elif kind == Catalog.Kind.MEDKIT:
+		ammo = Catalog.MEDKITS_PER_LIFE
 	items[id] = {"kind": kind, "ammo": ammo, "loaded": Catalog.is_firearm(kind), "seat": seat, "slot": -1}
 	return id
 

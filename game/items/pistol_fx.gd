@@ -1,6 +1,10 @@
 extends RefCounted
 
 const Models := preload("res://game/player/models.gd")
+const MARK_LIMIT := 72
+const MARK_GROUP := &"cosmato_bullet_marks"
+static var mark_material: StandardMaterial3D
+static var mark_mesh: QuadMesh
 
 
 static func shot(parent: Node3D, muzzle: Vector3, direction: Vector3, fired: bool) -> void:
@@ -66,14 +70,82 @@ static func _tracer_mesh(node: MeshInstance3D, length: float, width: float, colo
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return material
 
-static func surface(parent: Node3D, at: Vector3, normal: Vector3) -> void:
+static func surface(parent: Node3D, at: Vector3, normal: Vector3, mark := true) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
+	if mark:
+		impact_mark(parent, at, normal)
 	var root := Node3D.new()
 	parent.add_child(root)
 	root.global_position = at + normal * 0.012
 	_particles(root, normal, Color(0.68, 0.62, 0.52, 0.42), 7, 0.29, 0.013, 1.50)
 	root.get_tree().create_timer(0.50).timeout.connect(root.queue_free)
+
+
+# A small depth-tested sticker on the contact face sent by the host.
+# Anchoring it to a locally confirmed static contact keeps marks off
+# missing/breached pieces and avoids floating after cover is removed.
+static func impact_mark(parent: Node3D, at: Vector3, normal: Vector3) -> MeshInstance3D:
+	if not parent.is_inside_tree() or not at.is_finite() or not normal.is_finite() or normal.length_squared() < 0.45:
+		return null
+	var face := normal.normalized()
+	var space := parent.get_world_3d().direct_space_state
+	var query := PhysicsRayQueryParameters3D.create(at + face * 0.09, at - face * 0.075, 1)
+	var back := space.intersect_ray(query)
+	if back.is_empty() or back.normal.dot(face) < 0.72 or at.distance_squared_to(back.position) > 0.013:
+		return null
+	for node in parent.get_tree().get_nodes_in_group(MARK_GROUP):
+		if node.get_parent() == parent and not node.is_queued_for_deletion():
+			if node.global_position.distance_squared_to(back.position) < 0.00013:
+				return null
+	var count := 0
+	var oldest: Node
+	for node in parent.get_tree().get_nodes_in_group(MARK_GROUP):
+		if node.get_parent() == parent and not node.is_queued_for_deletion():
+			count += 1
+			if oldest == null:
+				oldest = node
+	if count >= MARK_LIMIT:
+		oldest.queue_free()
+	_prepare_mark_visual()
+	var result := MeshInstance3D.new()
+	result.name = "BulletMark"
+	result.mesh = mark_mesh
+	result.material_override = mark_material
+	result.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(result)
+	result.add_to_group(MARK_GROUP)
+	var up := Vector3.RIGHT if absf(face.dot(Vector3.UP)) > 0.94 else Vector3.UP
+	var twist := float(abs(hash(Vector3i(at * 241.0))) % 360) * TAU / 360.0
+	result.global_transform = Transform3D(Basis.looking_at(-face, up).rotated(face, twist), back.position + face * 0.0045)
+	var support := back.collider as Node
+	if is_instance_valid(support):
+		support.tree_exiting.connect(result.queue_free, CONNECT_ONE_SHOT)
+	parent.get_tree().create_timer(50.0).timeout.connect(result.queue_free)
+	return result
+
+
+static func _prepare_mark_visual() -> void:
+	if mark_mesh != null:
+		return
+	var pixels := Image.create_empty(32, 32, false, Image.FORMAT_RGBA8)
+	for y in range(32):
+		for x in range(32):
+			var p := (Vector2(x, y) + Vector2(0.5, 0.5) - Vector2(16.0, 16.0)) / 16.0
+			var angle := atan2(p.y, p.x)
+			var radius := p.length() + sin(angle * 7.0) * 0.07 + sin(angle * 11.0) * 0.038
+			var rim := smoothstep(0.29, 0.59, radius) * (1.0 - smoothstep(0.59, 0.89, radius))
+			var core := 1.0 - smoothstep(0.23, 0.68, radius)
+			var color := Color(0.08, 0.07, 0.068, 0.88 * core + 0.31 * rim)
+			color = color.lerp(Color(0.45, 0.38, 0.30, color.a), rim * (1.0 - core) * 0.82)
+			pixels.set_pixel(x, y, color)
+	mark_material = StandardMaterial3D.new()
+	mark_material.albedo_texture = ImageTexture.create_from_image(pixels)
+	mark_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mark_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mark_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mark_mesh = QuadMesh.new()
+	mark_mesh.size = Vector2(0.108, 0.108)
 
 
 static func _particles(root: Node3D, direction: Vector3, color: Color, amount: int,

@@ -30,6 +30,56 @@ def save(name, x, peak=0.97):
     m = np.max(np.abs(x)) or 1.0
     wavfile.write(os.path.join(OUT, name + '.wav'), SR, (x / m * peak * 32767).astype(np.int16))
 
+# Dry rubber sole on rough concrete: non-resonant heel, body weight, and a
+# short unpitched scrape. The concrete has no vibrating sheet or long tail.
+def concrete_step(kind, seed):
+    presets = {
+        "walk": (0.157, 1.0, 0.031, 0.28, 0.020, 0.95),
+        "run": (0.135, 1.25, 0.023, 0.24, 0.014, 0.81),
+        "crouch": (0.185, 0.57, 0.049, 0.43, 0.028, 1.15),
+    }
+    length, weight, toe_at, grit, press, scrape = presets[kind]
+    local = np.random.default_rng(12801 + seed + 37 * tuple(presets).index(kind))
+    n = int(length * SR)
+    def broad(lo, hi):
+        return bp(local.normal(0.0, 1.0, n), lo, hi, 3)
+
+    # Broad bands keep weight audible on phone speakers; no oscillators.
+    heel = (broad(95, 490) * 0.95 + broad(310, 1060) * 0.62)
+    heel *= env(n, 0.0035, press) * weight
+    roll = broad(200, 980) * env(n, 0.012, 0.027 * scrape) * (0.44 + 0.20 * weight)
+    toe = broad(260, 1450) * env(n, 0.005, 0.013 * scrape) * 0.52 * weight
+    heel += at(roll, 0.008 + local.uniform(0.0, 0.003), length)
+    heel += at(toe, toe_at + local.uniform(-0.005, 0.006), length)
+
+    # Irregular sole grains give a short "shff" instead of a bright click.
+    grit_at = 0.019 + toe_at * 0.24
+    scuff = broad(780, 2820) * env(n, 0.010, 0.025 * scrape) * grit
+    particles = np.zeros(n)
+    for _ in range(13):
+        burst_length = local.uniform(0.0015, 0.0040)
+        burst_n = int(burst_length * SR)
+        grain = bp(local.normal(0.0, 1.0, burst_n), 1050, 3400)
+        grain *= np.hanning(burst_n) * local.uniform(0.08, 0.24)
+        delay = grit_at + local.uniform(0.0, 0.038 * scrape)
+        particles += at(grain, delay, length)
+    curve = np.tanh(0.95 * (heel + at(scuff, grit_at, length) + particles))
+    tail = int(0.014 * SR)
+    curve[-tail:] *= np.linspace(1.0, 0.0, tail)
+    return curve
+
+
+def write_footsteps():
+    for kind in ("walk", "run", "crouch"):
+        for i in range(4):
+            save("step_%s_%d" % (kind, i), concrete_step(kind, i), 0.84)
+
+
+if "--footsteps-only" in sys.argv[2:]:
+    write_footsteps()
+    sys.exit(0)
+
+
 # --- gunshot: hard crack, chest thump, mechanical slide, short room tail baked lightly
 def gunshot(seed):
     L = 0.9; n = int(L * SR); tt = t(L)
@@ -78,24 +128,7 @@ save('blast_echo', blast_echo())
 L = 2.0; tt = t(L)
 save('tinnitus', np.sin(2 * np.pi * 3600 * tt) * 0.7 + np.sin(2 * np.pi * 3650 * tt) * 0.3, 0.6)
 
-# --- boot on concrete: damped heel and sole texture, with no resonant click
-def step(kind, seed):
-    local = np.random.default_rng(14000 + seed + 17 * ['walk', 'run', 'crouch'].index(kind))
-    L = 0.235; n = int(L * SR); tt = t(L)
-    impact, grit, toe_t = {'walk': (1.0, 0.27, 0.060), 'run': (1.24, 0.32, 0.046),
-                           'crouch': (0.63, 0.17, 0.083)}[kind]
-    noise_source = local.uniform(-1, 1, n)
-    damped_heel = bp(noise_source, 85, 680, 3) * env(n, 0.003, 0.030) * 2.8 * impact
-    thump_hz = local.uniform(104, 134)
-    sole = np.sin(2 * np.pi * thump_hz * tt) * env(n, 0.003, 0.017) * 0.33 * impact
-    toe_time = toe_t + local.uniform(-0.006, 0.008)
-    toe = at(lp(local.uniform(-1, 1, int(0.10 * SR)), 780, 3)
-             * env(int(0.10 * SR), 0.006, 0.022) * 0.48 * impact, toe_time, L)
-    dust = bp(local.uniform(-1, 1, n), 720, 2450, 3) * env(n, 0.027, 0.050) * grit
-    return damped_heel + sole + toe + dust
-
-for kind in ['walk', 'run', 'crouch']:
-    for i in range(4): save('step_%s_%d' % (kind, i), step(kind, i), 0.78)
+write_footsteps()
 
 def land(heavy):
     L = 0.4; n = int(L * SR); tt = t(L)

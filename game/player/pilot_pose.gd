@@ -101,7 +101,8 @@ func present_item(kind: int, view: Transform3D, hand: int, visible_item: bool, w
 	var anchors := ItemMotion.arm_targets(Transform3D.IDENTITY, kind, hand, phase, age)
 	var shoulder_at := arms[hand].global_position - world.basis * anchors[0]
 	var offhand := 1 - hand
-	var coordinated := not support_locked and Catalog.is_firearm(kind) \
+	var two_handed_item := Catalog.is_firearm(kind) or kind == Catalog.Kind.MEDKIT
+	var coordinated := not support_locked and two_handed_item \
 		and Limbs.loss(limb_mask, offhand) == Limbs.Loss.INTACT
 	var off_at := arms[offhand].global_position - world.basis * anchors[1]
 	for pass_index in range(4 if coordinated else 1):
@@ -111,12 +112,14 @@ func present_item(kind: int, view: Transform3D, hand: int, visible_item: bool, w
 	held_visual.global_transform = world
 	if kind == Catalog.Kind.DYNAMITE:
 		ItemMotion.show_held_charge(held_visual, phase, age)
+	elif kind == Catalog.Kind.MEDKIT:
+		ItemMotion.show_medkit(held_visual, phase, age)
 	elif Catalog.is_firearm(kind):
 		ItemMotion.move_pistol_parts(held_visual, phase, age, hand, kick, magazine, kind)
 	var targets := ItemMotion.arm_targets(world, kind, hand, phase, age)
 	var grip_basis := world.basis.orthonormalized()
 	for side in range(2):
-		if side != hand and (support_locked or not Catalog.is_firearm(kind) or Limbs.loss(limb_mask, side) != Limbs.Loss.INTACT):
+		if side != hand and (support_locked or not two_handed_item or Limbs.loss(limb_mask, side) != Limbs.Loss.INTACT):
 			continue
 		var shoulder := arms[side].global_position
 		var target := targets[0 if side == hand else 1]

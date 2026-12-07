@@ -83,6 +83,12 @@ func _draw() -> void:
 			_outlined(shapes.band, DETAIL)
 			draw_circle(shapes.spark, 2.1, EDGE)
 			draw_circle(shapes.spark, 1.3, Color("#ffd27a"))
+		Catalog.Kind.MEDKIT:
+			_outlined(PackedVector2Array([Vector2(7, 5), Vector2(26, 5), Vector2(29, 8),
+				Vector2(29, 17), Vector2(26, 20), Vector2(7, 20), Vector2(4, 17), Vector2(4, 8)]))
+			var cross_color := Color("#a53b4c")
+			draw_rect(Rect2(15, 8, 3, 9), cross_color)
+			draw_rect(Rect2(12, 11, 9, 3), cross_color)
 		Catalog.Kind.AUTOMATIC:
 			# Compact arcade silhouette, readable without colour.
 			_outlined(PackedVector2Array([Vector2(1, 8), Vector2(8, 8), Vector2(12, 6), Vector2(25, 6),

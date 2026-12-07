@@ -9,6 +9,8 @@ const LIMIT := 24
 var entries: Dictionary[int, Dictionary] = {}
 var visuals: Dictionary[int, Array] = {}
 var scope_mask := 0
+var latest_id := 0
+var treated_through := 0
 
 
 func record(data: Dictionary, parts: Array[Node3D]) -> void:
@@ -19,11 +21,14 @@ func record(data: Dictionary, parts: Array[Node3D]) -> void:
 	if entries.size() >= LIMIT:
 		_erase(entries.keys()[0])
 	entries[id] = data
+	latest_id = maxi(latest_id, id)
 	var segment := parts[part]
 	var marks: Array = [_mark(segment, data.entry, data.inner, 0.019)]
 	if int(data.result) == Projectile.Result.THROUGH:
 		marks.append(_mark(segment, data.exit, data.outer, 0.022))
 	visuals[id] = marks
+	if not is_bleeding(id):
+		_stop_drips(marks)
 
 
 func set_mask(mask: int) -> void:
@@ -37,12 +42,43 @@ func clear() -> void:
 	for id in entries.keys():
 		_erase(id)
 	scope_mask = 0
+	latest_id = 0
+	treated_through = 0
+
+
+func is_bleeding(id: int) -> bool:
+	return id > treated_through
+
+
+func bleeding_count() -> int:
+	var count := 0
+	for id in entries:
+		if is_bleeding(id):
+			count += 1
+	return count
+
+
+func treat_through(id: int) -> void:
+	if id <= treated_through:
+		return
+	treated_through = id
+	for prior in visuals:
+		if not is_bleeding(prior):
+			_stop_drips(visuals[prior])
+
+
+func _stop_drips(marks: Array) -> void:
+	for mark: Dictionary in marks:
+		var emitter := mark.drips.get_child(0) as CPUParticles3D
+		emitter.emitting = false
 
 
 func bleeding_sources() -> Array[Node3D]:
 	var sources: Array[Node3D] = []
-	for marks in visuals.values():
-		for mark: Dictionary in marks:
+	for id in visuals:
+		if not is_bleeding(id):
+			continue
+		for mark: Dictionary in visuals[id]:
 			sources.append(mark.drips)
 	return sources
 

@@ -15,6 +15,8 @@ const ACTIONS := {
 	"inventory_next": "Следующий слот",
 	"inventory_pickup": "Подобрать предмет",
 	"inventory_drop": "Сбросить предмет",
+	"quick_throw": "Быстрый бросок динамита",
+	"drag_body": "Тащить / отказаться",
 	"inventory_throw": "Действие с предметом",
 	"weapon_aim": "Прицелиться",
 	"weapon_reload": "Перезарядить",
@@ -37,22 +39,47 @@ static var touch_active := false
 var defaults: Dictionary[String, Array] = {}
 
 
+const BINDING_LAYOUT_VERSION := 2
+const MIGRATED_ACTIONS := {"inventory_pickup": KEY_E, "drag_body": KEY_H}
+const AVAILABLE_FALLBACKS := {
+	"inventory_pickup": [KEY_T, KEY_X, KEY_B],
+	"drag_body": [KEY_H, KEY_T, KEY_X, KEY_B],
+}
+
+
 func load_bindings(config: ConfigFile) -> void:
 	var saved: Dictionary[String, int] = {}
+	var version: Variant = config.get_value("binding_meta", "layout", 0)
+	var legacy := not version is int or int(version) < BINDING_LAYOUT_VERSION
 	for action: String in ACTIONS:
-		defaults[action] = InputMap.action_get_events(action)
+		var input: Dictionary = ProjectSettings.get_setting("input/" + action, {})
+		defaults[action] = Array(input.get("events", InputMap.action_get_events(action)))
 		var code: Variant = config.get_value("bindings", action, 0)
-		if code is int and _binding_event(code) != null:
+		if legacy and MIGRATED_ACTIONS.get(action, 0) != 0 and code == MIGRATED_ACTIONS[action]:
+			# Configs that explicitly listed the shipped E/H defaults adopt F/E.
+			# On the new layout an intentional rebinding to either key stays custom.
+			config.erase_section_key("bindings", action)
+		elif code is int and _binding_event(code) != null:
 			saved[action] = code
-			InputMap.action_erase_events(action)
+		Input.action_release(action)
+		InputMap.action_erase_events(action)
+	config.set_value("binding_meta", "layout", BINDING_LAYOUT_VERSION)
+	# Reapply intentional bindings before filling missing defaults. An old user
+	# might have chosen F for another action; don't discard their whole layout.
 	for action: String in saved:
-		if not conflict(action, saved[action]).is_empty():
-			for key: String in defaults:
-				InputMap.action_erase_events(key)
-				for event: InputEvent in defaults[key]:
-					InputMap.action_add_event(key, event)
-			return
-		assign(action, saved[action])
+		if conflict(action, saved[action]).is_empty():
+			assign(action, saved[action])
+	for action: String in ACTIONS:
+		if not InputMap.action_get_events(action).is_empty():
+			continue
+		for event: InputEvent in defaults[action]:
+			if conflict(action, event_code(event)).is_empty():
+				InputMap.action_add_event(action, event)
+		if InputMap.action_get_events(action).is_empty():
+			for code: int in AVAILABLE_FALLBACKS.get(action, []):
+				if conflict(action, code).is_empty():
+					assign(action, code)
+					break
 
 
 func restore_defaults(config: ConfigFile) -> void:

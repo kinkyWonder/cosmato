@@ -33,6 +33,14 @@ func touch_tap(touch: Control, button: String, finger: int) -> void:
 	await frames(2)
 
 
+func screen_edge(touch: Control, button: String, finger: int, pressed: bool) -> void:
+	var event := InputEventScreenTouch.new()
+	event.index = finger
+	event.position = touch.get_global_transform() * touch.centers[button]
+	event.pressed = pressed
+	touch.get_viewport().push_input(event, true)
+
+
 func aim(player: Player, at: Vector3) -> void:
 	var direction := player.camera.global_position.direction_to(at)
 	player.look_pitch = asin(direction.y)
@@ -64,11 +72,13 @@ func run() -> void:
 	other.global_position = Vector3(1.05, 0.03, 4)
 	other.net_position = other.global_position
 	game.local_player = host
+	game.ui.enter_game()
 	game.inventory.add_player(1, 0)
 	game.inventory.enter(host)
 	host.input_enabled = true
 	touch.set_state(true, false)
 	await frames(9)
+	expect(not touch.drag_available and touch.button_at(touch.centers.drag) != "drag", "drag hides before anyone is incapacitated")
 
 	var inv: Node = game.inventory
 	var id: int = inv.place_item(Vector3(0, 0.18, 3.2), Catalog.Kind.PISTOL)
@@ -129,12 +139,19 @@ func run() -> void:
 	var at: Vector3 = game.arena._current_frame(2, other)[Limbs.Part.TORSO].origin
 	aim(host, at)
 	expect(int(game.arena.aimed_drag_target(host).get("id", 0)) == 2, "mobile aims at downed pilot")
-	touch._touch_began(6, point)
+	await frames(5)
+	expect(touch.drag_available and touch.button_at(touch.centers.drag) == "drag", "living downed pilot reveals dedicated drag control")
+	screen_edge(touch, "interact", 6, true)
 	await frames(3)
-	expect(host.carrying_pilot, "holding interaction requests targeted drag")
-	touch._touch_ended(6)
-	await frames(3)
-	expect(not host.carrying_pilot, "releasing interaction lets go")
+	expect(not host.carrying_pilot, "generic touch interaction never starts a drag")
+	screen_edge(touch, "interact", 6, false)
+	screen_edge(touch, "drag", 7, true)
+	await frames(4)
+	expect(host.carrying_pilot, "contextual touch drag captures the targeted pilot")
+	expect(touch.button_at(touch.centers.drag) == "drag", "drag control remains active during carry")
+	screen_edge(touch, "drag", 7, false)
+	await frames(4)
+	expect(not host.carrying_pilot, "releasing the contextual control lets go")
 	expect(not touch.centers.has("pickup") and not touch.centers.has("reload"), "legacy duplicate buttons removed")
 	expect(touch.centers.sprint.x > touch.stick_home.x, "sprint moved to the right of joystick centre")
 
@@ -155,6 +172,21 @@ func run() -> void:
 	expect(host.traversal == Move.Mode.NONE, "jump touch gets up again")
 
 	await create_timer(0.65).timeout
+	aim(host, host.global_position + Vector3(3.0, 1.0, -5.0))
+	screen_edge(touch, "quick_throw", 8, true)
+	await frames(3)
+	screen_edge(touch, "quick_throw", 8, false)
+	await frames(3)
+	expect(game.arena.has_active_charge(1), "dedicated phone control takes the same quick-throw path as G")
+
+	# Seed an authoritative carry to isolate the decline edge, without keeping
+	# an unrelated second ragdoll simulation running during this input test.
+	host.posture = Player.Posture.RAGDOLL
+	game.arena.drags[2] = {"target": 1, "carrier_life": other.arena_life}
+	screen_edge(touch, "interact", 12, true)
+	game._physics_process(0.0)
+	screen_edge(touch, "interact", 12, false)
+	expect(not game.arena.drags.has(2), "a carried pilot can decline with phone interaction")
 	game._leave_room()
 	game.queue_free()
 	await process_frame

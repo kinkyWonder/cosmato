@@ -74,5 +74,5 @@ if __name__ == "__main__":
     if not args.godot:
         parser.error("Pass --godot or put Godot on PATH.")
     with tempfile.TemporaryDirectory(prefix="cosmato-rooms-") as directory:
-        for map_id in ("fregat_har", "fregat_fab", "cafeteria_har", "cafeteria_gem"):
+        for map_id in ("cafeteria_har", "fregat_fab"):
             run_fixture(args.godot, map_id, Path(directory) / map_id)

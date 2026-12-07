@@ -101,8 +101,10 @@ func send_roster(peer_id: int) -> void:
 	receive_score.rpc_id(peer_id, score)
 	for id in damage_books:
 		var book := damage_books[id]
-		if book.blood_loss > 0.0 or book.damaged():
-			receive_vitals.rpc_id(peer_id, id, book.life, book.blood_loss, book.encoded_severity())
+		var pilot := _pilot(id)
+		if pilot and (book.blood_loss > 0.0 or book.damaged() or pilot.sealed_stump_mask != 0 or pilot.punctures.treated_through > 0):
+			receive_vitals.rpc_id(peer_id, id, book.life, book.blood_loss, book.encoded_severity(),
+				pilot.sealed_stump_mask, pilot.punctures.treated_through)
 		if book.critical:
 			critical_state.rpc_id(peer_id, id, book.life, book.critical_headshot, book.critical_age)
 			if book.critical_ground_age >= 0.0:
@@ -829,7 +831,22 @@ func _book(peer_id: int, pilot: Player) -> Damage:
 
 
 func _bleed_rate(pilot: Player) -> float:
-	return Damage.bleed_rate(pilot.limb_mask, pilot.punctures.entries.size())
+	return pilot.active_bleed_rate()
+
+
+func complete_medkit(peer_id: int) -> bool:
+	if not multiplayer.is_server():
+		return false
+	var pilot := _pilot(peer_id)
+	if not pilot or not pilot.can_use_items() or pilot.critical or _bleed_rate(pilot) <= 0.0:
+		return false
+	var book := _book(peer_id, pilot)
+	if book.critical:
+		return false
+	pilot.apply_medkit_wounds(pilot.limb_mask, pilot.punctures.latest_id)
+	book.bleeding_attacker_seat = -1
+	_send_vitals(peer_id, book)
+	return true
 
 
 func _remember_bleeder(peer_id: int, pilot: Player, book: Damage, attacker_id: int, before: float) -> void:
@@ -884,16 +901,21 @@ func _bleed(delta: float) -> void:
 
 func _send_vitals(peer_id: int, book: Damage) -> void:
 	book.sent_loss = book.blood_loss
-	receive_vitals.rpc(peer_id, book.life, book.blood_loss, book.encoded_severity())
+	var pilot := _pilot(peer_id)
+	if pilot:
+		receive_vitals.rpc(peer_id, book.life, book.blood_loss, book.encoded_severity(),
+			pilot.sealed_stump_mask, pilot.punctures.treated_through)
 
 
 # Blood loss and per-part damage (severity in hundredths) for the body panel.
 @rpc("authority", "call_local", "reliable")
-func receive_vitals(peer_id: int, life: int, loss: float, severity := PackedByteArray()) -> void:
+func receive_vitals(peer_id: int, life: int, loss: float, severity := PackedByteArray(),
+		sealed_mask := 0, treated_id := 0) -> void:
 	var pilot := _pilot(peer_id)
 	if pilot and pilot.arena_life == life:
 		pilot.blood_loss = maxf(pilot.blood_loss, loss)
 		pilot.set_part_severity(severity)
+		pilot.apply_medkit_wounds(sealed_mask, treated_id)
 
 
 func _breaks_support(peer_id: int, pilot: Player, part: int) -> bool:

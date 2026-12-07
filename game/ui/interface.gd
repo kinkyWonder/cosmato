@@ -70,6 +70,8 @@ var room_scan_state := LanDiscovery.ScanState.SEARCHING
 var aim_dot: Panel
 var hotbar: HBoxContainer
 var ammo_gauge: AmmoGauge
+var healing_panel: PanelContainer
+var healing_bar: ProgressBar
 var score_panel: PanelContainer
 var score_names: Array[Label] = []
 var score_counts: Array[Label] = []
@@ -492,7 +494,7 @@ func _build_host_setup() -> void:
 
 
 func _selected_host_map() -> String:
-	return str(host_map.get_item_metadata(host_map.selected)) if host_map.selected >= 0 else "arena"
+	return str(host_map.get_item_metadata(host_map.selected)) if host_map.selected >= 0 else Maps.DEFAULT
 
 
 func _update_host_capacity() -> void:
@@ -502,6 +504,18 @@ func _update_host_capacity() -> void:
 	for count in range(2, limit + 1):
 		host_capacity.add_item(str(count), count)
 	host_capacity.select(mini(capacity, limit) - 2)
+
+
+func set_host_defaults(selected_map: String, capacity: int, unlimited: bool) -> void:
+	var chosen := selected_map if Maps.has_map(selected_map) else Maps.DEFAULT
+	for index in range(host_map.item_count):
+		if host_map.get_item_metadata(index) == chosen:
+			host_map.select(index)
+			break
+	_update_host_capacity()
+	var limit := int(Maps.CAPACITIES[chosen])
+	host_capacity.select(clampi(capacity, 2, limit) - 2)
+	host_unlimited.set_pressed_no_signal(unlimited)
 
 
 func _open_host_setup() -> void:
@@ -582,6 +596,40 @@ func _build_hud() -> void:
 	ammo_gauge.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	set_magazines(-1, PackedInt32Array(), 1)
 	_build_score()
+	_build_healing()
+
+
+func _build_healing() -> void:
+	healing_panel = PanelContainer.new()
+	healing_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	healing_panel.add_theme_stylebox_override("panel", _style(INK, BORDER))
+	hud.add_child(healing_panel)
+	healing_panel.set_anchors_preset(Control.PRESET_CENTER)
+	healing_panel.offset_left = -103.0
+	healing_panel.offset_right = 103.0
+	healing_panel.offset_top = 54.0
+	var column := VBoxContainer.new()
+	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	healing_panel.add_child(column)
+	var caption := _label(column, "Перевязка", 15)
+	caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	healing_bar = ProgressBar.new()
+	healing_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	healing_bar.max_value = 1.0
+	healing_bar.step = 0.0
+	healing_bar.show_percentage = false
+	healing_bar.custom_minimum_size.y = 7.0
+	healing_bar.add_theme_stylebox_override("background", _style(PANEL, BORDER))
+	healing_bar.add_theme_stylebox_override("fill", _style(ACCENT, ACCENT))
+	column.add_child(healing_bar)
+	healing_panel.hide()
+
+
+func set_healing(active: bool, progress: float) -> void:
+	healing_panel.visible = active
+	if active:
+		healing_bar.value = progress
 
 
 func _build_score() -> void:
@@ -763,11 +811,11 @@ func set_inventory(slots: PackedInt32Array, selected: int, rounds: PackedInt32Ar
 	for index in range(slot_panels.size()):
 		slot_panels[index].add_theme_stylebox_override(
 			"panel", active_slot_style if index == selected else inactive_slot_style)
-		var dynamite := slots[index] == Catalog.Kind.DYNAMITE
+		var medkit := slots[index] == Catalog.Kind.MEDKIT
 		var firearm := Catalog.is_firearm(slots[index])
 		slot_icons[index].set_kind(slots[index])
 		slot_icons[index].visible = slots[index] != 0
-		slot_counts[index].visible = dynamite or firearm
+		slot_counts[index].visible = medkit or firearm
 		slot_counts[index].text = "—" if rounds[index] < 0 else str(rounds[index])
 	if mobile and selected >= 0 and selected < slots.size():
 		touch.set_item(slots[selected])

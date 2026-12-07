@@ -4,6 +4,7 @@ const MIN_SIZE := 0.65
 const MAX_SIZE := 1.65
 const LABELS := {
 	"stick": "Джойстик", "fire": "Огонь", "interact": "Взаимодействие",
+	"drag": "Тащить пилота", "quick_throw": "Быстрый бросок динамита",
 	"aim": "Прицеливание", "jump": "Прыжок", "crouch": "Присед", "drop": "Выбросить",
 	"sprint": "Бег", "pause": "Пауза", "chat": "Кнопка чата", "view": "Смена вида",
 	"hotbar": "Слоты", "status": "Ранения", "chat_panel": "Окно чата",

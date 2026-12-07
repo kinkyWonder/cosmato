@@ -12,7 +12,7 @@ const PORT := 7001
 const PROBE := "roomlink/2?"
 const RESPONSE := "roomlink/2"
 # Bump only when the RPC/spawn schema or other wire data becomes incompatible.
-const GAMEPLAY_PROTOCOL := "13"
+const GAMEPLAY_PROTOCOL := "14"
 const PROTOCOL_SEPARATOR := "+net."
 const EXPIRY_MS := 3600
 const SCAN_SECONDS := 1.0
@@ -20,7 +20,7 @@ const FALLBACK_BROADCAST := "255.255.255.255"
 
 var player_count := 1
 var max_players := 2
-var map_id := "arena"
+var map_id := Maps.DEFAULT
 var room_name := ""
 var rooms: Dictionary = {}
 
@@ -81,7 +81,7 @@ func _set_scan_state(value: int) -> void:
 	scan_state_changed.emit(value)
 
 
-func start_host(capacity := 2, selected_map := "arena") -> Error:
+func start_host(capacity := 2, selected_map := Maps.DEFAULT) -> Error:
 	stop()
 	var result := listener.bind(PORT, "0.0.0.0")
 	if result != OK:
@@ -103,7 +103,7 @@ func stop() -> void:
 	host_id = ""
 	player_count = 1
 	max_players = 2
-	map_id = "arena"
+	map_id = Maps.DEFAULT
 	browsing = false
 	probe_remaining = 0.0
 	scan_remaining = 0.0
@@ -235,7 +235,7 @@ func _receive_room(text: String, address: String, now: int) -> bool:
 		return false
 	var seats := int(fields[2])
 	var capacity := 2
-	var selected_map := "arena"
+	var selected_map := Maps.DEFAULT
 	if fields.size() == 6:
 		if not fields[4].is_valid_int() or not Maps.has_map(fields[5]):
 			return false

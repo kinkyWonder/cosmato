@@ -199,10 +199,12 @@ static func vision_dim(loss: float) -> float:
 	return VISION_LIMIT * (1.0 - exp(-maxf(0.0, loss - VISION_ONSET) / VISION_SCALE))
 
 
-static func bleed_rate(mask: int, punctures: int) -> float:
+static func bleed_rate(mask: int, punctures: int, sealed_mask := 0) -> float:
 	var rate := float(punctures) * PUNCTURE_BLEED
 	for limb in range(Limbs.COUNT):
-		rate += float(STUMP_BLEED[Limbs.loss(mask, limb)])
+		var state := Limbs.loss(mask, limb)
+		if state != Limbs.loss(sealed_mask, limb):
+			rate += float(STUMP_BLEED[state])
 	return rate
 
 

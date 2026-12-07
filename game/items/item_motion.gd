@@ -21,6 +21,14 @@ static func carry(kind: int, phase: int, age: float, hand: int, stride: float,
 		aim := 0.0, kick := 0.0, lowered := 0.0, twist := 1.0) -> Transform3D:
 	var side := 1.0 if hand == 1 else -1.0
 	var weight := Catalog.carry_weight(phase, age)
+	if kind == Catalog.Kind.MEDKIT and phase == Catalog.Phase.HEAL:
+		var reveal := smoothstep(0.0, 0.42, age)
+		var pulse := sin((age - 0.45) * TAU * 1.15) * smoothstep(0.42, 0.85, age) \
+			* (1.0 - smoothstep(Catalog.MEDKIT_TIME - 0.30, Catalog.MEDKIT_TIME, age))
+		var at := Vector3(0.15 * side, -0.26, -0.42).lerp(
+			Vector3(0.065 * side, -0.17, -0.42), reveal)
+		at += Vector3(pulse * 0.027 * side, pulse * 0.016, absf(pulse) * -0.02)
+		return Transform3D(Basis.from_euler(Vector3(-0.2 * reveal, 0.15 * side, pulse * 0.5 * side)), at)
 	var up := Vector3(Catalog.HIP.x * side, Catalog.HIP.y, Catalog.HIP.z)
 	if kind == Catalog.Kind.DYNAMITE:
 		if phase >= Catalog.Phase.THROW_WINDUP:
@@ -101,6 +109,15 @@ static func show_held_charge(item: Node3D, phase: int, age: float) -> void:
 	Charge.update_fuse(bundle, remaining)
 
 
+static func show_medkit(item: Node3D, phase: int, age: float) -> void:
+	var wrap := item.get_node_or_null("Wrap") as Node3D
+	var case := item.get_node_or_null("Case") as Node3D
+	if wrap and case:
+		wrap.visible = phase == Catalog.Phase.HEAL and age >= 0.42
+		case.visible = not wrap.visible
+		wrap.rotation.y = clampf(age, 0.0, Catalog.MEDKIT_TIME) * 1.1
+
+
 static func kick_at(age: float) -> float:
 	if age < 0.039:
 		return Catalog.eased(age / 0.039)
@@ -115,6 +132,10 @@ static func arm_targets(pose: Transform3D, kind: int, hand: int,
 	var side := 1.0 if hand == 1 else -1.0
 	if kind == Catalog.Kind.DYNAMITE:
 		return [pose * Vector3(0.102 * side, -0.057, 0.086), pose.origin]
+	if kind == Catalog.Kind.MEDKIT:
+		var wrap := sin(age * TAU * 1.15) * smoothstep(0.3, 0.75, age) if phase == Catalog.Phase.HEAL else 0.0
+		return [pose * Vector3(0.030 * side, -0.028, 0.028),
+			pose * Vector3((-0.076 + wrap * 0.030) * side, 0.010 + wrap * 0.026, -0.008)]
 	var automatic := kind == Catalog.Kind.AUTOMATIC
 	var rest := AUTO_SUPPORT_GRIP if automatic else SUPPORT_GRIP
 	var support := Vector3(rest.x * side, rest.y, rest.z)

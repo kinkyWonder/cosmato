@@ -18,7 +18,7 @@ config/custom_user_dir_name.windows="Godot/app_userdata/Room Link"
 config/custom_user_dir_name.macos="Godot/app_userdata/Room Link"
 ; Keep Android's original package-private directory resolution.
 config/use_custom_user_dir.android=false
-config/version="0.15.0-alpha.13"
+config/version="0.15.0-alpha.14"
 run/main_scene="res://game/session/main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/quit_on_go_back=false
@@ -97,7 +97,7 @@ inventory_next={
 }
 inventory_pickup={
 "deadzone": 0.2,
-"events": [Object(InputEventKey,"physical_keycode":69)]
+"events": [Object(InputEventKey,"physical_keycode":70)]
 }
 inventory_drop={
 "deadzone": 0.2,
@@ -109,7 +109,7 @@ quick_throw={
 }
 drag_body={
 "deadzone": 0.2,
-"events": [Object(InputEventKey,"physical_keycode":72)]
+"events": [Object(InputEventKey,"physical_keycode":69)]
 }
 
 chat_open={

@@ -2,6 +2,7 @@ extends SceneTree
 
 const Limbs := preload("res://game/player/pilot_limbs.gd")
 const Player := preload("res://game/player/player.gd")
+const Controls := preload("res://game/ui/room_controls.gd")
 const Main := preload("res://game/session/main.tscn")
 
 var failures := 0
@@ -22,14 +23,40 @@ func tick(count: int) -> void:
 		await physics_frame
 
 
-func action(pressed: bool) -> InputEventAction:
-	var event := InputEventAction.new()
-	event.action = &"drag_body"
+func key(code: int, pressed: bool) -> InputEventKey:
+	var event := InputEventKey.new()
+	event.physical_keycode = code
 	event.pressed = pressed
 	return event
 
 
+func binding_check() -> void:
+	var controller := Controls.new()
+	var config := ConfigFile.new()
+	config.set_value("bindings", "inventory_pickup", KEY_E)
+	config.set_value("bindings", "drag_body", KEY_H)
+	config.set_value("bindings", "jump", KEY_F)
+	controller.load_bindings(config)
+	expect(key(KEY_E, true).is_action_pressed("drag_body")
+		and key(KEY_F, true).is_action_pressed("jump")
+		and key(KEY_T, true).is_action_pressed("inventory_pickup"),
+		"old E/H defaults migrate, intentional custom F survives and pickup gets a fallback")
+	config.set_value("bindings", "jump", KEY_SPACE)
+	config.set_value("bindings", "inventory_pickup", KEY_E)
+	config.set_value("bindings", "drag_body", KEY_H)
+	controller.load_bindings(config)
+	expect(key(KEY_E, true).is_action_pressed("inventory_pickup")
+		and key(KEY_H, true).is_action_pressed("drag_body"),
+		"subsequent deliberate E/H customs are not treated as legacy defaults")
+	controller.restore_defaults(config)
+	expect(key(KEY_E, true).is_action_pressed("drag_body")
+		and key(KEY_F, true).is_action_pressed("inventory_pickup")
+		and not key(KEY_H, true).is_action_pressed("drag_body"),
+		"default bindings are E drag and F pickup")
+
+
 func run() -> void:
+	binding_check()
 	var game := Main.instantiate()
 	root.add_child(game)
 	await process_frame
@@ -43,6 +70,9 @@ func run() -> void:
 		game.players.add_child(pilot)
 		arena.track_spawn(pilot)
 	game.local_player = host
+	game.ui.enter_game()
+	game.inventory.add_player(1, 0)
+	game.inventory.enter(host)
 	host.input_enabled = true
 	host.global_position = Vector3(0, 0.03, 4)
 	guest.global_position = Vector3(1.05, 0.03, 4)
@@ -88,10 +118,11 @@ func run() -> void:
 	arena._request_drag(2, guest.arena_life, true, 0)
 	expect(not host.carrying_pilot, "carried pilot can decline")
 
-	game._unhandled_input(action(true))
+	Input.parse_input_event(key(KEY_E, true))
 	await tick(4)
 	expect(host.carrying_pilot, "desktop action is resolved on the physics tick")
-	game._input(action(false))
+	Input.parse_input_event(key(KEY_E, false))
+	await tick(2)
 	expect(not host.carrying_pilot and not arena.pending_drags.has(1), "desktop release clears immediately in input dispatcher")
 
 	# Hold before adding the wall to verify that the pose is not teleported:
@@ -117,6 +148,11 @@ func run() -> void:
 	expect(arena.aimed_drag_target(host).is_empty(), "wall blocks close-look assistance")
 	arena._request_drag(1, host.arena_life, true, 2)
 	expect(not host.carrying_pilot and not arena.pending_drags.has(1), "host cannot grab an adjacent body through the wall")
+
+	game._leave_room()
+	game.queue_free()
+	await process_frame
+	await process_frame
 
 	if failures == 0:
 		print("COSMATO_DRAG_CHECKS_OK")
