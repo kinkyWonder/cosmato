@@ -116,8 +116,8 @@ func present_item(kind: int, view: Transform3D, hand: int, visible_item: bool, w
 		var arm_basis := ItemMotion.aim_down(elbow - shoulder, torso.global_basis.x)
 		var elbow_basis := ItemMotion.aim_down(wrist - elbow, torso.global_basis.x)
 		var grip: Node3D = elbows[side].get_node("Hand")
-		arms[side].global_basis = arms[side].global_basis.slerp(arm_basis, weight).orthonormalized()
-		elbows[side].global_basis = elbows[side].global_basis.slerp(elbow_basis, weight).orthonormalized()
+		arms[side].global_basis = arms[side].global_basis.orthonormalized().slerp(arm_basis.orthonormalized(), weight).orthonormalized()
+		elbows[side].global_basis = elbows[side].global_basis.orthonormalized().slerp(elbow_basis.orthonormalized(), weight).orthonormalized()
 		grip.global_basis = grip.global_basis.orthonormalized().slerp(grip_basis, weight).orthonormalized()
 
 
