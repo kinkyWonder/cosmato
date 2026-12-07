@@ -10,6 +10,9 @@ const Projectile := preload("res://game/arena/arena_projectile.gd")
 const Motion := preload("res://game/items/item_motion.gd")
 const DropScene := preload("res://game/items/dropped_item.tscn")
 const Drop := preload("res://game/items/dropped_item.gd")
+const RoomSound := preload("res://game/audio/room_sound.gd")
+# A predicted shot waits this long for the host's report before it is dropped.
+const PREDICTION_WINDOW_MS := 700
 const SLOT_COUNT := 3
 const PICKUP_REACH := 2.0
 const DROP_REACH := 0.75
@@ -42,6 +45,9 @@ var departure: Array[Dictionary] = []
 var clearance := SphereShape3D.new()
 var local_actions: Array[Vector2i] = []
 var requested_actions: Array[Dictionary] = []
+# Shots this guest already played locally, oldest first: {time, fired}.
+var predicted_shots: Array[Dictionary] = []
+var predicted_cooldown := 0.0
 
 
 func _ready() -> void:
@@ -118,6 +124,7 @@ func stop() -> void:
 	local_player = null
 	local_actions.clear()
 	requested_actions.clear()
+	predicted_shots.clear()
 	departure.clear()
 	inventories.clear()
 	equipment.clear()
@@ -147,6 +154,7 @@ func handle_input(event: InputEvent) -> bool:
 		return true
 	if event.is_action_pressed("inventory_throw"):
 		local_actions.append(Vector2i(Action.USE, selected_slot))
+		_predict_shot()
 		return true
 	if event.is_action_pressed("inventory_pickup"):
 		local_actions.append(Vector2i(Action.PICKUP, selected_slot))
@@ -165,6 +173,7 @@ func _select(slot: int) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	predicted_cooldown = maxf(0.0, predicted_cooldown - delta)
 	if not multiplayer.has_multiplayer_peer():
 		return
 	_flush_input()
@@ -201,8 +210,7 @@ func cancel_controls() -> void:
 
 
 func _submit(action: int, slot: int, id: int) -> void:
-	var look := Vector2(local_player.view_yaw + local_player.shot_turn.x,
-		local_player.view_pitch + local_player.shot_turn.y)
+	var look := local_player.aim_look()
 	if multiplayer.is_server():
 		_apply_action(1, local_player.arena_life, action, slot, id, look)
 	else:
@@ -211,9 +219,9 @@ func _submit(action: int, slot: int, id: int) -> void:
 
 
 func _aimed_item() -> int:
-	var camera := local_player.camera
-	var start := camera.global_position
-	var ray := PhysicsRayQueryParameters3D.create(start, start - camera.global_basis.z * PICKUP_REACH, WORLD_AND_ITEMS)
+	var aim := local_player.interaction_ray()
+	var start: Vector3 = aim[0]
+	var ray := PhysicsRayQueryParameters3D.create(start, start + Vector3(aim[1]) * PICKUP_REACH, WORLD_AND_ITEMS)
 	var result := get_world_3d().direct_space_state.intersect_ray(ray)
 	var target := result.get("collider") as Drop
 	return target.item_id if target else 0
@@ -337,11 +345,7 @@ func _fire(peer_id: int, pilot: Player, state: Dictionary, look: Vector2) -> voi
 	var basis := Basis.from_euler(Vector3(clampf(look.y, -Player.MAX_PITCH, Player.MAX_PITCH),
 		wrapf(look.x, -PI, PI), 0.0))
 	var eye := pilot.shot_eye()
-	var side := 1.0 if pilot.firing_hand() == 1 else -1.0
-	var grip := Vector3(Catalog.HIP.x * side, Catalog.HIP.y, Catalog.HIP.z)
-	if state.aim:
-		grip = Motion.SIGHT
-	var muzzle := eye + basis * (grip + Catalog.MUZZLE)
+	var muzzle := muzzle_at(pilot, basis, state.aim)
 	var entry := items[int(state.id)]
 	state.cooldown = Catalog.FIRE_INTERVAL
 	if int(entry.ammo) <= 0:
@@ -353,14 +357,75 @@ func _fire(peer_id: int, pilot: Player, state: Dictionary, look: Vector2) -> voi
 	pistol_report.rpc(peer_id, pilot.arena_life, hit.muzzle, hit.direction, true, hit.surface)
 
 
+static func muzzle_at(pilot: Player, basis: Basis, aim: bool) -> Vector3:
+	var side := 1.0 if pilot.firing_hand() == 1 else -1.0
+	var grip := Vector3(Catalog.HIP.x * side, Catalog.HIP.y, Catalog.HIP.z)
+	if aim:
+		grip = Motion.SIGHT
+	return pilot.shot_eye() + basis * (grip + Catalog.MUZZLE)
+
+
 @rpc("authority", "call_local", "reliable")
 func pistol_report(peer_id: int, life: int, muzzle: Vector3, direction: Vector3, fired: bool, surface: Dictionary) -> void:
 	var pilot := _pilot(peer_id)
-	if pilot and pilot.arena_life == life and fired:
-		pilot.pistol_kick()
-	FX.shot(arena.effects, muzzle, direction, fired)
+	# A guest already played its own shot when the button went down.
+	var predicted := peer_id == multiplayer.get_unique_id() and _take_prediction(fired)
+	if not predicted:
+		if pilot and pilot.arena_life == life and fired:
+			pilot.pistol_kick()
+		_shot_cues(pilot, muzzle, direction, fired)
 	if not surface.is_empty():
 		FX.surface(arena.effects, surface.position, surface.normal)
+		RoomSound.play("hit_wall", surface.position)
+
+
+func _shot_cues(pilot: Player, muzzle: Vector3, direction: Vector3, fired: bool) -> void:
+	FX.shot(arena.effects, muzzle, direction, fired)
+	RoomSound.play("gunshot" if fired else "dry_fire", muzzle, 0.0, pilot == local_player)
+	if fired and pilot:
+		var floor_at := pilot.arena_position() + Vector3.RIGHT.rotated(Vector3.UP, pilot.net_yaw) * 0.45
+		get_tree().create_timer(randf_range(0.42, 0.62)).timeout.connect(func():
+			RoomSound.play("casing", floor_at + Vector3.UP * 0.02))
+
+
+# A guest plays its own shot at once, with the same checks the host makes,
+# and skips the host's report for it when it arrives.
+func _predict_shot() -> void:
+	if multiplayer.is_server() or not is_instance_valid(local_player) or not local_player.input_enabled:
+		return
+	var pilot := local_player
+	if pilot.held_kind != Catalog.Kind.PISTOL or pilot.held_phase != Catalog.Phase.READY \
+			or not pilot.can_hold(Catalog.Kind.PISTOL) or predicted_cooldown > 0.0:
+		return
+	if local_kinds[selected_slot] != Catalog.Kind.PISTOL:
+		return
+	if not (pilot.posture == Player.Posture.PRONE or pilot.net_grounded) or pilot.net_sprinting or pilot.net_speed > 3.78:
+		return
+	var fired := local_rounds[selected_slot] > 0
+	var look := pilot.aim_look()
+	var basis := Basis.from_euler(Vector3(clampf(look.y, -Player.MAX_PITCH, Player.MAX_PITCH), look.x, 0.0))
+	predicted_cooldown = Catalog.FIRE_INTERVAL
+	_expire_predictions()
+	predicted_shots.append({"time": Time.get_ticks_msec(), "fired": fired})
+	if fired:
+		pilot.pistol_kick()
+		local_rounds[selected_slot] -= 1
+	_shot_cues(pilot, muzzle_at(pilot, basis, pilot.held_aim), -basis.z, fired)
+
+
+func _take_prediction(fired: bool) -> bool:
+	_expire_predictions()
+	for index in range(predicted_shots.size()):
+		if predicted_shots[index].fired == fired:
+			predicted_shots.remove_at(index)
+			return true
+	return false
+
+
+func _expire_predictions() -> void:
+	var now := Time.get_ticks_msec()
+	while not predicted_shots.is_empty() and now - int(predicted_shots[0].time) > PREDICTION_WINDOW_MS:
+		predicted_shots.pop_front()
 
 
 
@@ -371,11 +436,18 @@ func _pickup(peer_id: int, pilot: Player, slots: PackedInt32Array, slot: int, id
 	if free < 0 or not item or not _can_reach(eyes, item):
 		return
 	world_items.erase(id)
+	item_sound.rpc("pickup", item.global_position)
 	# Deactivate immediately so a second pickup in the same tick sees the new owner.
 	item.queue_free()
 	slots[free] = id
 	inventories[peer_id] = slots
 	_send_slots(peer_id)
+
+
+@rpc("authority", "call_local", "reliable")
+func item_sound(cue: String, at: Vector3) -> void:
+	if cue in ["pickup", "item_drop", "throw"]:
+		RoomSound.play(cue, at)
 
 
 func _advance(peer_id: int, delta: float) -> void:
@@ -512,6 +584,13 @@ func magazine_ejected(place: Transform3D, motion: Vector3, rounds: int) -> void:
 	body.add_child(model)
 	body.set_meta("rounds", rounds)
 	body.add_to_group("ejected_magazines")
+	body.contact_monitor = true
+	body.max_contacts_reported = 2
+	var clacks := [0]
+	body.body_entered.connect(func(_other: Node):
+		if clacks[0] < 2 and body.linear_velocity.length() > 0.6:
+			RoomSound.play("mag_drop", body.global_position, -6.0 * clacks[0])
+			clacks[0] += 1)
 	arena.effects.add_child(body)
 	body.global_transform = place
 	body.linear_velocity = motion
@@ -526,6 +605,7 @@ func _release_item(peer_id: int, pilot: Player, state: Dictionary, slots: Packed
 	var at: Variant = _drop_position(pilot)
 	var heading := Vector3.FORWARD.rotated(Vector3.UP, pilot.net_yaw)
 	if at is Vector3 and _spawn_drop(state.id, at, heading * 1.15 + Vector3.UP * 0.34):
+		item_sound.rpc("throw", at)
 		slots[state.slot] = 0
 		inventories[peer_id] = slots
 		_send_slots(peer_id)

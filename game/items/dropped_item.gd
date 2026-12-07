@@ -2,6 +2,7 @@ extends RigidBody3D
 
 const Catalog := preload("res://game/items/item_catalog.gd")
 const Focus := preload("res://game/items/item_focus.gdshader")
+const RoomSound := preload("res://game/audio/room_sound.gd")
 
 @export var net_transform := Transform3D.IDENTITY
 
@@ -10,6 +11,8 @@ var kind := Catalog.Kind.NONE
 var start_motion := Vector3.ZERO
 var glow: ShaderMaterial
 var model: Node3D
+var last_height := 0.0
+var fall_speed := 0.0
 
 
 func _ready() -> void:
@@ -28,16 +31,32 @@ func _ready() -> void:
 	glow.shader = Focus
 	for child in model.find_children("*", "MeshInstance3D", true, false):
 		child.material_overlay = glow
+	last_height = global_position.y
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(0.15, 0.16, 0.254) if kind != Catalog.Kind.NONE else Vector3.ONE * 0.17
 	$Collision.shape = shape
 
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	if not freeze:
 		net_transform = transform
+		_track_fall(delta)
 
 
 func _process(delta: float) -> void:
 	if freeze:
 		transform = transform.interpolate_with(net_transform, 1.0 - exp(-22.0 * delta))
+		_track_fall(delta)
+
+
+# Every peer hears the item land from its own view of the motion.
+func _track_fall(delta: float) -> void:
+	if delta > 0.0:
+		var speed := (last_height - global_position.y) / delta
+		if speed > 0.3:
+			fall_speed = speed
+		else:
+			if fall_speed > 1.3:
+				RoomSound.play("item_drop", global_position, linear_to_db(clampf(fall_speed / 4.0, 0.4, 1.2)))
+			fall_speed = 0.0
+		last_height = global_position.y

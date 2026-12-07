@@ -11,6 +11,8 @@ signal sensitivity_changed(value: float)
 signal fov_changed(value: float)
 signal binding_changed(action: String, code: int)
 signal bindings_reset
+signal audio_changed(master: float, effects: float)
+signal third_person_changed(enabled: bool)
 
 const LanDiscovery := preload("res://game/network/lan_discovery.gd")
 const Catalog := preload("res://game/items/item_catalog.gd")
@@ -22,6 +24,8 @@ const RoomChatView := preload("res://game/ui/room_chat_view.gd")
 const Models := preload("res://game/player/models.gd")
 const AmmoGauge := preload("res://game/ui/ammo_gauge.gd")
 const ItemIcon := preload("res://game/ui/item_icon.gd")
+const BodyStatus := preload("res://game/ui/body_status.gd")
+const RoomSound := preload("res://game/audio/room_sound.gd")
 const TEXT := Color("#edeff0")
 const MUTED := Color("#aeb5b6")
 const ACCENT := Color("#a7bdb7")
@@ -73,6 +77,16 @@ var binding_action := ""
 var controls_hint: Label
 var menu_columns: BoxContainer
 var scroll_centers: Array[CenterContainer] = []
+var body_status: BodyStatus
+var audio_page: Control
+var master_slider: HSlider
+var effects_slider: HSlider
+var master_value: Label
+var effects_value: Label
+var third_person_toggle: CheckButton
+var loading_layer: Control
+var loading_bar: ProgressBar
+var loading_text: Label
 
 
 func _ready() -> void:
@@ -80,6 +94,7 @@ func _ready() -> void:
 	_build_hud()
 	_build_overlay()
 	_build_settings()
+	_build_loading()
 	_choose_color(0)
 	set_rooms([])
 	show_menu()
@@ -166,6 +181,7 @@ func show_pause(paused: bool) -> void:
 	overlay.visible = paused
 	aim_dot.visible = not paused
 	hotbar.visible = not paused
+	body_status.visible = not paused
 	ammo_gauge.visible = not paused and ammo_gauge.magazine_count() > 0
 
 
@@ -350,6 +366,10 @@ func _build_hud() -> void:
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	chat_view = RoomChatView.new()
 	hud.add_child(chat_view)
+	body_status = BodyStatus.new()
+	hud.add_child(body_status)
+	body_status.resized.connect(_place_status)
+	_place_status.call_deferred()
 	aim_dot = Panel.new()
 	aim_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var dot_style := StyleBoxFlat.new()
@@ -369,6 +389,22 @@ func _build_hud() -> void:
 	ammo_gauge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	ammo_gauge.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	set_magazines(-1, PackedInt32Array())
+
+
+# The body panel takes the top-left corner; the chat starts right below it.
+func _place_status() -> void:
+	var corner := status_corner()
+	body_status.position = corner
+	chat_view.position = Vector2(corner.x, corner.y + body_status.size.y + 10.0)
+
+
+func status_corner() -> Vector2:
+	return Vector2(20, 20)
+
+
+func set_body_expanded(value: bool) -> void:
+	body_status.set_expanded(value)
+	_place_status()
 
 
 func set_magazines(loaded: int, spares: PackedInt32Array) -> void:
@@ -472,6 +508,9 @@ func _build_settings() -> void:
 	_button(categories, "Видео").pressed.connect(func():
 		settings_categories.hide()
 		video_page.show())
+	_button(categories, "Звук").pressed.connect(func():
+		settings_categories.hide()
+		audio_page.show())
 	_button(categories, "Назад").pressed.connect(_close_settings)
 
 	var video := _card(center, 440)
@@ -493,6 +532,26 @@ func _build_settings() -> void:
 		fov_changed.emit(value))
 	video.add_child(fov_slider)
 	_label(video, "При прицеливании обзор сужается на 9°.", 14, MUTED)
+	third_person_toggle = CheckButton.new()
+	third_person_toggle.text = "Вид от третьего лица"
+	third_person_toggle.add_theme_font_size_override("font_size", 16)
+	third_person_toggle.toggled.connect(func(enabled: bool): third_person_changed.emit(enabled))
+	video.add_child(third_person_toggle)
+
+	var audio := _card(center, 440)
+	audio_page = audio.get_parent()
+	_label(audio, "Звук", 32)
+	var master := _slider_row_audio(audio, "Общая громкость")
+	master_slider = master[0]
+	master_value = master[1]
+	var effects := _slider_row_audio(audio, "Эффекты")
+	effects_slider = effects[0]
+	effects_value = effects[1]
+	for slider: HSlider in [master_slider, effects_slider]:
+		slider.value_changed.connect(func(_value: float):
+			_show_audio_values()
+			audio_changed.emit(master_slider.value, effects_slider.value))
+	_button(audio, "Назад").pressed.connect(_show_settings_categories)
 	_button(video, "Назад").pressed.connect(_show_settings_categories)
 
 	var menu := _card(center, 440)
@@ -560,6 +619,7 @@ func _show_settings_categories() -> void:
 	_cancel_binding()
 	controls_page.hide()
 	video_page.hide()
+	audio_page.hide()
 	settings_categories.show()
 
 
@@ -581,7 +641,7 @@ func handle_settings_input(event: InputEvent) -> bool:
 	if binding_action.is_empty():
 		if not event.is_action_pressed("ui_cancel"):
 			return false
-		if controls_page.visible or video_page.visible:
+		if controls_page.visible or video_page.visible or audio_page.visible:
 			_show_settings_categories()
 		else:
 			_close_settings()
@@ -615,12 +675,85 @@ func refresh_bindings() -> void:
 	for index in range(slot_keys.size()):
 		slot_keys[index].text = Controls.binding_text("inventory_slot_%d" % (index + 1))
 		slot_keys[index].tooltip_text = slot_keys[index].text
-	controls_hint.text = "%s — слоты   /   %s — действие с предметом\n%s — прицел   /   %s — перезарядка" % [
+	if third_person_toggle:
+		set_third_person(third_person_toggle.button_pressed)
+	controls_hint.text = "%s — слоты   /   %s — действие с предметом\n%s — прицел   /   %s — перезарядка\n%s — вид от 3-го лица   /   %s — состояние тела" % [
 		" · ".join([Controls.binding_text("inventory_slot_1"), Controls.binding_text("inventory_slot_2"),
 			Controls.binding_text("inventory_slot_3")]),
 		Controls.binding_text("inventory_throw"), Controls.binding_text("weapon_aim"),
-		Controls.binding_text("weapon_reload"),
+		Controls.binding_text("weapon_reload"), Controls.binding_text("camera_toggle"),
+		Controls.binding_text("body_status"),
 	]
+
+
+func set_audio(master: float, effects: float) -> void:
+	master_slider.set_value_no_signal(master)
+	effects_slider.set_value_no_signal(effects)
+	_show_audio_values()
+
+
+func _show_audio_values() -> void:
+	master_value.text = "%d%%" % roundi(master_slider.value * 100.0)
+	effects_value.text = "%d%%" % roundi(effects_slider.value * 100.0)
+
+
+func set_third_person(enabled: bool) -> void:
+	third_person_toggle.set_pressed_no_signal(enabled)
+	third_person_toggle.text = "Вид от третьего лица (%s)" % Controls.binding_text("camera_toggle")
+
+
+func _slider_row_audio(parent: Container, caption: String) -> Array:
+	var row := HBoxContainer.new()
+	parent.add_child(row)
+	_label(row, caption, 16, MUTED).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var value := _label(row, "100%", 16, ACCENT)
+	var slider := HSlider.new()
+	slider.min_value = 0.0
+	slider.max_value = 1.0
+	slider.step = 0.05
+	slider.value = 1.0
+	slider.custom_minimum_size.y = 30.0
+	parent.add_child(slider)
+	return [slider, value]
+
+
+func _build_loading() -> void:
+	loading_layer = _layer()
+	_shade(loading_layer, Color("#121314"))
+	var center := CenterContainer.new()
+	loading_layer.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var column := VBoxContainer.new()
+	column.custom_minimum_size.x = 320
+	column.add_theme_constant_override("separation", 12)
+	center.add_child(column)
+	_label(column, "Подготовка комнаты", 26)
+	loading_text = _label(column, "", 15, MUTED)
+	loading_bar = ProgressBar.new()
+	loading_bar.min_value = 0.0
+	loading_bar.max_value = 1.0
+	loading_bar.show_percentage = false
+	loading_bar.custom_minimum_size.y = 10.0
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = ACCENT
+	fill.set_corner_radius_all(4)
+	var back := StyleBoxFlat.new()
+	back.bg_color = INK
+	back.set_corner_radius_all(4)
+	loading_bar.add_theme_stylebox_override("fill", fill)
+	loading_bar.add_theme_stylebox_override("background", back)
+	column.add_child(loading_bar)
+	loading_layer.hide()
+
+
+func show_loading(fraction: float, text: String) -> void:
+	loading_layer.show()
+	loading_bar.value = fraction
+	loading_text.text = text
+
+
+func hide_loading() -> void:
+	loading_layer.hide()
 
 
 func set_fov(value: float) -> void:
@@ -701,6 +834,7 @@ func _button(parent: Container, value: String, primary := false) -> Button:
 	button.add_theme_stylebox_override("hover_pressed", _style(Color("#bbcec8"), ACCENT))
 	button.add_theme_stylebox_override("focus", _style(Color.TRANSPARENT, ACCENT))
 	button.add_theme_stylebox_override("disabled", _style(PANEL, BORDER))
+	button.pressed.connect(func(): RoomSound.ui_click())
 	parent.add_child(button)
 	return button
 

@@ -3,6 +3,7 @@ extends RigidBody3D
 signal burned_out(charge: RigidBody3D)
 
 const Models := preload("res://game/player/models.gd")
+const RoomSound := preload("res://game/audio/room_sound.gd")
 const FUSE_SECONDS := 3.0
 const RED := Color("#b83c38")
 const WRAP := Color("#462c2b")
@@ -16,6 +17,9 @@ var bundle: Node3D
 var spark: MeshInstance3D
 var fuse_players: AudioStreamPlayer3D
 var touched_world := false
+var contacts_before := 0
+var impact_speed := 0.0
+var last_bounce := 0
 
 
 func _ready() -> void:
@@ -34,20 +38,23 @@ func _ready() -> void:
 	glow.light_energy = 0.46
 	glow.omni_range = 1.25
 	spark.add_child(glow)
-	fuse_players = AudioStreamPlayer3D.new()
-	fuse_players.stream = _fuse_sound()
-	fuse_players.volume_db = -13
-	fuse_players.max_distance = 13.0
-	add_child(fuse_players)
-	if DisplayServer.get_name() != "headless":
-		fuse_players.play()
+	fuse_players = RoomSound.loop(self, "fuse")
+	fuse_players.play()
 
 
 func _physics_process(delta: float) -> void:
 	if freeze or remaining <= 0.0:
 		return
 	net_transform = transform
-	if not touched_world and get_contact_count() > 0:
+	var contacts := get_contact_count()
+	if contacts > 0 and contacts_before == 0 and linear_velocity.length() > 0.0:
+		var power := clampf((impact_speed - 0.8) / 6.0, 0.0, 1.0)
+		if power > 0.0 and Time.get_ticks_msec() - last_bounce > 90:
+			last_bounce = Time.get_ticks_msec()
+			bounced.rpc(power)
+	contacts_before = contacts
+	impact_speed = linear_velocity.length()
+	if not touched_world and contacts > 0:
 		touched_world = true
 		linear_damp = 2.5
 		angular_damp = 5.5
@@ -106,21 +113,6 @@ static func update_fuse(model: Node3D, remaining_seconds: float) -> void:
 	tip.position.z = -0.165 - length_left
 
 
-static func _fuse_sound() -> AudioStreamWAV:
-	var sample := AudioStreamWAV.new()
-	sample.mix_rate = 22050
-	sample.format = AudioStreamWAV.FORMAT_16_BITS
-	var bytes := PackedByteArray()
-	bytes.resize(4400 * 2)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 8505
-	var last := 0.0
-	for i in range(4400):
-		var noise := rng.randf_range(-1.0, 1.0)
-		var hiss := (noise - last) * (0.17 + 0.10 * sin(float(i) * 0.043) ** 2)
-		last = noise
-		bytes.encode_s16(i * 2, int(hiss * 32767))
-	sample.data = bytes
-	sample.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	sample.loop_end = 4400
-	return sample
+@rpc("authority", "call_local", "unreliable")
+func bounced(power: float) -> void:
+	RoomSound.play("charge_bounce", global_position, linear_to_db(maxf(0.05, power)))

@@ -9,6 +9,8 @@ const Controls := preload("res://game/ui/room_controls.gd")
 const SETTINGS_PATH := "user://settings.cfg"
 const PORT := 7000
 const JOIN_TIMEOUT := 9.0
+const RoomSound := preload("res://game/audio/room_sound.gd")
+const Prewarm := preload("res://game/session/effect_prewarm.gd")
 
 enum Session { MENU, HOST, JOINING, GUEST }
 
@@ -33,9 +35,18 @@ var join_remaining := 0.0
 var guest_color := 0
 var guest_ears := false
 var discovery := LanDiscovery.new()
+var sound := RoomSound.new()
+var master_volume := 1.0
+var effects_volume := 1.0
+var third_person := false
+var body_expanded := false
+var loading := false
+var prewarm: Prewarm
 
 
 func _ready() -> void:
+	sound.name = "Sound"
+	add_child(sound)
 	spawner.spawn_function = _make_player
 	spawner.spawned.connect(_on_player_spawned)
 	multiplayer.connected_to_server.connect(_request_spawn)
@@ -55,6 +66,8 @@ func _ready() -> void:
 	ui.fov_changed.connect(_set_fov)
 	ui.binding_changed.connect(_save_binding)
 	ui.bindings_reset.connect(_reset_bindings)
+	ui.audio_changed.connect(_set_audio)
+	ui.third_person_changed.connect(_set_third_person)
 	ui.chat_view.submitted.connect(_send_chat)
 	chat.history_received.connect(ui.chat_view.replace_history)
 	chat.message_received.connect(ui.chat_view.show_message)
@@ -68,7 +81,11 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	if is_instance_valid(local_player):
-		ui.show_sight(local_player.sight_weight > 0.54 or local_player.critical)
+		ui.show_sight((local_player.sight_weight > 0.54 and not local_player.third_person) or local_player.critical)
+		ui.body_status.present(local_player)
+		sound.set_concussion(local_player.blast_feedback.impairment if local_player.blast_feedback else 0.0)
+	else:
+		sound.set_concussion(0.0)
 	if session == Session.HOST:
 		discovery.occupied = not multiplayer.get_peers().is_empty()
 	elif session == Session.JOINING:
@@ -103,6 +120,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.is_action_pressed("chat_open"):
 			get_viewport().set_input_as_handled()
 			_set_chat_open(true)
+		elif event.is_action_pressed("camera_toggle"):
+			get_viewport().set_input_as_handled()
+			_set_third_person(not third_person)
+		elif event.is_action_pressed("body_status"):
+			get_viewport().set_input_as_handled()
+			_set_body_expanded(not body_expanded)
 		elif inventory.handle_input(event):
 			get_viewport().set_input_as_handled()
 
@@ -250,9 +273,33 @@ func _enter_game(player: Node) -> void:
 	local_player = player
 	local_player.mouse_sensitivity = sensitivity
 	local_player.set_base_fov(field_of_view)
+	local_player.set_third_person(third_person)
 	inventory.enter(player)
 	ui.enter_game()
 	_set_paused(false)
+	if not Prewarm.done and not is_instance_valid(prewarm):
+		_start_prewarm()
+
+
+# The first session in this process draws every effect once behind the
+# loading screen; input stays off until the shaders are ready.
+func _start_prewarm() -> void:
+	loading = true
+	_update_player_input()
+	prewarm = Prewarm.new()
+	prewarm.name = "Prewarm"
+	add_child(prewarm)
+	prewarm.progressed.connect(ui.show_loading)
+	prewarm.finished.connect(_finish_prewarm)
+	ui.show_loading(0.0, "Подготовка эффектов")
+	prewarm.start(get_viewport().get_camera_3d())
+
+
+func _finish_prewarm() -> void:
+	loading = false
+	ui.hide_loading()
+	if is_instance_valid(local_player):
+		_update_player_input()
 
 
 func _leave_room(message := "") -> void:
@@ -261,6 +308,9 @@ func _leave_room(message := "") -> void:
 		multiplayer.multiplayer_peer.close()
 		multiplayer.multiplayer_peer = null
 	local_player = null
+	if is_instance_valid(prewarm):
+		prewarm.queue_free()
+		_finish_prewarm()
 	inventory.stop()
 	arena.clear()
 	room.set_cover(PackedVector3Array())
@@ -305,7 +355,7 @@ func _set_chat_open(value: bool) -> void:
 
 
 func _update_player_input() -> void:
-	var playable := not paused and not chat_open
+	var playable := not paused and not chat_open and not loading
 	local_player.input_enabled = playable
 	if not playable:
 		inventory.cancel_controls()
@@ -327,10 +377,53 @@ func _load_settings() -> void:
 		var fov: Variant = settings.get_value("video", "field_of_view", Player.DEFAULT_FOV)
 		if (fov is float or fov is int) and is_finite(float(fov)):
 			field_of_view = clampf(roundf(float(fov)), Player.MIN_FOV, Player.MAX_FOV)
+		# Configs before v0.15.0-alpha.5 have no audio or view keys; use defaults.
+		master_volume = _stored_float("audio", "master_volume", 1.0, 0.0, 1.0)
+		effects_volume = _stored_float("audio", "effects_volume", 1.0, 0.0, 1.0)
+		var view: Variant = settings.get_value("video", "third_person", false)
+		third_person = view is bool and view
+		var panel: Variant = settings.get_value("hud", "body_expanded", false)
+		body_expanded = panel is bool and panel
 	controls.load_bindings(settings)
+	RoomSound.set_volumes(master_volume, effects_volume)
+	ui.set_audio(master_volume, effects_volume)
+	ui.set_third_person(third_person)
+	ui.set_body_expanded(body_expanded)
 	ui.refresh_bindings()
 	ui.set_sensitivity(sensitivity)
 	ui.set_fov(field_of_view)
+
+
+func _stored_float(section: String, key: String, fallback: float, low: float, high: float) -> float:
+	var stored: Variant = settings.get_value(section, key, fallback)
+	if (stored is float or stored is int) and is_finite(float(stored)):
+		return clampf(float(stored), low, high)
+	return fallback
+
+
+func _set_audio(master: float, effects: float) -> void:
+	master_volume = clampf(master, 0.0, 1.0)
+	effects_volume = clampf(effects, 0.0, 1.0)
+	RoomSound.set_volumes(master_volume, effects_volume)
+	settings.set_value("audio", "master_volume", snappedf(master_volume, 0.05))
+	settings.set_value("audio", "effects_volume", snappedf(effects_volume, 0.05))
+	_save_settings()
+
+
+func _set_third_person(enabled: bool) -> void:
+	third_person = enabled
+	if is_instance_valid(local_player):
+		local_player.set_third_person(enabled)
+	ui.set_third_person(enabled)
+	settings.set_value("video", "third_person", enabled)
+	_save_settings()
+
+
+func _set_body_expanded(enabled: bool) -> void:
+	body_expanded = enabled
+	ui.set_body_expanded(enabled)
+	settings.set_value("hud", "body_expanded", enabled)
+	_save_settings()
 
 
 func _set_sensitivity(value: float) -> void:

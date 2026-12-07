@@ -17,6 +17,7 @@ const Projectile := preload("res://game/arena/arena_projectile.gd")
 const Blood := preload("res://game/arena/arena_blood.gd")
 const Damage := preload("res://game/player/pilot_damage.gd")
 const Prone := preload("res://game/player/pilot_prone.gd")
+const RoomSound := preload("res://game/audio/room_sound.gd")
 const BODY_INTERVAL := 0.05
 const BLOOD_INTERVAL := 0.26
 
@@ -76,8 +77,8 @@ func send_roster(peer_id: int) -> void:
 	receive_roster.rpc_id(peer_id, states, bodies, blood.marks.values(), punctures)
 	for id in damage_books:
 		var book := damage_books[id]
-		if book.blood_loss > 0.0:
-			receive_vitals.rpc_id(peer_id, id, book.life, book.blood_loss)
+		if book.blood_loss > 0.0 or book.damaged():
+			receive_vitals.rpc_id(peer_id, id, book.life, book.blood_loss, book.encoded_severity())
 		if book.critical:
 			critical_state.rpc_id(peer_id, id, book.life)
 
@@ -314,6 +315,8 @@ func _make_charge(data: Dictionary) -> Node:
 @rpc("authority", "call_local", "reliable")
 func throw_feedback(peer_id: int) -> void:
 	var pilot := _pilot(peer_id)
+	if pilot:
+		RoomSound.play("throw", pilot.shot_eye() - Vector3.UP * 0.3)
 	if pilot and pilot.is_multiplayer_authority():
 		pilot.throw_recoil = 1.0
 
@@ -371,6 +374,8 @@ func _detonate(body: RigidBody3D) -> void:
 		if critical:
 			_make_critical(peer_id, pilot, book)
 		apply_hit(pilot, point, impulse, contacts, shock, critical or Wave.damage_at(distance) * body_open >= 2.4, echo)
+		if not parts.is_empty():
+			_send_vitals(peer_id, book)
 	charge.queue_free()
 
 
@@ -414,6 +419,7 @@ func _blast_losses(book: Damage, mask: int, parts: Array[Dictionary]) -> Array[D
 @rpc("authority", "call_local", "reliable")
 func play_blast(point: Vector3) -> void:
 	Effects.explosion(effects, point, WAVE_RADIUS)
+	RoomSound.play("explosion", point)
 
 
 func fire_point(shooter: Player, eye: Vector3, muzzle: Vector3, aim: Vector3, profile: Dictionary) -> Dictionary:
@@ -465,6 +471,7 @@ func _point_impact(hit: Dictionary, profile: Dictionary, distance: float) -> voi
 		"inner": hit.inner, "exit": hit.exit, "outer": hit.outer, "result": hit.result,
 		"energy": hit.energy, "remaining": hit.remaining, "direction": direction}
 	point_damage.rpc(peer, victim.arena_life, record, impulse)
+	_send_vitals(peer, book)
 
 
 # The part found by the shot trace accumulates damage. A limb segment may give
@@ -538,15 +545,21 @@ func _bleed(delta: float) -> void:
 			continue
 		book.blood_loss += rate * delta
 		if book.blood_loss - book.sent_loss >= 0.5:
-			book.sent_loss = book.blood_loss
-			receive_vitals.rpc(peer_id, book.life, book.blood_loss)
+			_send_vitals(peer_id, book)
 
 
+func _send_vitals(peer_id: int, book: Damage) -> void:
+	book.sent_loss = book.blood_loss
+	receive_vitals.rpc(peer_id, book.life, book.blood_loss, book.encoded_severity())
+
+
+# Blood loss and per-part damage (severity in hundredths) for the body panel.
 @rpc("authority", "call_local", "reliable")
-func receive_vitals(peer_id: int, life: int, loss: float) -> void:
+func receive_vitals(peer_id: int, life: int, loss: float, severity := PackedByteArray()) -> void:
 	var pilot := _pilot(peer_id)
 	if pilot and pilot.arena_life == life:
 		pilot.blood_loss = maxf(pilot.blood_loss, loss)
+		pilot.set_part_severity(severity)
 
 
 func _breaks_support(peer_id: int, pilot: Player, part: int) -> bool:
@@ -571,6 +584,10 @@ func point_damage(peer_id: int, life: int, record: Dictionary, impulse: Vector3)
 	if victim and victim.arena_life == life:
 		victim.punctures.record(record, victim.pose.parts)
 		victim.point_flinch(impulse)
+		var part := int(record.get("part", Limbs.Part.TORSO))
+		var at: Vector3 = victim.pose.parts[part].global_transform * Vector3(record.get("entry", Vector3.ZERO))
+		RoomSound.play("hit_body", at)
+		victim.hurt_sound()
 
 
 

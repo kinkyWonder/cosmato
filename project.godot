@@ -11,7 +11,7 @@ config_version=5
 [application]
 
 config/name="Room Link"
-config/version="0.15.0-alpha.4"
+config/version="0.15.0-alpha.5"
 run/main_scene="res://game/session/main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 
@@ -112,6 +112,19 @@ weapon_reload={
 "deadzone": 0.2,
 "events": [Object(InputEventKey,"physical_keycode":82)]
 }
+camera_toggle={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"physical_keycode":86)]
+}
+body_status={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"physical_keycode":4194306)]
+}
+
+[audio]
+
+driver/output_latency=15
+driver/output_latency.android=30
 
 [physics]
 
@@ -122,3 +135,4 @@ weapon_reload={
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 anti_aliasing/quality/msaa_3d=2
+shader_compiler/shader_cache/enabled=true
