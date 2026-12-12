@@ -1,6 +1,7 @@
 extends Node3D
 
 signal local_hit_confirmed
+signal audible_decoy(at: Vector3, radius: float, source_id: int)
 
 signal respawned(peer_id: int)
 
@@ -8,6 +9,7 @@ const Relay := preload("res://game/arena/relay.gd")
 const Player := preload("res://game/player/player.gd")
 const Limbs := preload("res://game/player/pilot_limbs.gd")
 const Charge := preload("res://game/arena/arena_charge.gd")
+const Pattern := preload("res://game/arena/charge_pattern.gd")
 const ChargeScene := preload("res://game/arena/arena_charge.tscn")
 const Catalog := preload("res://game/items/item_catalog.gd")
 const ItemMotion := preload("res://game/items/item_motion.gd")
@@ -130,6 +132,9 @@ func send_roster(peer_id: int) -> void:
 	receive_roster.rpc_id(peer_id, states, bodies, blood.marks.values(), punctures)
 	receive_score.rpc_id(peer_id, score)
 	relay.send_state(peer_id)
+	for node in effects.get_children():
+		if node is Pattern and not node.is_queued_for_deletion():
+			show_pattern.rpc_id(peer_id, node.source, node.effect, node.points, node.age)
 	for carrier_id in drags:
 		var record := drags[carrier_id]
 		drag_state.rpc_id(peer_id, carrier_id, int(record.carrier_life),
@@ -453,7 +458,7 @@ func release_charge(peer_id: int, release: Dictionary, lit_for: float, thrown: b
 	if release.is_empty() or has_active_charge(peer_id):
 		return false
 	var launched: bool = thrown and release.clear
-	effect = Charge.Effect.PULSE if impulse_only else clampi(effect, 0, Charge.Effect.LIFT)
+	effect = Charge.Effect.PULSE if impulse_only else clampi(effect, 0, Charge.Effect.size() - 1)
 	var charge := charge_spawner.spawn({"id": next_charge, "owner": peer_id, "pose": release.pose,
 		"motion": release.motion if launched else Vector3.ZERO, "impulse_only": impulse_only, "effect": effect,
 		"remaining": maxf(0.01, Charge.FUSE_SECONDS - lit_for)}) as Charge
@@ -469,7 +474,7 @@ func _make_charge(data: Dictionary) -> Node:
 	charge.name = "Charge%d" % data.id
 	charge.owner_id = data.owner
 	charge.impulse_only = bool(data.get("impulse_only", false))
-	charge.effect = clampi(int(data.get("effect", 0)), 0, Charge.Effect.LIFT) as Charge.Effect
+	charge.effect = clampi(int(data.get("effect", 0)), 0, Charge.Effect.size() - 1) as Charge.Effect
 	charge.transform = data.pose
 	charge.remaining = data.remaining
 	charge.net_transform = charge.transform
@@ -529,6 +534,19 @@ func show_orb(point: Vector3, effect: int, radius: float) -> void:
 	RoomSound.play("pulse_ready", point, -1.5)
 
 
+@rpc("authority", "call_local", "reliable")
+func show_pattern(source_id: int, kind: int, points: PackedVector3Array, age: float) -> void:
+	if kind not in [Charge.Effect.ECHO, Charge.Effect.BLOOM] or points.is_empty() \
+			or points.size() > Pattern.STEPS or not is_finite(age) or age < 0.0 or age >= Pattern.WARD_TIME:
+		return
+	for point in points:
+		if not point.is_finite():
+			return
+	var pattern := Pattern.new()
+	effects.add_child(pattern)
+	pattern.begin(self, source_id, kind, points, age)
+
+
 func _detonate(body: RigidBody3D) -> void:
 	var charge := body as Charge
 	var owner_id := charge.owner_id
@@ -538,7 +556,12 @@ func _detonate(body: RigidBody3D) -> void:
 	var point := charge.global_position
 	var origin := point + Vector3.UP * 0.07
 	var space := get_world_3d().direct_space_state
-	if charge.effect >= Charge.Effect.VORTEX:
+	if charge.effect in [Charge.Effect.ECHO, Charge.Effect.BLOOM]:
+		var points := Pattern.path_for(space, origin, rng.randf_range(-PI, PI), charge.effect == Charge.Effect.ECHO)
+		show_pattern.rpc(owner_id, charge.effect, points, 0.0)
+		charge.queue_free()
+		return
+	if charge.effect in [Charge.Effect.VORTEX, Charge.Effect.LIFT]:
 		_emit_orb(point, charge.effect)
 		charge.queue_free()
 		return

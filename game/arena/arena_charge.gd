@@ -13,15 +13,17 @@ const WRAP := Color("#462c2b")
 @export var settled_pose := Transform3D.IDENTITY
 
 var owner_id := 0
-enum Effect { SPARK, PULSE, VORTEX, LIFT }
-const LABELS := ["Искра", "Импульс", "Вихрь", "Трамплин"]
+enum Effect { SPARK, PULSE, VORTEX, LIFT, ECHO, BLOOM }
+const LABELS := ["Искра", "Импульс", "Вихрь", "Трамплин", "Эхо", "Роса"]
 const INFO := [
 	"Классическая осколочная граната.",
 	"Разбрасывает пилотов с усиленным толчком.",
 	"Стягивает всех к центру. Не наносит урона.",
 	"Подбрасывает пилотов, в том числе тебя. Без урона.",
+	"Имитирует бег по окружению. Обмануть можно и ботов. Последний шаг выдаст ловушку.",
+	"Останови кровотечение за 1,65 с внутри круга. Он действует 5 с и помогает даже соперникам.",
 ]
-const TINT := [Color("#ff806d"), Color("#70e4d6"), Color("#bb9bff"), Color("#ffc368")]
+const TINT := [Color("#ff806d"), Color("#70e4d6"), Color("#bb9bff"), Color("#ffc368"), Color("#ff8bd6"), Color("#96f79e")]
 var effect := Effect.SPARK
 var impulse_only := false
 var bundle: Node3D
@@ -101,7 +103,13 @@ static func build_bundle(impulse := false, style := Effect.SPARK) -> Node3D:
 		var tint: Color = TINT[style]
 		Models.sphere(model, 0.107, Vector3.ZERO, Color("#354360"))
 		Models.sphere(model, 0.075, Vector3(0, 0.035, -0.051), tint, true)
-		for index in 2:
+		if style == Effect.BLOOM:
+			for u in range(4):
+				var leaf := Models.sphere(model, .033, Vector3.ZERO, tint, true)
+				leaf.position = Vector3.UP.rotated(Vector3.FORWARD, u * PI * .5) * .082 + Vector3.FORWARD * .106
+				leaf.scale.y = 2.25
+				leaf.rotation.z = u * PI * .5
+		for index in (3 if style == Effect.ECHO else 2):
 			var ring := MeshInstance3D.new()
 			var hoop := TorusMesh.new()
 			hoop.inner_radius = 0.108
@@ -114,6 +122,13 @@ static func build_bundle(impulse := false, style := Effect.SPARK) -> Node3D:
 			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 			ring.material_override = mat
 			ring.rotation.x = index * PI * 0.5
+			if style == Effect.ECHO:
+				ring.rotation.x = -.3
+				ring.position.y = (index - 1) * .067
+				ring.scale *= 1.15 - absf(index - 1) * .32
+			elif style == Effect.BLOOM:
+				ring.rotation.x = PI * .5
+				ring.scale *= 1.2 - .15 * index
 			model.add_child(ring)
 		var pin := Node3D.new()
 		pin.name = "Wick"

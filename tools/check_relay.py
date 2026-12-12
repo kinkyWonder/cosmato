@@ -38,7 +38,7 @@ def check(godot: str, layout: str, marker: str = "") -> None:
             for role, worker, log in workers:
                 code = worker.wait(timeout=46)
                 output = log.read_text(encoding="utf-8", errors="replace")
-                if code or f"COSMATO_{marker}_ROOM_OK" not in output or "SCRIPT ERROR:" in output:
+                if code or f"COSMATO_{marker}_ROOM_OK" not in output or "ERROR:" in output:
                     raise RuntimeError(f"{layout} {role} failed {marker} checks ({code})")
         finally:
             for role, worker, log in workers:
@@ -65,3 +65,4 @@ if __name__ == "__main__":
     if not args.orbit_only:
         for profile in ("desktop", "touch"):
             check(args.godot, profile)
+        check(args.godot, "desktop", "PATTERN")

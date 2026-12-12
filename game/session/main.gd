@@ -101,6 +101,7 @@ func _ready() -> void:
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.peer_connected.connect(_reserve_simulated_actors)
 	inventory.audible_shot.connect(bots.hear)
+	arena.audible_decoy.connect(bots.hear)
 	ui.host_requested.connect(_host_from_dialog)
 	ui.join_requested.connect(_join_room)
 	ui.direct_requested.connect(_join_direct)
