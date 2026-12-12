@@ -17,6 +17,11 @@ func expect(condition: bool, label: String) -> void:
 
 
 func run() -> void:
+	var previous := 0.0
+	for profile in [Shots.COMPACT, Shots.PISTOL, Shots.AUTOMATIC, Shots.HELIX, Shots.RIFLE]:
+		var ratio := Shots.damage_scale(23.0, profile.range)
+		expect(ratio > previous, "different series retain distinct proportions of their close damage")
+		previous = ratio
 	for profile in [Shots.PISTOL, Shots.AUTOMATIC]:
 		var last := INF
 		for distance in range(37):

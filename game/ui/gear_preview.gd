@@ -29,7 +29,7 @@ func _ready() -> void:
 	box.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	viewport.own_world_3d = true
 	viewport.transparent_bg = true
-	viewport.msaa_3d = Viewport.MSAA_2X
+	viewport.msaa_3d = Viewport.MSAA_2X if OS.has_feature("mobile") else Viewport.MSAA_4X
 	box.add_child(viewport)
 	viewport.add_child(turntable)
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
@@ -76,6 +76,11 @@ func show_item(kind: int, optic: int, charge: bool) -> void:
 		if not part.mesh or not part.visible:
 			continue
 		var local := turntable.global_transform.affine_inverse() * part.global_transform
+		var parent := part.get_parent()
+		while parent != turntable and parent.visible:
+			parent = parent.get_parent()
+		if parent != turntable:
+			continue
 		var extent := local * part.get_aabb()
 		bounds = extent if not bounds.has_volume() else bounds.merge(extent)
 	span = bounds.size

@@ -261,6 +261,16 @@ static func _magazine_seat(kind: int) -> Vector3:
 static func move_pistol_parts(item: Node3D, phase: int, age: float, hand: int, kick: float,
 		magazine := Catalog.MAG_LOADED | Catalog.MAG_HAD, kind := Catalog.Kind.PISTOL, shot_age := 999.0,
 		owns_mount := false) -> void:
+	_sample_parts(item, phase, age, hand, kick, magazine, kind, shot_age, owns_mount)
+	if kind == Catalog.Kind.PISTOL:
+		var dot := item.get_node_or_null("Collimator") as Node3D
+		if dot and dot.has_meta("slide_offset"):
+			var slide := item.get_node("Slide") as Node3D
+			dot.transform = slide.transform * Transform3D(dot.get_meta("slide_offset"))
+
+
+static func _sample_parts(item: Node3D, phase: int, age: float, hand: int, kick: float,
+		magazine: int, kind: int, shot_age: float, owns_mount: bool) -> void:
 	var clip := item.get_node_or_null("Magazine") as Node3D
 	var loose := item.get_node_or_null("LooseMagazine") as Node3D
 	var slide := item.get_node_or_null("Bolt" if kind == Catalog.Kind.RIFLE else "Slide") as Node3D

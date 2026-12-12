@@ -6,7 +6,7 @@ const LABELS := ["Низкое", "Среднее", "Высокое"]
 const DETAILS := [
 	"Без сглаживания и динамических теней. Для слабых устройств.",
 	"MSAA 2× и динамические тени. Баланс для телефона.",
-	"MSAA 4× и более детальные динамические тени. Для ПК или мощного телефона.",
+	"MSAA 4× и детальные тени. На ПК дополнительно рендер до 120%.",
 ]
 const SHADOW_GROUP := &"cosmato_quality_shadow"
 
@@ -21,6 +21,17 @@ static func default_for_phone(phone: bool) -> int:
 
 # Both the lobby's independent SubViewport and the world viewport need AA.
 # Keep the GL Compatibility renderer for older Windows hardware and Android.
+static func desktop_scale(size: Vector2) -> float:
+	# Keep text at native resolution. Cap the extra 3D work around 1440p,
+	# even when a window is moved to a different display during a round.
+	return clampf(sqrt(3686400.0 / maxf(1.0, size.x * size.y)), 1.0, 1.20)
+
+
+static func _resize(view: Viewport) -> void:
+	if view.get_meta(&"supersample", false):
+		view.scaling_3d_scale = desktop_scale(view.get_visible_rect().size)
+
+
 static func apply(level: int, game_view: Viewport, menu_view: SubViewport, tree: SceneTree, phone := false) -> void:
 	var p := normalize(level)
 	var msaa := Viewport.MSAA_DISABLED
@@ -38,7 +49,12 @@ static func apply(level: int, game_view: Viewport, menu_view: SubViewport, tree:
 	for viewport: Viewport in [game_view, menu_view]:
 		if not viewport:
 			continue
-		viewport.scaling_3d_scale = ratio
+		var supersample := not phone and p == Preset.HIGH
+		viewport.set_meta(&"supersample", supersample)
+		var resize := _resize.bind(viewport)
+		if not viewport.size_changed.is_connected(resize):
+			viewport.size_changed.connect(resize)
+		viewport.scaling_3d_scale = desktop_scale(viewport.get_visible_rect().size) if supersample else ratio
 		viewport.msaa_3d = msaa
 		viewport.positional_shadow_atlas_size = atlas
 		viewport.positional_shadow_atlas_16_bits = p != Preset.HIGH

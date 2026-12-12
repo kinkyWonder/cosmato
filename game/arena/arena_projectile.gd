@@ -7,12 +7,12 @@ enum Result { EMBEDDED, THROUGH }
 
 # Values describe only the room game's damage budget and animation response.
 # caliber scales the damage one round deposits in a body part.
-const AUTOMATIC := {"id": "automatic", "range": 36.0, "trace_range": 85.0, "energy": 1.15, "caliber": 1.25, "penetration": 0.47, "motion": 2.85}
-const COMPACT := {"id": "compact", "range": 29.0, "trace_range": 60.0, "energy": 0.80, "caliber": 0.85, "penetration": 0.33, "motion": 2.25}
-const PISTOL := {"id": "pistol", "range": 36.0, "trace_range": 65.0, "energy": 1.0, "caliber": 1.0, "penetration": 0.39, "motion": 2.45}
-const HELIX := {"id": "helix", "range": 36.0, "trace_range": 75.0, "energy": 1.16, "caliber": 1.12, "penetration": 0.0, "motion": 3.1}
-const WISP := {"id": "wisp", "range": 33.0, "trace_range": 60.0, "energy": 1.22, "caliber": 1.16, "penetration": 0.0, "motion": 2.0}
-const RIFLE := {"id": "rifle", "range": 36.0, "trace_range": 115.0, "energy": 1.0, "caliber": 1.0, "penetration": 0.39, "motion": 2.45}
+const AUTOMATIC := {"id": "automatic", "range": 34.0, "trace_range": 85.0, "energy": 1.15, "caliber": 1.25, "penetration": 0.47, "motion": 2.85}
+const COMPACT := {"id": "compact", "range": 24.0, "trace_range": 60.0, "energy": 0.80, "caliber": 0.85, "penetration": 0.33, "motion": 2.25}
+const PISTOL := {"id": "pistol", "range": 30.0, "trace_range": 65.0, "energy": 1.0, "caliber": 1.0, "penetration": 0.39, "motion": 2.45}
+const HELIX := {"id": "helix", "range": 40.0, "trace_range": 75.0, "energy": 1.16, "caliber": 1.12, "penetration": 0.0, "motion": 3.1}
+const WISP := {"id": "wisp", "range": 28.0, "trace_range": 60.0, "energy": 1.22, "caliber": 1.16, "penetration": 0.0, "motion": 2.0}
+const RIFLE := {"id": "rifle", "range": 59.0, "trace_range": 115.0, "energy": 1.0, "caliber": 1.0, "penetration": 0.39, "motion": 2.45}
 
 
 static func trace(space: PhysicsDirectSpaceState3D, targets: Array[Dictionary], eye: Vector3,

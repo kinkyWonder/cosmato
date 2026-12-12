@@ -42,16 +42,17 @@ static func tracer(parent: Node3D, from: Vector3, to: Vector3, reflected := fals
 	var direction := from.direction_to(to)
 	# The bright core reads on dim or busy maps; the translucent outer
 	# stroke adds contrast without a light per shot or bloom dependency.
-	var length := minf(distance, 1.65 if reflected else 4.0)
+	var length := minf(distance, 2.1 if reflected else 5.2)
 	var end := to - direction * (minf(0.32, (distance - length) * 0.5) if not reflected else 0.0)
 	var line := MeshInstance3D.new()
 	line.name = "Tracer"
-	var core := _tracer_mesh(line, length, 0.025 if reflected else 0.033,
-		Color(1.0, 0.78, 0.44, 0.58) if reflected else Color(1.0, 0.87, 0.61, 0.85))
+	var width := 1.0 + 0.54 * smoothstep(8.0, 32.0, distance)
+	var core := _tracer_mesh(line, length, width * (0.031 if reflected else 0.041),
+		Color(1.0, 0.78, 0.44, 0.58) if reflected else Color(1.0, 0.94, 0.71, 0.97))
 	var halo := MeshInstance3D.new()
 	halo.name = "Halo"
-	var soft := _tracer_mesh(halo, maxf(0.1, length * 0.94), 0.043 if reflected else 0.067,
-		Color(1.0, 0.42, 0.1, 0.12) if reflected else Color(1.0, 0.53, 0.15, 0.24))
+	var soft := _tracer_mesh(halo, maxf(0.1, length * 0.94), width * (0.059 if reflected else 0.089),
+		Color(1.0, 0.42, 0.1, 0.12) if reflected else Color(1.0, 0.53, 0.15, 0.34))
 	if tint.a > 0.0:
 		core.albedo_color = Color(tint.lightened(0.27), 0.97)
 		soft.albedo_color = Color(tint, 0.4)
@@ -59,7 +60,7 @@ static func tracer(parent: Node3D, from: Vector3, to: Vector3, reflected := fals
 	parent.add_child(line)
 	var up := Vector3.RIGHT if absf(direction.dot(Vector3.UP)) > 0.94 else Vector3.UP
 	line.global_transform = Transform3D(Basis.looking_at(direction, up), end - direction * length * 0.5)
-	var lifetime := 0.092 if reflected else 0.132
+	var lifetime := 0.115 if reflected else 0.164
 	var fade := line.create_tween().set_parallel(true)
 	fade.tween_property(core, "albedo_color:a", 0.0, lifetime).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
 	fade.tween_property(soft, "albedo_color:a", 0.0, lifetime * 0.85)

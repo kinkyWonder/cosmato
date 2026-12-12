@@ -469,6 +469,8 @@ func _apply_room_parameters(selected_map: String, capacity: int, unlimited: bool
 	inventory.infinite_magazines = unlimited
 	inventory.infinite_grenades = room_rules.infinite_grenades
 	inventory.mobile_fire = room_rules.mobile_fire
+	for pilot in players.get_children():
+		pilot.mobile_fire = room_rules.mobile_fire
 	inventory.regrow_limbs = room_rules.regrow_limbs
 	if ui.touch:
 		ui.touch.teammate_heal_allowed = room_rules.team_mode
@@ -630,6 +632,7 @@ func _make_player(data: Dictionary) -> Node:
 	var player := PlayerScene.instantiate()
 	var slot: int = data.slot
 	player.name = str(data.peer_id)
+	player.mobile_fire = room_rules.mobile_fire
 	player.color_id = data.color_id
 	player.headgear_id = clampi(int(data.get("headgear", 0)), 0, Models.HEADGEAR_COUNT - 1)
 	player.ears_enabled = player.headgear_id == 1

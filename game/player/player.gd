@@ -141,6 +141,7 @@ var traversal_stride := Vector3.ZERO
 var controlled_jump := false
 var stand_buffer := 0.0
 var sight_weight := 0.0
+var mobile_fire := false
 var lower_weight := 0.0
 var pistol_age := 10.0
 var last_shot_kind := Catalog.Kind.NONE
@@ -655,10 +656,16 @@ func _process(delta: float) -> void:
 	_update_wounds()
 
 
+# Hand animation stays punchy. Camera motion can be switched completely off;
+# host gameplay dispersion is independent of this comfort preference.
+static func shot_motion(kick: float, twist: float, sight: float, shake: float) -> Vector2:
+	return Vector2(twist * 0.0055, 0.023) * kick * lerpf(1.0, 0.46, sight) * minf(1.0, shake * 2.0)
+
+
 func _update_camera(delta: float) -> void:
 	var look_blend := 1.0 - exp(-27.0 * delta)
 	var kick := ItemMotion.kick_at(pistol_age) * shot_recoil
-	shot_turn = Vector2(pistol_twist * kick * 0.016, kick * 0.067)
+	shot_turn = shot_motion(kick, pistol_twist, sight_weight, camera_shake)
 	view_yaw = wrapf(lerp_angle(view_yaw, look_yaw, look_blend), -PI, PI)
 	view_pitch = lerpf(view_pitch, look_pitch, look_blend)
 
@@ -695,7 +702,7 @@ func _update_camera(delta: float) -> void:
 	var target_position := camera_origin + Vector3.UP * height + (sideways + shock_offset) * shake + _lean_offset(lean_axis)
 	var look_angles := Vector3(view_pitch + shot_turn.y, view_yaw + shot_turn.x, 0.0)
 	var camera_motion := Vector3(-landing_dip * 0.43 + throw_recoil * 0.025 + stagger.x * 0.45,
-		0.0, roll + stagger.y * 0.44 + pistol_twist * kick * 0.013)
+		0.0, roll + stagger.y * 0.44 + pistol_twist * kick * 0.005 * camera_shake)
 	var target_rotation := look_angles + shake * (camera_motion + blast_feedback.rotation_kick + _point_camera_kick())
 	target_rotation.z -= deg_to_rad(10.0) * lean_axis + deg_to_rad(4.0) * slide_weight * shake
 	if traversal != Traversal.Mode.NONE:
@@ -838,7 +845,8 @@ func _update_held(delta: float) -> void:
 	var show_item := can_present and held_phase != Catalog.Phase.EMPTY
 	var aiming := wants_item_sight() if camera else held_aim and net_grounded
 	sight_weight = move_toward(sight_weight, 1.0 if show_item and aiming else 0.0, delta / Catalog.aim_seconds(held_kind, held_optic))
-	lower_weight = lerpf(lower_weight, 1.0 if net_sprinting or not net_grounded else 0.0, 1.0 - exp(-17.0 * delta))
+	var stay_ready := mobile_fire and Catalog.is_firearm(held_kind)
+	lower_weight = lerpf(lower_weight, 1.0 if not stay_ready and (net_sprinting or not net_grounded) else 0.0, 1.0 - exp(-17.0 * delta))
 	var view := ItemMotion.carry(held_kind, held_phase, held_age, hand, sin(gait_phase) * gait_amount,
 		sight_weight, kick * shot_recoil * (1.0 if has_two_hands() else 1.25), lower_weight, pistol_twist, held_optic)
 	var weight := Catalog.carry_weight(held_phase, held_age)
@@ -1072,14 +1080,14 @@ func _display_prone(delta: float) -> void:
 	view_pitch = pitch
 	camera.fov = aimed_fov()
 	var kick := ItemMotion.kick_at(pistol_age) * shot_recoil
-	shot_turn = Vector2(pistol_twist * kick * 0.016, kick * 0.067)
+	shot_turn = shot_motion(kick, pistol_twist, sight_weight, camera_shake)
 	var eye := shot_eye()
 	var origin := pose.parts[Limbs.Part.HEAD].global_position
 	var query := PhysicsRayQueryParameters3D.create(origin, eye, 1)
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
 	if not hit.is_empty():
 		eye = hit.position + hit.normal * 0.045
-	var view := Basis.from_euler(Vector3(pitch + shot_turn.y, yaw + shot_turn.x, pistol_twist * kick * 0.013))
+	var view := Basis.from_euler(Vector3(pitch + shot_turn.y, yaw + shot_turn.x, pistol_twist * kick * 0.005 * camera_shake))
 	view_xform.origin = view_xform.origin.lerp(eye + view * blast_feedback.displacement * camera_shake, blend)
 	view_xform.basis = view_xform.basis.slerp(view * Basis.from_euler((blast_feedback.rotation_kick + _point_camera_kick()) * camera_shake), blend).orthonormalized()
 	_place_camera(delta)

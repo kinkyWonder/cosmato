@@ -187,6 +187,7 @@ func respawn(peer_id: int) -> void:
 	var state := equipment[peer_id]
 	_begin(peer_id, state, Catalog.Phase.EMPTY, 0, 0.0)
 	state.cooldown = 0.0
+	state.bloom = 0.0
 	_restore_loadout(peer_id, state)
 	_send_slots(peer_id)
 
@@ -654,28 +655,37 @@ func _fire(peer_id: int, pilot: Player, state: Dictionary, look: Vector2, shot_i
 		return
 	entry.ammo = int(entry.ammo) - 1
 	_send_slots(peer_id)
-	var direction := shot_direction(basis, kind, focused, shot_id, peer_id)
+	var bloom := float(state.get("bloom", 0.0))
+	var moving := not pilot.net_grounded or pilot.net_sprinting or pilot.net_speed > 3.78
+	var direction := shot_direction(basis, kind, focused, shot_id, peer_id, bloom, moving)
+	state.bloom = minf(1.0, bloom + (0.37 if Catalog.is_automatic(kind) else 0.32))
 	var hit: Dictionary = arena.fire_point(pilot, eye, muzzle, direction, _profile(kind), shot_id, pose_tick, peer_ticks)
 	pistol_report.rpc(peer_id, pilot.arena_life, shot_id, hit.muzzle, hit.direction, true, hit.surface, kind, hit.end)
 
 
-# Deterministic gameplay scatter for host and client. The rifle is deliberately
-# unreliable without its optic, and exact when aimed.
-static func shot_direction(basis: Basis, kind: int, aimed: bool, shot_id: int, peer_id: int) -> Vector3:
+# First focused shot is clean for precision series. Sustained volleys widen
+# progressively in a disc, not a square. Only the host owns bloom and motion.
+static func shot_direction(basis: Basis, kind: int, aimed: bool, shot_id: int, peer_id: int,
+		bloom := 0.0, moving := false) -> Vector3:
 	var direction := -basis.z
 	var spread := 0.0
+	var heat := clampf(bloom, 0.0, 1.0)
 	match kind:
-		Catalog.Kind.HELIX: spread = 0.0 if aimed else 0.029
-		Catalog.Kind.WISP: spread = 0.0 if aimed else 0.018
-		Catalog.Kind.AUTOMATIC: spread = 0.0 if aimed else 0.048
-		Catalog.Kind.COMPACT: spread = 0.021 if aimed else 0.052
-		Catalog.Kind.RIFLE: spread = 0.0 if aimed else 0.20
-	if spread == 0.0:
+		Catalog.Kind.HELIX: spread = (0.0 if aimed else 0.029) + heat * 0.011
+		Catalog.Kind.WISP: spread = (0.0 if aimed else 0.020) + heat * 0.013
+		Catalog.Kind.AUTOMATIC: spread = (0.0 if aimed else 0.044) + heat * 0.017
+		Catalog.Kind.COMPACT: spread = (0.014 if aimed else 0.048) + heat * 0.023
+		Catalog.Kind.RIFLE: spread = 0.0 if aimed else 0.198
+		Catalog.Kind.PISTOL: spread = 0.0 if aimed else 0.011
+	if moving:
+		spread = minf(0.23, spread * 1.28 + 0.012)
+	if is_zero_approx(spread):
 		return direction
 	var scatter := RandomNumberGenerator.new()
 	scatter.seed = shot_id * 65537 + peer_id
-	return (direction + basis.x * scatter.randf_range(-spread, spread)
-		+ basis.y * scatter.randf_range(-spread, spread)).normalized()
+	var angle := scatter.randf() * TAU
+	var radius := sqrt(scatter.randf()) * spread
+	return (direction + (basis.x * cos(angle) + basis.y * sin(angle)) * radius).normalized()
 
 
 static func _fire_basis(look: Vector2) -> Basis:
@@ -829,6 +839,7 @@ func _advance(peer_id: int, delta: float) -> void:
 		return
 	var state := equipment[peer_id]
 	state.cooldown = maxf(0.0, float(state.cooldown) - delta)
+	state.bloom = maxf(0.0, float(state.get("bloom", 0.0)) - 1.54 * delta)
 	state.focus_time = minf(1.0, float(state.get("focus_time", 0.0)) + delta) if state.aim else 0.0
 	if not pilot.can_use_items() and not _healing_while_carried(pilot):
 		if state.phase != Catalog.Phase.EMPTY:

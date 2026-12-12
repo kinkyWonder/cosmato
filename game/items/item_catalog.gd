@@ -210,7 +210,7 @@ static func shot_kick(kind: int) -> float:
 
 static func dot_at(kind: int) -> Vector3:
 	match kind:
-		Kind.RIFLE: return Vector3(0, 0.097, 0.022)
+		Kind.RIFLE: return Vector3(0, 0.097, -0.058)
 		Kind.PISTOL: return Vector3(0, 0.108, -0.07)
 		Kind.HELIX: return Vector3(0, 0.114, -0.109)
 		Kind.COMPACT: return Vector3(0, 0.099, -0.078)
@@ -353,7 +353,19 @@ static func _add_collimator(item: Node3D, kind: int) -> void:
 	unit.position = dot_at(kind)
 	item.add_child(unit)
 	var shell := Color("#2a394f")
+	# A painted plinth spans the actual gap between the cosmetic meshes.
+	# Each entry is local to the corresponding imported Orbit prop.
+	var seat: float = {Kind.PISTOL: 0.060, Kind.AUTOMATIC: 0.045, Kind.RIFLE: 0.039,
+		Kind.COMPACT: 0.041, Kind.HELIX: 0.048, Kind.WISP: 0.043}[kind]
 	var half := COLLIMATOR_APERTURE * 0.5
+	var top := unit.position.y - half.y - 0.010
+	var foot := Models.box(unit, Vector3(0.035, top - seat, 0.055),
+		Vector3(0, (top + seat) * 0.5 - unit.position.y, -0.006), shell)
+	foot.name = "Plinth"
+	Models.box(unit, Vector3(0.043, 0.0045, 0.060), Vector3(0, top - unit.position.y - 0.006, -0.006), Color("#67cbc6"))
+	if kind == Kind.PISTOL and item.has_node("Slide"):
+		var slide := item.get_node("Slide") as Node3D
+		unit.set_meta("slide_offset", slide.transform.affine_inverse() * unit.transform)
 	Models.box(unit, Vector3(0.060, 0.015, 0.066), Vector3(0, -half.y - 0.009, -0.007), shell)
 	Models.box(unit, Vector3(0.061, 0.006, 0.040), Vector3(0, half.y + 0.004, -0.004), shell)
 	for side in [-1, 1]:
