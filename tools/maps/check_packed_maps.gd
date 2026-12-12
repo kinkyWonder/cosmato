@@ -6,6 +6,8 @@ const MAPS := {
 	"cafeteria_har": "res://game/maps/cafeteria/cafeteria.tscn",
 	"zenith": "res://game/maps/drift/zenith.tscn",
 	"rift": "res://game/maps/drift/rift.tscn",
+	"parcel": "res://game/maps/outposts/parcel.tscn",
+	"lagoon": "res://game/maps/outposts/lagoon.tscn",
 }
 var failures := 0
 
@@ -55,6 +57,12 @@ func _check_equipment() -> void:
 		variant.free()
 	for sound in ["helix", "helix_far", "wisp", "wisp_far", "pulse_ready"]:
 		_check_dependencies("res://assets/sounds/" + sound + ".wav", {})
+	for sound in ["sole_deck", "sole_gravel", "sole_wood"]:
+		for variant in 3:
+			_check_dependencies("res://assets/sounds/%s_%d.wav" % [sound, variant], {})
+	_check_dependencies("res://assets/sounds/sole_slide.wav", {})
+	for script in ["game/arena/charge_pattern", "game/bots/bot_director", "game/bots/arena_routes", "game/bots/pilot_brain"]:
+		_check_dependencies("res://" + script + ".gd", {})
 	if failures == before:
 		print("PACKED_EQUIPMENT_OK")
 
@@ -77,6 +85,7 @@ func run() -> void:
 	for map_id: String in MAPS:
 		var before := failures
 		_check_dependencies(MAPS[map_id], {})
+		_check_dependencies("res://assets/outposts/" + map_id + ".jpg", {})
 		game.ui.host_requested.emit(0, map_id, 2, false)
 		await physics_frame
 		if game.session != 1 or game.map_id != map_id or not is_instance_valid(game.local_player):

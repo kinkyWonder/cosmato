@@ -110,6 +110,8 @@ def smoke(base, network, hit_diagnostics, round_rules=False):
         if round_rules:
             for fixture, marker in [("drift_checks.gd", "COSMATO_DRIFT_OK"),
                                     ("relay_checks.gd", "COSMATO_RELAY_OK"),
+                                    ("bot_routes_checks.gd", "COSMATO_BOT_ROUTES_OK"),
+                                    ("bot_checks.gd", "COSMATO_BOT_OK"),
                                     ("orbit_checks.gd", "COSMATO_ORBIT_OK"),
                                     ("cover_checks.gd", "ROOMLINK_COVER_CHECKS_OK"),
                                     ("injury_checks.gd", "ROOMLINK_INJURY_CHECK_OK"),
@@ -128,6 +130,7 @@ def smoke(base, network, hit_diagnostics, round_rules=False):
                                     ("inventory_room_rules_checks.gd", "ROOM_INVENTORY_RULES_OK"),
                                     ("distance_and_marks_checks.gd", "COSMATO_DISTANCE_AND_MARKS_OK"),
                                     ("footstep_checks.gd", "COSMATO_FOOTSTEPS_OK"),
+                                    ("stereo_checks.gd", "COSMATO_STEREO left="),
                                     ("match_blast_checks.gd", "COSMATO_MATCH_BLAST_OK"),
                                     ("shoulder_stance_checks.gd", "COSMATO_SHOULDER_STANCE_OK")]:
                 # A fixture may persist its own equipment/profile. Never leak
@@ -143,6 +146,7 @@ def smoke(base, network, hit_diagnostics, round_rules=False):
                                                       capture=True, timeout=40):
                     raise SystemExit(f"Solar Drift {layout} room did not reach completion")
             run([sys.executable, str(TOOLS / "check_relay.py"), "--godot", base[0]], timeout=180)
+            run([sys.executable, str(TOOLS / "check_bots.py"), "--godot", base[0]], timeout=120)
         if not network and not hit_diagnostics and not round_rules:
             return
         print("Checking direct PC to touch-preview connection on loopback (UDP 7000/7001).", flush=True)

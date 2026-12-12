@@ -52,6 +52,12 @@ func run() -> void:
 	expect(ui.selected_loadout.primary == K.HELIX and ui.selected_loadout.secondary == K.WISP, "gear persists")
 	for tag in ["zenith", "rift"]:
 		ui.host_button.pressed.emit()
+		# This is a timed solo equipment test even when the previous
+		# playtest left training bots enabled in the room defaults.
+		ui.host_mode.select(0)
+		ui.host_mode.item_selected.emit(0)
+		ui.host_bot_count.select(0)
+		ui.host_bot_count.item_selected.emit(0)
 		for i in ui.host_map.item_count:
 			if ui.host_map.get_item_metadata(i) == tag:
 				ui.host_map.select(i)
@@ -97,6 +103,13 @@ func run() -> void:
 		await frames(3)
 		expect(ui.deck.is_visible_in_tree() and ui.deck.stage.can_process(), "return and resume")
 	game.queue_free()
+	# --fixed-fps can finish hundreds of simulated frames between
+	# mixer callbacks. Give the real audio thread time to release voices.
+	await process_frame
+	var drain_by := Time.get_ticks_msec() + 260
+	while Time.get_ticks_msec() < drain_by:
+		OS.delay_msec(4)
+		await process_frame
 	await frames(3)
 	if not failures:
 		print("COSMATO_DRIFT_ROOM_OK ", "touch" if Controls.touch_active else "desktop")

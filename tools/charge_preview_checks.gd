@@ -29,7 +29,8 @@ func solid_at(at: Vector3, dimensions: Vector3) -> StaticBody3D:
 
 
 func run() -> void:
-	root.add_child(Sound.new())
+	var sound := Sound.new()
+	root.add_child(sound)
 	var preview := Preview.new()
 	root.add_child(preview)
 	var floor := solid_at(Vector3(0, -0.10, 0), Vector3(80, 0.20, 80))
@@ -83,6 +84,8 @@ func run() -> void:
 	charges.queue_free()
 	floor.queue_free()
 	preview.queue_free()
-	await create_timer(0.25).timeout
+	sound.stop_world()
+	sound.queue_free()
+	await create_timer(0.34).timeout
 	print("COSMATO_CHARGE_PREVIEW_OK" if failures == 0 else "COSMATO_CHARGE_PREVIEW_FAILED")
 	quit(0 if failures == 0 else 1)

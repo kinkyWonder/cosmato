@@ -52,7 +52,13 @@ func _run() -> void:
 						_expect(material.albedo_color.is_equal_approx(expected), "displayed rig uses the swatch's base color")
 			_expect(surface_count > 0, "currently displayed rig has a suit or skin")
 	game.queue_free()
-	await create_timer(.14).timeout  # Let the audio mixer release the last playbacks.
+	# --fixed-fps can finish hundreds of simulated frames between
+	# mixer callbacks. Give the real audio thread time to release voices.
+	await process_frame
+	var drain_by := Time.get_ticks_msec() + 260
+	while Time.get_ticks_msec() < drain_by:
+		OS.delay_msec(4)
+		await process_frame
 	await process_frame
 	if failures == 0:
 		print("GEAR_PALETTE_OK: both avatars, all twelve selections and all four direct button states")

@@ -153,6 +153,13 @@ func run() -> void:
 
 	game._leave_room()
 	game.queue_free()
+	# --fixed-fps can finish hundreds of simulated frames between
+	# mixer callbacks. Give the real audio thread time to release voices.
+	await process_frame
+	var drain_by := Time.get_ticks_msec() + 260
+	while Time.get_ticks_msec() < drain_by:
+		OS.delay_msec(4)
+		await process_frame
 	await process_frame
 	await process_frame
 

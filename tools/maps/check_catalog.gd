@@ -24,7 +24,7 @@ func ray(space: PhysicsDirectSpaceState3D, origin: Vector3, end: Vector3) -> Dic
 
 
 func run() -> void:
-	expect(Maps.LABELS.keys() == ["cafeteria_har", "zenith", "rift"], "all three playable maps")
+	expect(Maps.LABELS.keys() == ["cafeteria_har", "zenith", "rift", "parcel", "lagoon"], "all five playable maps")
 	expect(not Maps.has_map("arena") and not Maps.has_map("cafeteria_gem") and not Maps.has_map("fregat_har") and not Maps.has_map("fregat_fab"),
 		"retired maps cannot be selected in a match")
 	var shape := CapsuleShape3D.new()

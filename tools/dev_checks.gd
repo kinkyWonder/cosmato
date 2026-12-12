@@ -49,7 +49,9 @@ func run() -> void:
 	await process_frame
 	const Quality := preload("res://game/ui/render_quality.gd")
 	expect(str(ProjectSettings.get_setting("application/config/name")) == "Cosmato"
-		and "Cosmato" in ui.deck.brand.text, "Cosmato window and lobby branding")
+		and ui.deck.brand.text.begins_with("COSMATO")
+		and ui.deck.brand.text.ends_with(str(ProjectSettings.get_setting("application/config/version")).replace("-alpha.", "a")),
+		"Cosmato window, lobby branding and current build number")
 	var default_quality := Quality.default_for_phone(ui.mobile != null)
 	var initial_quality := int(appearance.get_value("video", "graphics_quality", default_quality))
 	expect(game.graphics_quality == initial_quality and ui.quality_options.selected == initial_quality,

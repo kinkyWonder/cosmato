@@ -26,6 +26,20 @@ func until(predicate: Callable, frames := 720) -> bool:
 	return false
 
 
+# Sync only the scripted input edges, never positions or game state.
+# With asymmetric startup one peer may still be loading when the other
+# reaches a checkpoint. Do not sprint to the next pad until both saw it.
+func meet(host: bool, stage: String) -> void:
+	var folder := OS.get_environment("COSMATO_FIXTURE")
+	if folder.is_empty():
+		return
+	var flag := FileAccess.open(folder.path_join(stage + ("host" if host else "guest")), FileAccess.WRITE)
+	flag.store_string("1")
+	flag.close()
+	var partner := folder.path_join(stage + ("guest" if host else "host"))
+	expect(await until(func() -> bool: return FileAccess.file_exists(partner), 360), "sync " + stage)
+
+
 func move_to(pilot: CharacterBody3D, at: Vector3) -> void:
 	pilot.global_position = at + Vector3.UP * 0.035
 	pilot.velocity = Vector3.ZERO
@@ -87,22 +101,28 @@ func run() -> void:
 	var state: Rules = game.arena.relay.rules
 	expect(await until(func() -> bool: return not state.waiting and game.relay_hud.is_visible_in_tree()), "HUD active")
 	expect(game.arena.relay.visible and state.center() == game.arena.relay.position, "ring location")
+	await meet(host, "ring")
 	if host:
 		move_to(game.local_player, state.center())
 	if not await until(func() -> bool: return game.arena.score[0] == 4 and state.slot == 1 and state.bonus == 0):
 		printerr("RELAY_ROOM_FAILED first pad: ", game.arena.score, " ", state.snapshot())
 		quit(1)
 		return
+	await meet(host, "handoff")
 	if host:
 		move_to(game.local_player, state.center())
-	expect(await until(func() -> bool: return game.arena.score[0] == 6 and state.bonus == -1, 200), "double transfer")
+	expect(await until(func() -> bool: return game.arena.score[0] == 6 and state.bonus == -1, 260), "double transfer")
 	if host:
 		move_to(game.local_player, game.local_player.arena_spawn_at)
-	else:
+	await meet(host, "challenge")
+	if not host:
 		move_to(game.local_player, state.center())
-	expect(await until(func() -> bool: return game.arena.score[1] == 1 and state.owner == 1, 210), "guest captures")
+	expect(await until(func() -> bool: return game.arena.score[1] == 1 and state.owner == 1, 300), "guest captures")
 	expect(game.arena.score[0] == 6 and state.slot == 1, "same 6:1 scoreboard")
 	print("RELAY_SCORE ", tag, " ", game.arena.score, " pad=", state.slot)
+	if not host:
+		move_to(game.local_player, game.local_player.arena_spawn_at)
+	await meet(host, "captured")
 	if host:
 		expect(await until(func() -> bool: return game.players.get_child_count() == 1 and state.waiting, 300),
 			"guest leave pauses relay")
