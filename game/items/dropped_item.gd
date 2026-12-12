@@ -30,11 +30,11 @@ func _ready() -> void:
 	match kind:
 		Catalog.Kind.RIFLE:
 			model.position.z = 0.225
-		Catalog.Kind.AUTOMATIC:
+		Catalog.Kind.AUTOMATIC, Catalog.Kind.HELIX:
 			model.position.z = 0.17
 		Catalog.Kind.COMPACT:
 			model.position.z = 0.122
-		Catalog.Kind.PISTOL:
+		Catalog.Kind.PISTOL, Catalog.Kind.WISP:
 			model.position.z = 0.101
 	add_child(model)
 	glow = ShaderMaterial.new()
@@ -47,7 +47,7 @@ func _ready() -> void:
 	match kind:
 		Catalog.Kind.RIFLE:
 			shape.size.z = 1.14
-		Catalog.Kind.AUTOMATIC:
+		Catalog.Kind.AUTOMATIC, Catalog.Kind.HELIX:
 			shape.size.z = 0.59
 		Catalog.Kind.COMPACT:
 			shape.size.z = 0.425

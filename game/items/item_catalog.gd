@@ -1,6 +1,6 @@
 extends RefCounted
 
-enum Kind { NONE, DYNAMITE, PISTOL, AUTOMATIC, MEDKIT, RIFLE, COMPACT }
+enum Kind { NONE, DYNAMITE, PISTOL, AUTOMATIC, MEDKIT, RIFLE, COMPACT, HELIX, WISP }
 enum Phase { EMPTY, DRAW, READY, HOLSTER, DROP, RELOAD, THROW_WINDUP, THROW_LIT, THROW_RECOVER, HEAL }
 
 const Models := preload("res://game/player/models.gd")
@@ -36,6 +36,8 @@ const COMPACT_INTERVAL := 5.0 / 60.0
 const COLLIMATOR_GLASS := Vector3(0, 0.107, -0.132)
 const COLLIMATOR_APERTURE := Vector2(0.046, 0.033)
 const COMPACT_SCALE := Vector3(0.94, 0.90, 0.72)
+const PRIMARY := [Kind.AUTOMATIC, Kind.RIFLE, Kind.HELIX]
+const SECONDARY := [Kind.PISTOL, Kind.COMPACT, Kind.WISP]
 const DEFAULT_LOADOUT := {"primary": Kind.AUTOMATIC, "secondary": Kind.PISTOL, "impulse_only": false}
 const THROW_WINDUP_TIME := 0.20
 const THROW_LIT_TIME := 0.35
@@ -47,6 +49,8 @@ const HIP := Vector3(0.189, -0.227, -0.38)
 const SIGHT_DEPTH := 0.37
 
 const EQUIPMENT_ART := {
+	Kind.HELIX: "res://assets/drift/helix.glb",
+	Kind.WISP: "res://assets/drift/wisp.glb",
 	Kind.PISTOL: "res://assets/equipment/Cosmato-Pistol.glb",
 	Kind.AUTOMATIC: "res://assets/equipment/Cosmato-Automatic.glb",
 	Kind.RIFLE: "res://assets/equipment/Cosmato-Rifle.glb",
@@ -62,18 +66,33 @@ static func normalize_loadout(value: Variant) -> Dictionary:
 	var secondary: Variant = source.get("secondary", Kind.PISTOL)
 	var impulse: Variant = source.get("impulse_only", false)
 	return {
-		"primary": Kind.RIFLE if primary is int and primary == Kind.RIFLE else Kind.AUTOMATIC,
-		"secondary": Kind.COMPACT if secondary is int and secondary == Kind.COMPACT else Kind.PISTOL,
+		"primary": primary if primary is int and primary in PRIMARY else Kind.AUTOMATIC,
+		"secondary": secondary if secondary is int and secondary in SECONDARY else Kind.PISTOL,
 		"impulse_only": impulse is bool and impulse,
 	}
 
 
 static func is_firearm(kind: int) -> bool:
-	return kind in [Kind.PISTOL, Kind.AUTOMATIC, Kind.RIFLE, Kind.COMPACT]
+	return kind in PRIMARY or kind in SECONDARY
+
+
+static func usable_prone(kind: int) -> bool:
+	return kind in [Kind.PISTOL, Kind.WISP]
 
 
 static func is_automatic(kind: int) -> bool:
-	return kind == Kind.AUTOMATIC or kind == Kind.COMPACT
+	return kind in [Kind.AUTOMATIC, Kind.COMPACT, Kind.HELIX]
+
+
+static func is_pulse(kind: int) -> bool:
+	return kind == Kind.HELIX or kind == Kind.WISP
+
+
+static func pulse_tint(kind: int) -> Color:
+	match kind:
+		Kind.HELIX: return Color("#67ffe2")
+		Kind.WISP: return Color("#ff8bd6")
+	return Color.TRANSPARENT
 
 
 static func has_long_grip(kind: int) -> bool:
@@ -86,6 +105,8 @@ static func has_scope(kind: int) -> bool:
 
 static func muzzle(kind: int) -> Vector3:
 	match kind:
+		Kind.HELIX: return Vector3(0, 0.021, -0.400)
+		Kind.WISP: return Vector3(0, 0.014, -0.247)
 		Kind.RIFLE:
 			return RIFLE_MUZZLE
 		Kind.AUTOMATIC:
@@ -96,11 +117,17 @@ static func muzzle(kind: int) -> Vector3:
 
 
 static func magazine_size(kind: int) -> int:
+	if kind == Kind.HELIX:
+		return 14
+	if kind == Kind.WISP:
+		return 6
 	return AUTOMATIC_MAGAZINE if is_automatic(kind) else MAGAZINE
 
 
 static func fire_interval(kind: int) -> float:
 	match kind:
+		Kind.HELIX: return 12.0 / 60.0
+		Kind.WISP: return 0.36
 		Kind.RIFLE: return RIFLE_INTERVAL
 		Kind.AUTOMATIC: return AUTOMATIC_INTERVAL
 		Kind.COMPACT: return COMPACT_INTERVAL
@@ -109,6 +136,8 @@ static func fire_interval(kind: int) -> float:
 
 static func aim_seconds(kind: int) -> float:
 	match kind:
+		Kind.HELIX: return 0.20
+		Kind.WISP: return 0.11
 		Kind.RIFLE: return 0.40
 		Kind.AUTOMATIC: return 0.245
 		Kind.COMPACT: return 0.18
@@ -116,19 +145,25 @@ static func aim_seconds(kind: int) -> float:
 
 
 static func reload_duration(kind: int) -> float:
+	if kind == Kind.HELIX:
+		return 1.86
+	if kind == Kind.WISP:
+		return 1.14
 	return RIFLE_RELOAD if kind == Kind.RIFLE else RELOAD_TIME
 
 
 static func reload_eject(kind: int) -> float:
-	return RIFLE_RELOAD_EJECT if kind == Kind.RIFLE else RELOAD_EJECT
+	return reload_duration(kind) * 0.24 if is_pulse(kind) else (RIFLE_RELOAD_EJECT if kind == Kind.RIFLE else RELOAD_EJECT)
 
 
 static func reload_insert(kind: int) -> float:
-	return RIFLE_RELOAD_INSERT if kind == Kind.RIFLE else RELOAD_INSERT
+	return reload_duration(kind) * 0.69 if is_pulse(kind) else (RIFLE_RELOAD_INSERT if kind == Kind.RIFLE else RELOAD_INSERT)
 
 
 static func shot_kick(kind: int) -> float:
 	match kind:
+		Kind.HELIX: return 0.59
+		Kind.WISP: return 0.71
 		Kind.RIFLE: return 0.88
 		Kind.AUTOMATIC: return AUTOMATIC_CAMERA_KICK
 		Kind.COMPACT: return 1.18
@@ -138,6 +173,8 @@ static func shot_kick(kind: int) -> float:
 static func muzzle_grip(kind: int, aimed: bool, side: float) -> Vector3:
 	if aimed:
 		match kind:
+			Kind.HELIX: return Vector3(0, -0.095, -0.29)
+			Kind.WISP: return Vector3(0, -0.077, -0.27)
 			Kind.RIFLE: return RIFLE_SIGHT_GRIP
 			Kind.AUTOMATIC: return Vector3(0, 0, -0.240) - COLLIMATOR_GLASS
 			Kind.PISTOL: return Vector3(0, -REAR.y, -0.275)
@@ -208,6 +245,12 @@ static func _instantiate_equipment_art(kind: int) -> Node3D:
 		equipment_scenes[kind] = scene
 	var instance := scene.instantiate()
 	if instance is Node3D:
+		if is_pulse(kind):
+			for part: MeshInstance3D in instance.find_children("*", "MeshInstance3D", true, false):
+				var material := part.get_active_material(0) as StandardMaterial3D
+				if material:
+					material.vertex_color_use_as_albedo = true
+					material.vertex_color_is_srgb = false
 		return instance
 	instance.free()
 	return null

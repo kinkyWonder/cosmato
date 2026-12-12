@@ -2,3 +2,5 @@
 /build/*
 !/build/.gdignore
 /export_credentials.cfg
+__pycache__/
+*.py[cod]

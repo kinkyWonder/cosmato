@@ -1,34 +1,39 @@
 extends RefCounted
 
 const Models := preload("res://game/player/models.gd")
+const Controls := preload("res://game/ui/room_controls.gd")
 const MARK_LIMIT := 72
+const MOBILE_MARK_LIMIT := 36
 const MARK_GROUP := &"cosmato_bullet_marks"
 static var mark_material: StandardMaterial3D
 static var mark_mesh: QuadMesh
 
 
-static func shot(parent: Node3D, muzzle: Vector3, direction: Vector3, fired: bool) -> void:
-	if DisplayServer.get_name() == "headless":
+static func shot(parent: Node3D, muzzle: Vector3, direction: Vector3, fired: bool, tint := Color.TRANSPARENT) -> void:
+	if not fired or DisplayServer.get_name() == "headless":
 		return
 	var root := Node3D.new()
 	parent.add_child(root)
 	root.global_position = muzzle
-	if fired:
+	var blink := Models.sphere(root, 0.070, direction * 0.060, tint if tint.a > 0 else Color("#ffe4a3"), true)
+	blink.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var flash := root.create_tween().set_parallel(true)
+	flash.tween_property(blink, "scale", Vector3.ZERO, 0.052)
+	if not Controls.touch_active and not OS.has_feature("mobile"):
 		var light := OmniLight3D.new()
 		light.omni_range = 2.8
 		light.light_energy = 1.65
-		light.light_color = Color("#ffc88b")
+		light.light_color = tint if tint.a > 0 else Color("#ffc88b")
 		root.add_child(light)
-		var blink := Models.sphere(root, 0.070, direction * 0.060, Color("#ffe4a3"), true)
-		blink.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var flash := root.create_tween()
 		flash.tween_property(light, "light_energy", 0.0, 0.058)
-		flash.parallel().tween_property(blink, "scale", Vector3.ZERO, 0.052)
-		_particles(root, direction, Color(0.61, 0.63, 0.62, 0.34), 12, 0.67, 0.033, 0.53)
-	root.get_tree().create_timer(0.95).timeout.connect(root.queue_free)
+		if tint.a <= 0.0:
+			_particles(root, direction, Color(0.61, 0.63, 0.62, 0.34), 12, 0.67, 0.033, 0.53)
+			root.get_tree().create_timer(0.95).timeout.connect(root.queue_free)
+			return
+	flash.finished.connect(root.queue_free)
 
 
-static func tracer(parent: Node3D, from: Vector3, to: Vector3, reflected := false) -> void:
+static func tracer(parent: Node3D, from: Vector3, to: Vector3, reflected := false, tint := Color.TRANSPARENT) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	var distance := from.distance_to(to)
@@ -47,6 +52,9 @@ static func tracer(parent: Node3D, from: Vector3, to: Vector3, reflected := fals
 	halo.name = "Halo"
 	var soft := _tracer_mesh(halo, maxf(0.1, length * 0.94), 0.043 if reflected else 0.067,
 		Color(1.0, 0.42, 0.1, 0.12) if reflected else Color(1.0, 0.53, 0.15, 0.24))
+	if tint.a > 0.0:
+		core.albedo_color = Color(tint.lightened(0.27), 0.97)
+		soft.albedo_color = Color(tint, 0.4)
 	line.add_child(halo)
 	parent.add_child(line)
 	var up := Vector3.RIGHT if absf(direction.dot(Vector3.UP)) > 0.94 else Vector3.UP
@@ -94,18 +102,17 @@ static func impact_mark(parent: Node3D, at: Vector3, normal: Vector3) -> MeshIns
 	var back := space.intersect_ray(query)
 	if back.is_empty() or back.normal.dot(face) < 0.72 or at.distance_squared_to(back.position) > 0.013:
 		return null
-	for node in parent.get_tree().get_nodes_in_group(MARK_GROUP):
-		if node.get_parent() == parent and not node.is_queued_for_deletion():
-			if node.global_position.distance_squared_to(back.position) < 0.00013:
-				return null
 	var count := 0
 	var oldest: Node
 	for node in parent.get_tree().get_nodes_in_group(MARK_GROUP):
 		if node.get_parent() == parent and not node.is_queued_for_deletion():
+			if node.global_position.distance_squared_to(back.position) < 0.00013:
+				return null
 			count += 1
 			if oldest == null:
 				oldest = node
-	if count >= MARK_LIMIT:
+	var budget := MOBILE_MARK_LIMIT if Controls.touch_active or OS.has_feature("mobile") else MARK_LIMIT
+	if count >= budget:
 		oldest.queue_free()
 	_prepare_mark_visual()
 	var result := MeshInstance3D.new()
@@ -172,7 +179,7 @@ static func _particles(root: Node3D, direction: Vector3, color: Color, amount: i
 	smoke.emitting = false
 	smoke.one_shot = true
 	smoke.mesh = shape
-	smoke.amount = amount
+	smoke.amount = maxi(2, amount >> 1) if Controls.touch_active or OS.has_feature("mobile") else amount
 	smoke.lifetime = duration
 	smoke.explosiveness = 0.89
 	smoke.direction = (direction + Vector3.UP * 0.21).normalized()

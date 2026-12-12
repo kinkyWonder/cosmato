@@ -660,6 +660,8 @@ static func shot_direction(basis: Basis, kind: int, aimed: bool, shot_id: int, p
 	var direction := -basis.z
 	var spread := 0.0
 	match kind:
+		Catalog.Kind.HELIX: spread = 0.0 if aimed else 0.029
+		Catalog.Kind.WISP: spread = 0.0 if aimed else 0.018
 		Catalog.Kind.AUTOMATIC: spread = 0.0 if aimed else 0.048
 		Catalog.Kind.COMPACT: spread = 0.021 if aimed else 0.052
 		Catalog.Kind.RIFLE: spread = 0.0 if aimed else 0.20
@@ -678,12 +680,14 @@ static func _fire_basis(look: Vector2) -> Basis:
 
 static func muzzle_at(pilot: Player, basis: Basis, aim: bool) -> Vector3:
 	var side := 1.0 if pilot.firing_hand() == 1 else -1.0
-	var grip := Motion.SIGHT if aim and pilot.held_kind == Catalog.Kind.PISTOL else Catalog.muzzle_grip(pilot.held_kind, aim, side)
+	var grip := Catalog.muzzle_grip(pilot.held_kind, aim, side)
 	return pilot.shot_eye() + basis * (grip + Catalog.muzzle(pilot.held_kind))
 
 
 static func _profile(kind: int) -> Dictionary:
 	match kind:
+		Catalog.Kind.HELIX: return Projectile.HELIX
+		Catalog.Kind.WISP: return Projectile.WISP
 		Catalog.Kind.AUTOMATIC: return Projectile.AUTOMATIC
 		Catalog.Kind.COMPACT: return Projectile.COMPACT
 		Catalog.Kind.RIFLE: return Projectile.RIFLE
@@ -703,7 +707,7 @@ func pistol_report(peer_id: int, life: int, shot_id: int, muzzle: Vector3, direc
 			pilot.pistol_kick(Catalog.shot_kick(kind), kind)
 		_shot_cues(pilot, muzzle, direction, fired, kind)
 	if fired:
-		FX.tracer(arena.effects, muzzle, end)
+		FX.tracer(arena.effects, muzzle, end, false, Catalog.pulse_tint(kind))
 	if not surface.is_empty():
 		FX.surface(arena.effects, surface.position, surface.normal)
 		RoomSound.play("hit_wall", surface.position)
@@ -720,10 +724,12 @@ func positional_ricochet(at: Vector3) -> void:
 
 
 func _shot_cues(pilot: Player, muzzle: Vector3, direction: Vector3, fired: bool, kind: int) -> void:
-	FX.shot(arena.effects, muzzle, direction, fired)
+	FX.shot(arena.effects, muzzle, direction, fired, Catalog.pulse_tint(kind))
 	var cue := "rifle" if Catalog.has_scope(kind) else ("automatic" if Catalog.is_automatic(kind) else "gunshot")
+	if Catalog.is_pulse(kind):
+		cue = "helix" if kind == Catalog.Kind.HELIX else "wisp"
 	RoomSound.play(cue if fired else "dry_fire", muzzle, 0.0, pilot == local_player)
-	if fired and pilot:
+	if fired and pilot and not Catalog.is_pulse(kind):
 		var floor_at := pilot.arena_position() + Vector3.RIGHT.rotated(Vector3.UP, pilot.net_yaw) * 0.45
 		get_tree().create_timer(randf_range(0.42, 0.62)).timeout.connect(func():
 			RoomSound.play("casing", floor_at + Vector3.UP * 0.02))
@@ -878,7 +884,7 @@ func _healing_while_carried(pilot: Player) -> bool:
 
 func _can_equip(pilot: Player, kind: int, slot: int) -> bool:
 	if _carrying_on_shoulder(pilot):
-		return slot == SECONDARY_SLOT and kind in [Catalog.Kind.PISTOL, Catalog.Kind.COMPACT] and pilot.can_hold(kind)
+		return slot == SECONDARY_SLOT and kind in Catalog.SECONDARY and pilot.can_hold(kind)
 	return pilot.can_hold(kind) or (slot == MEDKIT_SLOT and kind == Catalog.Kind.MEDKIT and _healing_while_carried(pilot))
 
 

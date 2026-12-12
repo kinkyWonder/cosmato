@@ -1,5 +1,5 @@
 extends Node3D
-## Bounded breakable furnishings for the two authored arenas. The host samples
+## Bounded breakable furnishings for the authored arenas. The host samples
 ## intact geometry first, applies states afterward, and sends the same states
 ## to guests. Structural walls and stacked crate supports are never removed.
 
@@ -18,20 +18,48 @@ var layout := PackedVector3Array()
 var states := PackedByteArray()
 
 
+static var crate_mesh: ArrayMesh
+
+
+# One cached, coloured surface instead of six meshes and six materials
+# for each individual breakable prop. Damage overlays remain per prop.
+static func _make_crate() -> ArrayMesh:
+	var parts := [[CRATE_SIZE, Vector3.ZERO, Color("#80755b")],
+		[Vector3(0.20, 0.035, 0.006), Vector3(0, 0.08, -0.388), Color("#e3b973")]]
+	for side: int in [-1, 1]:
+		parts.append([Vector3(0.09, CRATE_SIZE.y + 0.016, CRATE_SIZE.z + 0.017),
+			Vector3(side * 0.25, 0, 0), Color("#423c32")])
+		parts.append([Vector3(CRATE_SIZE.x + 0.02, 0.11, CRATE_SIZE.z + 0.02),
+			Vector3(0, side * 0.32, 0), Color("#aa8753")])
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for part: Array in parts:
+		var box := BoxMesh.new()
+		box.size = part[0]
+		var data := box.get_mesh_arrays()
+		for index: int in data[Mesh.ARRAY_INDEX]:
+			surface.set_normal(data[Mesh.ARRAY_NORMAL][index])
+			surface.set_color(part[2])
+			surface.add_vertex(data[Mesh.ARRAY_VERTEX][index] + part[1])
+	var material := StandardMaterial3D.new()
+	material.vertex_color_use_as_albedo = true
+	material.vertex_color_is_srgb = true
+	material.roughness = 0.80
+	surface.set_material(material)
+	surface.index()
+	return surface.commit()
+
+
 func cafe_crate(at: Vector3, yaw: float) -> void:
 	var body := StaticBody3D.new()
 	body.name = "ServiceCrate%d" % props.size()
 	body.position = at
 	body.rotation.y = yaw
-	var material := Color("#80755b")
-	var seam := Color("#423c32")
-	Models.box(body, CRATE_SIZE, Vector3.ZERO, material)
-	for side: int in [-1, 1]:
-		Models.box(body, Vector3(0.09, CRATE_SIZE.y + 0.016, CRATE_SIZE.z + 0.017),
-			Vector3(side * 0.25, 0, 0), seam)
-		Models.box(body, Vector3(CRATE_SIZE.x + 0.02, 0.11, CRATE_SIZE.z + 0.02),
-			Vector3(0, side * 0.32, 0), Color("#aa8753"))
-	Models.box(body, Vector3(0.20, 0.035, 0.006), Vector3(0, 0.08, -0.388), Color("#e3b973"))
+	if crate_mesh == null:
+		crate_mesh = _make_crate()
+	var shell := MeshInstance3D.new()
+	shell.mesh = crate_mesh
+	body.add_child(shell)
 	var shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
 	box.size = CRATE_SIZE

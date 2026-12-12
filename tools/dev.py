@@ -108,7 +108,8 @@ def smoke(base, network, hit_diagnostics, round_rules=False):
             if "ROOMLINK_CHECK_OK" not in run(entry + args, env=env, capture=True, timeout=30):
                 raise SystemExit("Smoke check did not reach completion")
         if round_rules:
-            for fixture, marker in [("cover_checks.gd", "ROOMLINK_COVER_CHECKS_OK"),
+            for fixture, marker in [("drift_checks.gd", "COSMATO_DRIFT_OK"),
+                                    ("cover_checks.gd", "ROOMLINK_COVER_CHECKS_OK"),
                                     ("injury_checks.gd", "ROOMLINK_INJURY_CHECK_OK"),
                                     ("traversal_checks.gd", "COSMATO_TRAVERSAL_OK"),
                                     ("shard_feedback_checks.gd", "COSMATO_SHARD_FEEDBACK_CHECKS_OK"),
@@ -130,6 +131,12 @@ def smoke(base, network, hit_diagnostics, round_rules=False):
                 if marker not in run(base + ["--headless", "--script", str(TOOLS / fixture)],
                                      env=desktop, capture=True, timeout=40):
                     raise SystemExit(f"{fixture} did not reach completion")
+            for layout in ("desktop", "touch"):
+                room = base + ["--headless", "--fixed-fps", "60", "--script",
+                               str(TOOLS / "drift_room_checks.gd"), "--", f"--{layout}-preview"]
+                if "COSMATO_DRIFT_ROOM_OK" not in run(room, env=isolated_env(location / ("drift-" + layout)),
+                                                      capture=True, timeout=40):
+                    raise SystemExit(f"Solar Drift {layout} room did not reach completion")
         if not network and not hit_diagnostics and not round_rules:
             return
         print("Checking direct PC to touch-preview connection on loopback (UDP 7000/7001).", flush=True)

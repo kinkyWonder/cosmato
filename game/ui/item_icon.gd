@@ -89,6 +89,15 @@ func _draw() -> void:
 			var cross_color := Color("#a53b4c")
 			draw_rect(Rect2(15, 8, 3, 9), cross_color)
 			draw_rect(Rect2(12, 11, 9, 3), cross_color)
+		Catalog.Kind.HELIX:
+			_outlined(PackedVector2Array([Vector2(3,8),Vector2(21,8),Vector2(30,10),
+				Vector2(31,13),Vector2(20,15),Vector2(12,15),Vector2(10,20),Vector2(5,20),Vector2(7,14),Vector2(3,14)]))
+			for i in range(3):
+				draw_line(Vector2(15+i*5,6), Vector2(11+i*5,17), Catalog.pulse_tint(Catalog.Kind.HELIX), 2.4, true)
+		Catalog.Kind.WISP:
+			_outlined(PackedVector2Array([Vector2(4,8),Vector2(18,8),Vector2(23,6),Vector2(32,6),
+				Vector2(25,11),Vector2(32,16),Vector2(20,15),Vector2(14,14),Vector2(11,20),Vector2(5,20),Vector2(8,14),Vector2(4,14)]))
+			draw_circle(Vector2(19,11), 3.4, Catalog.pulse_tint(Catalog.Kind.WISP))
 		Catalog.Kind.RIFLE:
 			_outlined(PackedVector2Array([Vector2(1, 12), Vector2(9, 9), Vector2(19, 9),
 				Vector2(19, 10), Vector2(34, 10), Vector2(34, 12), Vector2(20, 12),

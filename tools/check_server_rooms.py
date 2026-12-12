@@ -13,9 +13,10 @@ from dev import ROOT, isolated_env
 SUCCESS = "COSMATO_SERVER_ROOM_OK"
 
 
-def run_fixture(godot, map_id, work):
+def run_fixture(godot, map_id, work, touch=False):
     entry = [godot, "--headless", "--path", str(ROOT), "--script",
              "res://tools/server_room_checks.gd", "--", f"--{map_id}"]
+    entry.append("--touch-preview" if touch else "--desktop-preview")
     with ExitStack() as stack:
         processes = {}
         logs = {}
@@ -70,9 +71,12 @@ def run_fixture(godot, map_id, work):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--godot", default=shutil.which("godot") or shutil.which("godot4"))
+    parser.add_argument("--touch-preview", action="store_true", help="Enable phone controls on every peer")
+    parser.add_argument("--maps", nargs="+", choices=("cafeteria_har", "fregat_fab", "zenith", "rift"),
+                        default=("cafeteria_har", "fregat_fab", "zenith", "rift"))
     args = parser.parse_args()
     if not args.godot:
         parser.error("Pass --godot or put Godot on PATH.")
     with tempfile.TemporaryDirectory(prefix="cosmato-rooms-") as directory:
-        for map_id in ("cafeteria_har", "fregat_fab"):
-            run_fixture(args.godot, map_id, Path(directory) / map_id)
+        for map_id in args.maps:
+            run_fixture(args.godot, map_id, Path(directory) / map_id, args.touch_preview)

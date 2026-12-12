@@ -21,7 +21,7 @@ static func default_for_phone(phone: bool) -> int:
 
 # Both the lobby's independent SubViewport and the world viewport need AA.
 # Keep the GL Compatibility renderer for older Windows hardware and Android.
-static func apply(level: int, game_view: Viewport, menu_view: SubViewport, tree: SceneTree) -> void:
+static func apply(level: int, game_view: Viewport, menu_view: SubViewport, tree: SceneTree, phone := false) -> void:
 	var p := normalize(level)
 	var msaa := Viewport.MSAA_DISABLED
 	if p == Preset.MEDIUM:
@@ -29,9 +29,16 @@ static func apply(level: int, game_view: Viewport, menu_view: SubViewport, tree:
 	elif p == Preset.HIGH:
 		msaa = Viewport.MSAA_4X
 	var atlas := 4096 if p == Preset.HIGH else (2048 if p == Preset.MEDIUM else 0)
+	if phone and p == Preset.MEDIUM:
+		atlas = 1024
+	# Scale the world's 3D framebuffer, not the HUD or on-screen controls.
+	var ratio := 1.0
+	if phone and p != Preset.HIGH:
+		ratio = 0.70 if p == Preset.LOW else 0.85
 	for viewport: Viewport in [game_view, menu_view]:
 		if not viewport:
 			continue
+		viewport.scaling_3d_scale = ratio
 		viewport.msaa_3d = msaa
 		viewport.positional_shadow_atlas_size = atlas
 		viewport.positional_shadow_atlas_16_bits = p != Preset.HIGH
@@ -48,3 +55,19 @@ static func apply(level: int, game_view: Viewport, menu_view: SubViewport, tree:
 		if candidate is Light3D:
 			candidate.shadow_enabled = p != Preset.LOW
 			candidate.shadow_blur = 1.25 if p == Preset.HIGH else 1.0
+			if candidate is DirectionalLight3D:
+				_apply_sun(candidate, phone and p == Preset.MEDIUM)
+
+
+static func _apply_sun(sun: DirectionalLight3D, reduced: bool) -> void:
+	# The playspace fits in one projection; rendering four overlapping
+	# shadow cascades for a phone is especially costly on Fregat.
+	if not sun.has_meta(&"authored_shadow_mode"):
+		sun.set_meta(&"authored_shadow_mode", sun.directional_shadow_mode)
+		sun.set_meta(&"authored_shadow_span", sun.directional_shadow_max_distance)
+	var span := float(sun.get_meta(&"authored_shadow_span"))
+	sun.directional_shadow_max_distance = minf(span, 39.0) if reduced else span
+	if reduced:
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	else:
+		sun.directional_shadow_mode = sun.get_meta(&"authored_shadow_mode")

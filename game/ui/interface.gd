@@ -98,6 +98,7 @@ var host_button: Button
 var host_setup: Control
 var host_card: PanelContainer
 var host_map: OptionButton
+var host_map_hint: Label
 var host_capacity: OptionButton
 var host_unlimited: CheckButton
 var host_mode: OptionButton
@@ -494,6 +495,9 @@ func _build_host_setup() -> void:
 		var index := host_map.item_count
 		host_map.add_item(Maps.LABELS[id])
 		host_map.set_item_metadata(index, id)
+	host_map_hint = MenuSkin.label("", 14, MenuSkin.MUTED)
+	host_map_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	setup.add_child(host_map_hint)
 	host_map.item_selected.connect(func(_index: int):
 		RoomSound.ui_click()
 		_update_host_capacity())
@@ -583,6 +587,7 @@ func selected_host_rules() -> Dictionary:
 
 
 func _update_host_capacity() -> void:
+	host_map_hint.text = Maps.DETAILS.get(_selected_host_map(), "")
 	if not host_capacity.disabled and host_capacity.selected >= 0:
 		host_regular_capacity = maxi(2, host_capacity.get_selected_id())
 	var team_mode := host_mode.get_selected_id() == 1

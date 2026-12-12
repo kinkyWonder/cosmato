@@ -77,6 +77,28 @@ static func carry(kind: int, phase: int, age: float, hand: int, stride: float,
 				angle += Vector3(0.14, -0.30 * side, (0.35 if automatic else 0.51) * side) * dip
 				angle += Vector3(0.09, 0.04 * side, -0.12 * side) * seat
 				angle += Vector3(-0.06, 0.065 * side, 0.025 * side) * rack
+		# Distinct wind-up and reset silhouettes. Every accent goes to zero
+		# at the phase boundary so a network correction cannot leave a tilt.
+		var phase_length := Catalog.DRAW_TIME if phase == Catalog.Phase.DRAW else Catalog.HOLSTER_TIME
+		if phase in [Catalog.Phase.DRAW, Catalog.Phase.HOLSTER]:
+			var arc := sin(PI * clampf(age / phase_length, 0.0, 1.0))
+			var reveal := 1.0 if phase == Catalog.Phase.DRAW else -1.0
+			match kind:
+				Catalog.Kind.HELIX:
+					angle.z -= side * arc * 0.57 * reveal
+					base += Vector3(-0.035 * side, 0.037, 0.015) * arc
+				Catalog.Kind.WISP:
+					angle.y -= side * arc * 0.42
+					angle.z += side * arc * 0.27 * reveal
+					base.y += arc * 0.06
+				Catalog.Kind.COMPACT:
+					angle.z -= side * arc * 0.33
+					base.x -= side * arc * 0.026
+		elif phase == Catalog.Phase.RELOAD and Catalog.is_pulse(kind):
+			var t := clampf(age / Catalog.reload_duration(kind), 0.0, 1.0)
+			var flourish := _pulse(t, 0.05, 0.52, 0.97)
+			angle.z += side * flourish * (-0.62 if kind == Catalog.Kind.HELIX else 0.27)
+			base.y += 0.024 * flourish
 	base += Vector3(twist * 0.009, 0.016, 0.053) * kick
 	angle += Vector3(0.28, 0.035 * twist, 0.060 * twist) * kick
 	return Transform3D(Basis.from_euler(angle), base)
@@ -254,6 +276,10 @@ static func move_pistol_parts(item: Node3D, phase: int, age: float, hand: int, k
 	var has_clip := AUTHORED_SWAP.has(kind) and player != null and player.has_animation("Reload")
 	if has_clip:
 		_reset_authored_parts(item)
+		if kind == Catalog.Kind.RIFLE and reloading:
+			var shell := item.get_node_or_null("Casing") as Node3D
+			if shell:
+				shell.hide()
 		if reloading:
 			var data := player.get_animation("Reload")
 			var marks: Vector3 = AUTHORED_SWAP[kind]
@@ -305,6 +331,27 @@ static func move_pistol_parts(item: Node3D, phase: int, age: float, hand: int, k
 		loose.position = magazine_position(age, side, kind)
 		var roll := _pulse(beat, 0.31, 0.345, Catalog.RELOAD_EJECT) + _pulse(beat, 0.60, 0.77, Catalog.RELOAD_INSERT)
 		loose.rotation = Vector3(-0.24 * roll, -0.16 * side * roll, 0.46 * side * roll)
+	if Catalog.is_pulse(kind):
+		# Both views sample absolute transforms. An interrupted reload, a
+		# dropped packet or switching hands cannot accumulate extra rotation.
+		var rest := _visual_rest(slide)
+		var pulse := clampf(shot_age / Catalog.fire_interval(kind), 0.0, 1.0)
+		var flash := _pulse(pulse, 0.0, 0.22, 1.0) if phase == Catalog.Phase.READY else 0.0
+		var draw := _pulse(age / Catalog.DRAW_TIME, 0, 0.56, 1) if phase == Catalog.Phase.DRAW else 0.0
+		var recharge := _pulse(beat, 0.16, 0.86, 1.49) if reloading else 0.0
+		if kind == Catalog.Kind.HELIX:
+			var spin := smoothstep(0, 1, pulse) * TAU / 3.0 if phase == Catalog.Phase.READY and pulse < 1.0 else 0.0
+			if reloading:
+				spin = TAU * smoothstep(0.2, 1.45, beat)
+			rest.basis *= Basis(Vector3.BACK, side * (spin + draw * 0.65))
+			rest.origin.z += 0.036 * flash + 0.04 * recharge
+		else:
+			var flare := maxf(flash, maxf(recharge, draw * 0.65))
+			rest.basis = rest.basis.scaled_local(Vector3(1.0 + 0.36 * flare, 1.0, 1.0))
+			rest.basis *= Basis(Vector3.BACK, side * (0.32 * flash + 0.65 * recharge))
+			rest.origin.y += 0.009 * flare
+		slide.transform = rest
+		return
 	var fitted_handle := slide.get_node_or_null("ChargingHandle") as Node3D if automatic else null
 	var animated := fitted_handle if fitted_handle else slide
 	var action := kick * (0.018 if automatic else 0.029)
@@ -319,7 +366,7 @@ static func move_pistol_parts(item: Node3D, phase: int, age: float, hand: int, k
 
 
 static func _reload_pose_age(age: float, kind: int) -> float:
-	if kind != Catalog.Kind.RIFLE:
+	if kind != Catalog.Kind.RIFLE and not Catalog.is_pulse(kind):
 		return age
 	var eject := Catalog.reload_eject(kind)
 	var insert := Catalog.reload_insert(kind)
@@ -351,7 +398,9 @@ static func _reload_sample_time(age: float, kind: int, marks: Vector3, length: f
 
 
 static func _reset_authored_parts(item: Node3D) -> void:
-	for node: Node3D in item.get_meta("previous_authored_parts", []):
+	if not item.has_meta("previous_authored_parts"):
+		return
+	for node: Node3D in item.get_meta("previous_authored_parts"):
 		node.transform = _visual_rest(node)
 	item.remove_meta("previous_authored_parts")
 

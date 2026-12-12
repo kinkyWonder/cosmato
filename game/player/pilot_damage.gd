@@ -132,7 +132,9 @@ static func head_critical_chance(distance: float, head_severity: float, profile:
 	# Pistol balance, in arena units. Clean hits at medium range are usually
 	# survivable; repeated head damage still raises the danger without bypassing the cap.
 	var kind := str(profile.get("id"))
-	if kind == "pistol" or kind == "compact":
+	# Keep the original precision profile's balance without reporting its
+	# impacts as a sidearm; Wisp also uses the capped arcade curve.
+	if kind in ["pistol", "compact", "rifle", "wisp"]:
 		var base := lerpf(0.45, 0.045, smoothstep(1.75, 12.0, distance))
 		var chance := minf(0.66, base + minf(maxf(0.0, head_severity) * 0.075, 0.19))
 		return chance * 0.75 if kind == "compact" else chance

@@ -58,8 +58,16 @@ var compact := false
 
 func _ready() -> void:
 	_build()
+	visibility_changed.connect(_sync_stage)
+	_sync_stage()
 	resized.connect(fit)
 	fit.call_deferred()
+
+
+func _sync_stage() -> void:
+	var active := is_visible_in_tree()
+	stage.process_mode = Node.PROCESS_MODE_INHERIT if active else Node.PROCESS_MODE_DISABLED
+	stage_viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE if active else SubViewport.UPDATE_DISABLED
 
 
 func _build() -> void:
@@ -81,8 +89,8 @@ func _build() -> void:
 	var nav := HBoxContainer.new()
 	nav.add_theme_constant_override("separation", 9)
 	header.add_child(nav)
-	brand = Chrome.label("◓  Cosmato", 21)
-	brand.custom_minimum_size.x = 175
+	brand = Chrome.label("◓  Cosmato   ·   " + str(ProjectSettings.get_setting("application/config/version")).replace("-alpha.", "a"), 15)
+	brand.custom_minimum_size.x = 184
 	nav.add_child(brand)
 	for title in ["Играть", "Снаряжение", "Настройки"]:
 		var button := Chrome.button(title)
@@ -142,6 +150,7 @@ func _build_play() -> void:
 	placeholder = Chrome.label("Ищем комнаты…", 18, Chrome.MUTED)
 	placeholder.custom_minimum_size.y = 72
 	placeholder.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	placeholder.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	room_rows.add_child(placeholder)
 	# Host and direct-IP actions are in a separate strip, outside the server card.
 	play_footer = Chrome.panel(Color("#202432ed"), 11, 6.0)
@@ -245,11 +254,11 @@ func _build_loadout(parent: VBoxContainer) -> void:
 	card.add_child(column)
 	column.add_child(Chrome.label("Стартовый комплект", 20))
 	_loadout_row(column, "Основное", "primary", [["Автомат", Catalog.Kind.AUTOMATIC],
-		["Винтовка с оптикой", Catalog.Kind.RIFLE]])
+		["Винтовка с оптикой", Catalog.Kind.RIFLE], ["Helix · 14", Catalog.Kind.HELIX]])
 	_loadout_row(column, "Запасное", "secondary", [["Пистолет", Catalog.Kind.PISTOL],
-		["Компактный ПП", Catalog.Kind.COMPACT]])
+		["Компактный ПП", Catalog.Kind.COMPACT], ["Wisp · 6", Catalog.Kind.WISP]])
 	_loadout_row(column, "Граната", "impulse_only", [["Осколочная", false], ["Импульсная", true]])
-	var help := Chrome.label("Комплект выдаётся при входе и возрождении. Три аптечки всегда в третьем слоте.", 14, Chrome.MUTED)
+	var help := Chrome.label("Helix даёт серию бирюзовых импульсов при удержании. Wisp бьёт одиночными и быстро заряжается. Комплект выдаётся при входе и возрождении.", 14, Chrome.MUTED)
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(help)
 	set_loadout(selected_loadout)

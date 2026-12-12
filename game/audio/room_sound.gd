@@ -15,6 +15,9 @@ const CLEAR_CUTOFF := 6500.0
 const FOREGROUND_BUS := &"Foreground"
 # name: variants, volume dB, unit size, max distance, random pitch spread, max dB.
 const CUES := {
+	"helix": [["helix", "helix_far"], -3.0, 10.0, 72.0, 0.024, -2.0],
+	"wisp": [["wisp", "wisp_far"], -3.4, 9.0, 64.0, 0.048, -2.0],
+	"pulse_ready": [["pulse_ready"], -8.0, 1.8, 12.0, 0.016, -6.0],
 	"gunshot": [["gunshot_0", "gunshot_1", "gunshot_2", "gunshot_far"], 0.0, 10.0, 80.0, 0.019, 0.0],
 	"automatic": [["automatic_0", "automatic_1", "automatic_2", "automatic_3", "automatic_far"], -4.5, 12.0, 80.0, 0.015, -4.5],
 	"rifle": [["rifle_0", "rifle_1", "rifle_2", "rifle_far"], -3.0, 13.0, 95.0, 0.016, -2.0],
@@ -220,7 +223,7 @@ func _play(cue: String, at: Vector3, gain_db: float, local: bool) -> AudioStream
 		return null
 	var variants: Array = spec[0]
 	var camera := get_viewport().get_camera_3d()
-	var is_shot := cue in ["gunshot", "automatic", "rifle"]
+	var is_shot := cue in ["gunshot", "automatic", "rifle", "helix", "wisp"]
 	var is_step := cue.begins_with("step_") or cue == "land"
 	var far := is_shot and not local and camera != null \
 		and camera.global_position.distance_squared_to(at) >= CLOSE_SHOT_DISTANCE * CLOSE_SHOT_DISTANCE

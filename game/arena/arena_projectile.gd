@@ -10,13 +10,17 @@ enum Result { EMBEDDED, THROUGH }
 const AUTOMATIC := {"id": "automatic", "range": 36.0, "trace_range": 85.0, "energy": 1.15, "caliber": 1.25, "penetration": 0.47, "motion": 2.85}
 const COMPACT := {"id": "compact", "range": 29.0, "trace_range": 60.0, "energy": 0.80, "caliber": 0.85, "penetration": 0.33, "motion": 2.25}
 const PISTOL := {"id": "pistol", "range": 36.0, "trace_range": 65.0, "energy": 1.0, "caliber": 1.0, "penetration": 0.39, "motion": 2.45}
-
-
-const RIFLE := {"id": "pistol", "range": 36.0, "trace_range": 115.0, "energy": 1.0, "caliber": 1.0, "penetration": 0.39, "motion": 2.45}
+const HELIX := {"id": "helix", "range": 36.0, "trace_range": 75.0, "energy": 1.16, "caliber": 1.12, "penetration": 0.0, "motion": 3.1}
+const WISP := {"id": "wisp", "range": 33.0, "trace_range": 60.0, "energy": 1.22, "caliber": 1.16, "penetration": 0.0, "motion": 2.0}
+const RIFLE := {"id": "rifle", "range": 36.0, "trace_range": 115.0, "energy": 1.0, "caliber": 1.0, "penetration": 0.39, "motion": 2.45}
 
 
 static func trace(space: PhysicsDirectSpaceState3D, targets: Array[Dictionary], eye: Vector3,
 		muzzle: Vector3, aim: Vector3, profile: Dictionary) -> Dictionary:
+	if not eye.is_finite() or not muzzle.is_finite() or not aim.is_finite() or aim.is_zero_approx():
+		var origin := eye if eye.is_finite() else Vector3.ZERO
+		return {"muzzle": origin, "direction": Vector3.ZERO, "surface": {}, "hit": {}, "end": origin}
+	aim = aim.normalized()
 	var cover := _wall(space, eye, muzzle)
 	if not cover.is_empty():
 		return {"muzzle": eye.lerp(cover.position, 0.90), "direction": aim, "surface": cover, "hit": {}, "end": cover.position}
@@ -26,12 +30,20 @@ static func trace(space: PhysicsDirectSpaceState3D, targets: Array[Dictionary], 
 	var sight_distance := range_limit if sight_wall.is_empty() else eye.distance_to(sight_wall.position)
 	var sight_body := _nearest(targets, eye, aim, sight_distance)
 	if not sight_body.is_empty():
-		# Aim a small distance inside the character silhouette so the offset
-		# between the camera and muzzle converges on the same visible surface.
-		wanted = eye + aim * (float(sight_body.enter) + 0.065)
+		# Converge *inside* the visible chord, including narrow silhouette
+		# edges where a fixed offset would already be behind the avatar.
+		var entry := float(sight_body.enter)
+		var chord := minf(float(sight_body.leave), sight_distance) - entry
+		wanted = eye + aim * (entry + minf(0.065, chord * 0.5))
 	elif not sight_wall.is_empty():
 		wanted = sight_wall.position + aim * 0.015
+	# At touching distance the visual item may extend beyond the target.
+	# The eye-to-item obstruction check above always takes precedence.
+	if (wanted - muzzle).dot(aim) <= 0.001:
+		muzzle = eye
 	var direction := muzzle.direction_to(wanted)
+	if direction.is_zero_approx():
+		direction = aim
 	var wall := _wall(space, muzzle, muzzle + direction * range_limit)
 	var limit := range_limit if wall.is_empty() else muzzle.distance_to(wall.position)
 	var hit := _nearest(targets, muzzle, direction, limit)
@@ -70,6 +82,8 @@ static func damage_scale(distance: float, range_limit: float = 36.0) -> float:
 
 
 static func _wall(space: PhysicsDirectSpaceState3D, from: Vector3, to: Vector3) -> Dictionary:
+	if from == to:
+		return {}
 	var ray := PhysicsRayQueryParameters3D.create(from, to, 1)
 	ray.hit_from_inside = true
 	var result := space.intersect_ray(ray)
@@ -86,6 +100,8 @@ static func _nearest(targets: Array[Dictionary], from: Vector3, direction: Vecto
 			if not Limbs.has_part(target.mask, part):
 				continue
 			var segment := frame[part]
+			if not segment.is_finite() or is_zero_approx(segment.basis.determinant()):
+				continue
 			var center := Vector3(Rig.PADDING[part])
 			var size := _half_extent(part)
 			var inverse := segment.affine_inverse()
@@ -94,14 +110,18 @@ static func _nearest(targets: Array[Dictionary], from: Vector3, direction: Vecto
 			var first := (local_from - center) / size
 			var tangent := local_direction / size
 			var a := tangent.length_squared()
-			var b := first.dot(tangent)
-			var c := first.length_squared() - 1.0
-			var square := b * b - a * c
-			if square <= 0.0:
+			if a <= 0.000001:
 				continue
-			var spread := sqrt(square)
-			var leave := (-b + spread) / a
-			var enter := maxf(0.0, (-b - spread) / a)
+			# Closest approach in the pose's local unit sphere. Unlike a
+			# quadratic discriminant this avoids subtracting two large,
+			# nearly equal values at the edge of a distant avatar.
+			var along := -first.dot(tangent) / a
+			var span := 1.0 - (first + tangent * along).length_squared()
+			if span <= 0.0:
+				continue
+			var spread := sqrt(span / a)
+			var leave := along + spread
+			var enter := maxf(0.0, along - spread)
 			if leave <= 0.0 or enter >= limit:
 				continue
 			limit = enter

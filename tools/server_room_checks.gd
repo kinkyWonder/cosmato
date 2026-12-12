@@ -47,10 +47,19 @@ func run() -> void:
 			map_id = key
 			break
 	var ui: Node = game.get_node("Interface")
+	var pulse := map_id in ["zenith", "rift"]
+	var spare := Catalog.Kind.WISP if pulse else Catalog.Kind.PISTOL
+	expect((ui.mobile != null) == args.has("--touch-preview"), "peer uses selected layout")
+	if pulse:
+		ui.deck.tabs[1].pressed.emit()
+		for button: Button in ui.deck.loadout_buttons:
+			if button.get_meta("loadout_key") in ["primary", "secondary"] and button.get_meta("loadout_option") in [Catalog.Kind.HELIX, Catalog.Kind.WISP]:
+				button.pressed.emit()
+		ui.deck.tabs[0].pressed.emit()
 	if args.has("--host"):
 		ui.host_button.pressed.emit()
 		expect(ui.host_setup.visible and not ui.deck.visible, "create server opens modal")
-		expect(ui.host_map.item_count == 2, "server menu exposes exactly two maps")
+		expect(ui.host_map.item_count == 4, "server menu exposes all four maps")
 		for index in range(ui.host_map.item_count):
 			if ui.host_map.get_item_metadata(index) == map_id:
 				ui.host_map.select(index)
@@ -63,6 +72,8 @@ func run() -> void:
 		expect(game.session == 1 and game.map_id == map_id and game.max_players == 3, "hosts selected map and capacity")
 		expect(game.inventory.infinite_magazines and ui.ammo_gauge.spares == PackedInt32Array([-1]), "host has infinite reserve indicator")
 		expect(game.arena.room == game.room, "arena uses current map")
+		expect(not ui.deck.stage.can_process() and ui.deck.stage_viewport.render_target_update_mode == SubViewport.UPDATE_DISABLED,
+			"the hangar sleeps while the room is active")
 		if failures != 0:
 			quit(1)
 			return
@@ -76,23 +87,28 @@ func run() -> void:
 				"spawn belongs to selected map")
 		expect(seats.has(0) and seats.has(1) and seats.has(2) and seats.size() == 3, "distinct slot per player")
 		var inventory: Node = game.inventory
+		if pulse:
+			for peer_id in inventory.inventories:
+				var slots: PackedInt32Array = inventory.inventories[peer_id]
+				expect(inventory.items[slots[0]].kind == Catalog.Kind.HELIX and inventory.items[slots[1]].kind == spare,
+					"host received both pulse selections for peer %s" % peer_id)
 		var state: Dictionary = inventory.equipment[1]
-		var pistol_id := int(inventory.inventories[1][1])
-		var entry: Dictionary = inventory.items[pistol_id]
-		state.spares[Catalog.Kind.PISTOL] = PackedInt32Array()
+		var spare_id := int(inventory.inventories[1][1])
+		var entry: Dictionary = inventory.items[spare_id]
+		state.spares[spare] = PackedInt32Array()
 		entry.ammo = 0
 		game.local_player.net_grounded = true
 		game.local_player.net_sprinting = false
 		expect(inventory._can_reload(game.local_player, state, entry), "reload allowed with empty reserve")
-		state.id = pistol_id
-		state.left = Catalog.RELOAD_TIME
+		state.id = spare_id
+		state.left = Catalog.reload_duration(spare)
 		state.inserted = false
 		state.ejected = false
-		inventory._advance_reload(1, game.local_player, state, pistol_id, 0.0)
+		inventory._advance_reload(1, game.local_player, state, spare_id, 0.0)
 		expect(entry.ammo == 0, "rounds do not magically return")
-		inventory._advance_reload(1, game.local_player, state, pistol_id, Catalog.RELOAD_TIME)
-		expect(entry.ammo == Catalog.magazine_size(Catalog.Kind.PISTOL), "animated reload puts full magazine in pistol")
-		expect(state.spares[Catalog.Kind.PISTOL].is_empty(), "unlimited mode does not grow the finite reserve")
+		inventory._advance_reload(1, game.local_player, state, spare_id, Catalog.reload_duration(spare))
+		expect(entry.ammo == Catalog.magazine_size(spare), "animated reload restores full spare capacity")
+		expect(state.spares[spare].is_empty(), "unlimited mode does not grow the finite reserve")
 		expect(state.charges_used == 0, "magazine mode does not alter grenade accounting")
 		print("ROOM_FULL")
 		# Keep the server running longer than the overflow client's join
@@ -128,6 +144,10 @@ func run() -> void:
 			expect(game.map_id == map_id and game.max_players == 3 and game.inventory.infinite_magazines,
 				"guest receives authoritative map/limit/magazines")
 			expect(game.arena.room == game.room, "guest UI and arena agree")
+			if pulse:
+				expect(await wait_for(func() -> bool:
+					return game.inventory.local_kinds[0] == Catalog.Kind.HELIX and game.inventory.local_kinds[1] == spare),
+					"guest receives selected loadout from authority")
 			print("GUEST_READY")
 			expect(await wait_for(func() -> bool: return game.players.get_child_count() == 3), "guest sees three players")
 			if map_id == "cafeteria_har":
@@ -152,6 +172,11 @@ func run() -> void:
 	expect(game.map_id == "arena" and game.room == game.default_room and game.menu_camera.is_current(),
 		"leave restores original arena behind the menu")
 	expect(not game.inventory.infinite_magazines, "leave clears room-only settings")
+	expect(ui.deck.stage.can_process() and ui.deck.stage_viewport.render_target_update_mode != SubViewport.UPDATE_DISABLED,
+		"return restores the hangar")
+	game.queue_free()
+	await process_frame
+	await process_frame
 	if failures == 0:
 		print("COSMATO_SERVER_ROOM_OK")
 	quit(0 if failures == 0 else 1)

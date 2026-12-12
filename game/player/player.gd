@@ -745,7 +745,8 @@ func _update_held(delta: float) -> void:
 	held_age += delta
 	_item_cues()
 	pistol_age += delta
-	var kick := ItemMotion.kick_at(pistol_age)
+	# Don't replay a residual pulse on a newly selected prop.
+	var kick := ItemMotion.kick_at(pistol_age) if held_kind == last_shot_kind else 0.0
 	var hand := firing_hand()
 	var can_present := can_use_items() or (held_kind == Catalog.Kind.MEDKIT and can_heal_while_carried())
 	var show_item := can_present and held_phase != Catalog.Phase.EMPTY
@@ -798,13 +799,12 @@ func can_use_items() -> bool:
 	return posture == Posture.UPRIGHT and Limbs.supports(limb_mask) > 0 and Limbs.throwing_hand(limb_mask) >= 0
 
 
-# On the elbows only the pistol can be used; standing pilots can use any item.
 func can_heal_while_carried() -> bool:
 	return shoulder_carried and not critical and Limbs.throwing_hand(limb_mask) >= 0
 
 
 func can_hold(kind: int) -> bool:
-	return can_use_items() and (posture != Posture.PRONE or kind == Catalog.Kind.PISTOL)
+	return can_use_items() and (posture != Posture.PRONE or Catalog.usable_prone(kind))
 
 
 func soft_ricochet() -> void:
@@ -950,7 +950,7 @@ func _display_physical_pose(delta: float) -> void:
 func _display_prone(delta: float) -> void:
 	if not is_multiplayer_authority():
 		body_heading = net_body_yaw
-	var showing := held_kind == Catalog.Kind.PISTOL and held_phase != Catalog.Phase.EMPTY and can_use_items()
+	var showing := Catalog.usable_prone(held_kind) and held_phase != Catalog.Phase.EMPTY and can_use_items()
 	prone_raise = lerpf(prone_raise, Catalog.carry_weight(held_phase, held_age) if showing else 0.0, 1.0 - exp(-10.0 * delta))
 	target_frame = Prone.frame(Transform3D(Basis(Vector3.UP, body_heading), global_position), pose.rest, limb_mask, prone_raise)
 	if physical_frame.size() != Limbs.PART_COUNT:
@@ -1336,6 +1336,10 @@ func _item_cues() -> void:
 	var at := shot_eye() - Vector3.UP * 0.32
 	match held_phase:
 		Catalog.Phase.RELOAD:
+			if Catalog.is_pulse(held_kind):
+				_cue_at(Catalog.reload_eject(held_kind), "pickup", at, -3.0)
+				_cue_at(Catalog.reload_insert(held_kind), "pulse_ready", at)
+				return
 			_cue_at(0.24, "mag_release", at)
 			if held_magazine & Catalog.MAG_HAD:
 				_cue_at(Catalog.reload_eject(held_kind), "mag_eject", at)

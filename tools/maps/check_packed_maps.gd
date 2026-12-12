@@ -5,6 +5,8 @@ extends SceneTree
 const MAPS := {
 	"cafeteria_har": "res://game/maps/cafeteria/cafeteria.tscn",
 	"fregat_fab": "res://game/maps/fregat_f/fregat_f.tscn",
+	"zenith": "res://game/maps/drift/zenith.tscn",
+	"rift": "res://game/maps/drift/rift.tscn",
 }
 var failures := 0
 
@@ -40,6 +42,14 @@ func _check_equipment() -> void:
 			failures += 1
 			printerr("PACKED_EQUIPMENT_MISSING animation for ", kind)
 		item.free()
+	for kind in [catalog.Kind.HELIX, catalog.Kind.WISP]:
+		var item: Node3D = catalog.build(kind)
+		if not item.has_node("Housing") or not item.has_node("Slide") or not item.has_node("LooseMagazine"):
+			failures += 1
+			printerr("PACKED_EQUIPMENT_MISSING pulse art for ", kind)
+		item.free()
+	for sound in ["helix", "helix_far", "wisp", "wisp_far", "pulse_ready"]:
+		_check_dependencies("res://assets/sounds/" + sound + ".wav", {})
 	if failures == before:
 		print("PACKED_EQUIPMENT_OK")
 

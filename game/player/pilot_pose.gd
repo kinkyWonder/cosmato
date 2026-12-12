@@ -73,7 +73,7 @@ func _init(pilot: Node3D, body_yaw: float) -> void:
 		thighs.append(thigh)
 		knees.append(knee)
 		boots.append(knee.get_node("Boot"))
-		sleeve_rigs.append(thigh.get_node("SleeveRig"))
+		sleeve_rigs.append(thigh.get_node_or_null("SleeveRig"))
 	parts.assign([hips, torso, head,
 		arms[0], elbows[0], elbows[0].get_node("Hand"),
 		arms[1], elbows[1], elbows[1].get_node("Hand"),
@@ -90,6 +90,8 @@ func set_loadout(mask: int, _held: bool) -> void:
 	for part in range(Limbs.Part.LEFT_ARM, parts.size()):
 		parts[part].visible = Limbs.has_part(mask, part)
 	for side in range(2):
+		if not sleeve_rigs[side]:
+			continue
 		var leg_state := Limbs.loss(mask, side + Limbs.Limb.LEFT_LEG)
 		thighs[side].get_node("Sleeve").visible = leg_state <= Limbs.Loss.TIP
 		thighs[side].get_node("ShortSleeve").visible = leg_state == Limbs.Loss.LOWER
@@ -104,7 +106,7 @@ func present_item(kind: int, view: Transform3D, hand: int, visible_item: bool, w
 		held_kind = kind
 		model.add_child(held_visual)
 	held_visual.visible = visible_item and kind != Catalog.Kind.NONE and hand >= 0
-	var shoulder_weapon := kind == Catalog.Kind.AUTOMATIC or kind == Catalog.Kind.RIFLE
+	var shoulder_weapon := kind in Catalog.PRIMARY
 	if shoulder_weapon and hand >= 0:
 		brace_side = 1.0 if hand == 1 else -1.0
 	brace_target = smoothstep(0.06, 0.92, aim_weight) if held_visual.visible and shoulder_weapon \
@@ -274,7 +276,8 @@ func apply_frame(transforms: Array[Transform3D], head_turn: Vector2) -> void:
 	var orientation := Basis.from_euler(Vector3(head_turn.y, head_turn.x, 0.0))
 	head.global_basis = transforms[Limbs.Part.HEAD].basis * orientation
 	for side in range(2):
-		sleeve_rigs[side].set_bone_pose_rotation(PilotLeg.SHIN_BONE, knees[side].quaternion)
+		if sleeve_rigs[side]:
+			sleeve_rigs[side].set_bone_pose_rotation(PilotLeg.SHIN_BONE, knees[side].quaternion)
 
 
 func wound_position(limb: int) -> Vector3:
@@ -443,7 +446,8 @@ func update_pose(
 			toe = (0.20 * maxf(0.0, -reach) - 0.32 * maxf(0.0, reach) * maxf(0.0, forward)) * stride_amount * (1.0 - crouch_weight)
 		thighs[i].rotation.x = lerpf(thighs[i].rotation.x, thigh, blend)
 		knees[i].rotation.x = lerpf(knees[i].rotation.x, knee, blend)
-		sleeve_rigs[i].set_bone_pose_rotation(PilotLeg.SHIN_BONE, knees[i].quaternion)
+		if sleeve_rigs[i]:
+			sleeve_rigs[i].set_bone_pose_rotation(PilotLeg.SHIN_BONE, knees[i].quaternion)
 		boots[i].rotation.x = lerpf(boots[i].rotation.x, (-(thigh + knee) + toe) if grounded else -knee * 0.40, blend)
 		arms[i].rotation.x = lerpf(arms[i].rotation.x, arm, upper_blend)
 		elbows[i].rotation.x = lerpf(elbows[i].rotation.x, elbow, upper_blend)

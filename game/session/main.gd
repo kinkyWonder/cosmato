@@ -430,6 +430,7 @@ func _configure_room(selected_map: String, capacity: int, unlimited: bool, rules
 		if next_room == null:
 			return false
 		_install_room_scene(next_room)
+	room.show()
 	_apply_room_parameters(selected_map, capacity, unlimited, clean)
 	return true
 
@@ -772,6 +773,8 @@ func _exit_tree() -> void:
 
 
 func _browse_rooms() -> void:
+	# The hangar owns a separate world; don't draw the old arena behind it.
+	default_room.hide()
 	discovery.start_browser()
 
 
@@ -996,7 +999,7 @@ func _set_graphics_quality(value: int) -> void:
 
 func _apply_graphics_quality() -> void:
 	ui.set_graphics_quality(graphics_quality)
-	Graphics.apply(graphics_quality, get_viewport(), ui.deck.stage_viewport, get_tree())
+	Graphics.apply(graphics_quality, get_viewport(), ui.deck.stage_viewport, get_tree(), ui.mobile != null)
 
 
 func _set_fov(value: float) -> void:

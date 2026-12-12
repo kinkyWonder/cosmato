@@ -17,6 +17,10 @@ const PART_FOR_BONE := {
 	"RightUpperLeg": 12, "RightLowerLeg": 13, "RightFoot": 14, "RightToes": 14,
 }
 
+# Only two authored shells and a finite choice of suit colours exist.
+# Keep shared overrides alive while instances are removed/replaced.
+static var _palette: Dictionary[String, StandardMaterial3D] = {}
+
 var pilot: Node3D
 var skeleton: Skeleton3D
 var _source_player: AnimationPlayer
@@ -179,6 +183,10 @@ func _stylize(mesh: MeshInstance3D, suit: Color) -> void:
 		var original := mesh.mesh.surface_get_material(slot) as StandardMaterial3D
 		if not original:
 			continue
+		var key := "%s:%s" % [original.get_instance_id(), suit.to_rgba32()]
+		if _palette.has(key):
+			mesh.set_surface_override_material(slot, _palette[key])
+			continue
 		var material := original.duplicate() as StandardMaterial3D
 		var label := original.resource_name.to_lower()
 		material.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT_WRAP
@@ -191,4 +199,5 @@ func _stylize(mesh: MeshInstance3D, suit: Color) -> void:
 		elif label == "visor" or label == "eye":
 			material.roughness = 0.30
 			material.metallic = 0.12
+		_palette[key] = material
 		mesh.set_surface_override_material(slot, material)

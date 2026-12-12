@@ -141,8 +141,9 @@ func _rebuild_pilot() -> void:
 		boot.rotation.x = -0.02
 		if side == "Right":
 			_right_boot = boot
-		var sleeve := thigh.get_node("SleeveRig") as Skeleton3D
-		sleeve.set_bone_pose_rotation(PilotLeg.SHIN_BONE, knee.quaternion)
+		var sleeve := thigh.get_node_or_null("SleeveRig") as Skeleton3D
+		if sleeve:
+			sleeve.set_bone_pose_rotation(PilotLeg.SHIN_BONE, knee.quaternion)
 	_head.rotation.y = -0.13
 	var imported := _pilot.get_node_or_null("AvatarRig")
 	if imported:
