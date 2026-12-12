@@ -1,7 +1,7 @@
 extends RefCounted
 
 const TEAM_LIMIT := 4
-const FLAGS := ["infinite_grenades", "mobile_fire", "regrow_limbs", "team_mode"]
+const FLAGS := ["infinite_grenades", "mobile_fire", "regrow_limbs", "team_mode", "relay_mode"]
 
 
 static func normalize(value: Variant) -> Dictionary:
@@ -10,6 +10,8 @@ static func normalize(value: Variant) -> Dictionary:
 	for key: String in FLAGS:
 		var enabled: Variant = source.get(key, false)
 		result[key] = enabled is bool and enabled
+	if result.team_mode:
+		result.relay_mode = false
 	return result
 
 

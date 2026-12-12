@@ -109,6 +109,7 @@ def smoke(base, network, hit_diagnostics, round_rules=False):
                 raise SystemExit("Smoke check did not reach completion")
         if round_rules:
             for fixture, marker in [("drift_checks.gd", "COSMATO_DRIFT_OK"),
+                                    ("relay_checks.gd", "COSMATO_RELAY_OK"),
                                     ("cover_checks.gd", "ROOMLINK_COVER_CHECKS_OK"),
                                     ("injury_checks.gd", "ROOMLINK_INJURY_CHECK_OK"),
                                     ("traversal_checks.gd", "COSMATO_TRAVERSAL_OK"),
@@ -137,6 +138,7 @@ def smoke(base, network, hit_diagnostics, round_rules=False):
                 if "COSMATO_DRIFT_ROOM_OK" not in run(room, env=isolated_env(location / ("drift-" + layout)),
                                                       capture=True, timeout=40):
                     raise SystemExit(f"Solar Drift {layout} room did not reach completion")
+            run([sys.executable, str(TOOLS / "check_relay.py"), "--godot", base[0]], timeout=105)
         if not network and not hit_diagnostics and not round_rules:
             return
         print("Checking direct PC to touch-preview connection on loopback (UDP 7000/7001).", flush=True)

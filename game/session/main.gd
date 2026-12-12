@@ -8,6 +8,7 @@ const Player := preload("res://game/player/player.gd")
 const PlayerScene := preload("res://game/player/player.tscn")
 const Room := preload("res://game/arena/room.gd")
 const Maps := preload("res://game/maps/map_catalog.gd")
+const RelayHUD := preload("res://game/ui/relay_hud.gd")
 const RoomRules := preload("res://game/session/room_rules.gd")
 const Controls := preload("res://game/ui/room_controls.gd")
 const SETTINGS_PATH := "user://settings.cfg"
@@ -63,6 +64,7 @@ var map_id := "arena"
 var max_players := 2
 var room_prepared := false
 var room_rules := RoomRules.normalize({})
+var relay_hud := RelayHUD.new()
 var touch_interaction_pending := false
 var touch_drag_held := false
 var touch_drag_pending := false
@@ -79,6 +81,8 @@ var admissions: Dictionary[int, Dictionary] = {}
 
 
 func _ready() -> void:
+	relay_hud.name = "RelayHUD"
+	ui.hud.add_child(relay_hud)
 	settings_save_timer.one_shot = true
 	settings_save_timer.ignore_time_scale = true
 	settings_save_timer.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -297,6 +301,8 @@ func _process(delta: float) -> void:
 			_update_ally_markers(ally)
 		else:
 			ui.set_score(names, arena.score, _seat(local_player))
+		if room_rules.relay_mode:
+			relay_hud.present(arena.relay.rules, local_player, _seat(local_player), names, ui.score_panel)
 		sound.set_concussion(local_player.blast_feedback.impairment if local_player.blast_feedback else 0.0)
 	else:
 		sound.set_concussion(0.0)
@@ -407,7 +413,7 @@ func _host_room(color_id: int, selected_map := Maps.DEFAULT, capacity := 2, unli
 	_store_host_defaults(selected_map, capacity, unlimited, clean)
 	room.generate_cover()
 	# Direct IP remains available if another process owns the discovery port.
-	if discovery.start_host(capacity, selected_map, clean.team_mode) != OK:
+	if discovery.start_host(capacity, selected_map, clean.team_mode, clean.relay_mode) != OK:
 		push_warning("LAN discovery port unavailable; direct IP still works.")
 	session = Session.HOST
 	multiplayer.multiplayer_peer = peer
@@ -457,6 +463,8 @@ func _apply_room_parameters(selected_map: String, capacity: int, unlimited: bool
 	spawner.spawn_limit = capacity
 	arena.configure_capacity(capacity)
 	arena.room = room
+	arena.relay.configure(selected_map if room_rules.relay_mode else "")
+	relay_hud.hide()
 	inventory.infinite_magazines = unlimited
 	inventory.infinite_grenades = room_rules.infinite_grenades
 	inventory.mobile_fire = room_rules.mobile_fire

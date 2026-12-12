@@ -507,6 +507,7 @@ func _build_host_setup() -> void:
 	host_mode.add_theme_font_size_override("font_size", 17)
 	host_mode.add_item("Каждый за себя", 0)
 	host_mode.add_item("Команды 2×2", 1)
+	host_mode.add_item("Реле · до 12", 2)
 	setup.add_child(host_mode)
 	host_mode.item_selected.connect(func(_index: int):
 		RoomSound.ui_click()
@@ -580,7 +581,7 @@ func _add_host_rule(column: VBoxContainer, key: String, caption: String) -> void
 
 
 func selected_host_rules() -> Dictionary:
-	var result := {"team_mode": host_mode.get_selected_id() == 1}
+	var result := {"team_mode": host_mode.get_selected_id() == 1, "relay_mode": host_mode.get_selected_id() == 2}
 	for key in host_rule_buttons:
 		result[key] = host_rule_buttons[key].button_pressed
 	return RoomRules.normalize(result)
@@ -594,7 +595,9 @@ func _update_host_capacity() -> void:
 	var limit := int(Maps.CAPACITIES.get(_selected_host_map(), 2))
 	host_capacity.clear()
 	host_capacity.disabled = team_mode
-	host_team_hint.visible = team_mode
+	var relay_mode := host_mode.get_selected_id() == 2
+	host_team_hint.visible = team_mode or relay_mode
+	host_team_hint.text = "Стой в круге один: +1 в секунду. Забери следующий первым без потери жизни: ×2." if relay_mode else "Четыре места, две команды. Урон по своим включён."
 	if team_mode:
 		host_capacity.add_item("4 (2×2)", RoomRules.TEAM_LIMIT)
 		host_capacity.select(0)
@@ -613,7 +616,7 @@ func set_host_defaults(selected_map: String, capacity: int, unlimited: bool, rul
 	var clean := RoomRules.normalize(rules)
 	host_capacity.clear()
 	host_regular_capacity = capacity
-	host_mode.select(int(clean.team_mode))
+	host_mode.select(2 if clean.relay_mode else int(clean.team_mode))
 	_update_host_capacity()
 	host_unlimited.set_pressed_no_signal(unlimited)
 	for key in host_rule_buttons:

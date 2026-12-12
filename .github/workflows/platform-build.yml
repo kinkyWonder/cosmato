@@ -134,8 +134,8 @@ jobs:
           sdk="$ANDROID_HOME/build-tools/36.0.0"
           "$sdk/apksigner" verify --verbose Cosmato-android-debug.apk
           "$sdk/aapt" dump badging Cosmato-android-debug.apk > "$RUNNER_TEMP/roomlink-badging"
-          grep -F "package: name='com.kinkywonder.roomlink'" "$RUNNER_TEMP/roomlink-badging"
-          grep -Fx "application-label:'Cosmato'" "$RUNNER_TEMP/roomlink-badging"
+          grep -F "package: name='com.kinkywonder.roomlink.relay'" "$RUNNER_TEMP/roomlink-badging"
+          grep -Fx "application-label:'Cosmato Relay'" "$RUNNER_TEMP/roomlink-badging"
           grep -E "native-code:.*'arm64-v8a'.*'x86_64'" "$RUNNER_TEMP/roomlink-badging"
           "$sdk/aapt" dump xmltree Cosmato-android-debug.apk AndroidManifest.xml > "$RUNNER_TEMP/roomlink-manifest"
           grep -F 'android.intent.category.LAUNCHER' "$RUNNER_TEMP/roomlink-manifest"

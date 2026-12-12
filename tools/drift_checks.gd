@@ -1,5 +1,6 @@
 extends SceneTree
 ## Asset, movement and scene-space visibility regressions for Solar Drift.
+const RelayRules := preload("res://game/arena/relay_rules.gd")
 const Maps := preload("res://game/maps/map_catalog.gd")
 const Catalog := preload("res://game/items/item_catalog.gd")
 const Motion := preload("res://game/items/item_motion.gd")
@@ -34,12 +35,13 @@ func run() -> void:
 	Quality.apply(Quality.Preset.HIGH, root, null, self, false)
 	expect(is_equal_approx(root.scaling_3d_scale, 1.0), "quality restores native resolution")
 	await _visibility()
-	for map_id in ["zenith", "rift"]:
+	for map_id in Maps.PATHS:
 		var arena := Maps.instantiate(map_id)
 		root.add_child(arena)
 		await physics_frame
 		await physics_frame
 		var grid := _ground_component(arena, map_id)
+		_relay_sites(arena, map_id, grid)
 		if map_id == "zenith":
 			expect(grid.has(Vector2i.ZERO), "greenhouse underpass connects to spawn component")
 			for side in [-1, 1]:
@@ -145,10 +147,17 @@ func _ground_component(arena: Node3D, map_id: String) -> Dictionary:
 	query.collision_mask = 1
 	var space := arena.get_world_3d().direct_space_state
 	var cells := {}
-	for i in range(-36, 37):
-		for j in range(-30, 31):
-			query.transform = Transform3D(Basis.IDENTITY, Vector3(i * STEP, Player.STANDING_HEIGHT * 0.5 + 0.04, j * STEP))
-			if space.intersect_shape(query, 1).is_empty():
+	var bounds := Vector2i(36, 30)
+	for seat in 8:
+		var spawn: Vector3 = arena.spawn_transform(seat).origin
+		bounds = bounds.max(Vector2i(ceili(absf(spawn.x) / STEP) + 4, ceili(absf(spawn.z) / STEP) + 4))
+	for i in range(-bounds.x, bounds.x + 1):
+		for j in range(-bounds.y, bounds.y + 1):
+			var at := Vector3(i * STEP, 0, j * STEP)
+			query.transform = Transform3D(Basis.IDENTITY, at + Vector3.UP * (Player.STANDING_HEIGHT * 0.5 + 0.04))
+			if not space.intersect_shape(query, 1).is_empty():
+				continue
+			if not space.intersect_ray(PhysicsRayQueryParameters3D.create(at + Vector3.UP * 0.09, at - Vector3.UP * 0.1, 1)).is_empty():
 				cells[Vector2i(i, j)] = true
 	var origin: Vector3 = arena.spawn_transform(0).origin
 	var start := Vector2i(roundi(origin.x / STEP), roundi(origin.z / STEP))
@@ -165,10 +174,39 @@ func _ground_component(arena: Node3D, map_id: String) -> Dictionary:
 				reached[point] = true
 	for seat in range(8):
 		var at: Vector3 = arena.spawn_transform(seat).origin
+		if at.y > 1.0: # Fregat upper level has its own spawn-clearance fixture.
+			continue
 		var cell := Vector2i(roundi(at.x / STEP), roundi(at.z / STEP))
 		expect(cells.has(cell) and reached.has(cell), "%s seat %d has a standing route" % [map_id, seat])
 	print("CONNECTED ", map_id, " ground cells: ", reached.size())
 	return reached
+
+
+func _relay_sites(arena: Node3D, map_id: String, reached: Dictionary) -> void:
+	var space := arena.get_world_3d().direct_space_state
+	var query := PhysicsShapeQueryParameters3D.new()
+	var volume := CylinderShape3D.new()
+	volume.radius = RelayRules.RADIUS
+	volume.height = Player.STANDING_HEIGHT
+	query.shape = volume
+	query.collision_mask = 1
+	var sites: Array = RelayRules.PADS.get(map_id, [])
+	expect(sites.size() == 6, "%s has six capture pads" % map_id)
+	for at: Vector3 in sites:
+		var label := "%s %s" % [map_id, at]
+		query.transform = Transform3D(Basis.IDENTITY, at + Vector3.UP * (0.04 + volume.height * 0.5))
+		expect(space.intersect_shape(query, 1).is_empty(), label + " standing clearance")
+		if is_zero_approx(at.y):
+			expect(reached.has(Vector2i(roundi(at.x / STEP), roundi(at.z / STEP))), label + " connects to spawns")
+		else:
+			expect(map_id == "zenith" and is_equal_approx(at.y, 2.8) and is_zero_approx(at.z),
+				label + " on bridge checked by both ramp traversals")
+		for index in 16:
+			var edge := at + Vector3.RIGHT.rotated(Vector3.UP, TAU * index / 16.0) * RelayRules.RADIUS
+			var ground := space.intersect_ray(PhysicsRayQueryParameters3D.create(edge + Vector3.UP * 0.12, edge - Vector3.UP * 0.12, 1))
+			expect(not ground.is_empty() and ground.normal.y > 0.97, label + " supported edge %d" % index)
+		for index in 8:
+			expect(at.distance_to(arena.spawn_transform(index).origin) > 3.0, label + " away from %d" % index)
 
 
 func _climb(arena: Node3D, side: int) -> void:

@@ -4,6 +4,7 @@ signal local_hit_confirmed
 
 signal respawned(peer_id: int)
 
+const Relay := preload("res://game/arena/relay.gd")
 const Player := preload("res://game/player/player.gd")
 const Limbs := preload("res://game/player/pilot_limbs.gd")
 const Charge := preload("res://game/arena/arena_charge.gd")
@@ -39,6 +40,7 @@ const HIT_HISTORY_TICKS := 21
 @onready var room = $"../Room"
 
 var states: Dictionary[int, Dictionary] = {}
+var relay := Relay.new()
 var teams: Dictionary = {}
 var seat_teams: Dictionary = {}
 var score := PackedInt32Array([0, 0])
@@ -74,6 +76,8 @@ func _ready() -> void:
 	rng.randomize()
 	add_child(ragdolls)
 	add_child(blood)
+	relay.name = "Relay"
+	add_child(relay)
 
 
 func team_for(peer_id: int) -> int:
@@ -99,6 +103,11 @@ func track_spawn(pilot: Player) -> void:
 func untrack(peer_id: int) -> bool:
 	var pilot := _pilot(peer_id)
 	var died := pilot != null and _confirm_death(peer_id, pilot)
+	if relay.rules and pilot:
+		var old_seat := int(pilot.get_meta("seat", -1))
+		if old_seat >= 0 and old_seat < score.size():
+			relay.rules.depart(old_seat, score)
+			receive_score.rpc(score)
 	_stop_drags_for(peer_id)
 	states.erase(peer_id)
 	damage_books.erase(peer_id)
@@ -120,6 +129,7 @@ func send_roster(peer_id: int) -> void:
 				"frame": _current_frame(id, pilot), "heading": pilot.body_heading, "at": pilot.global_position}
 	receive_roster.rpc_id(peer_id, states, bodies, blood.marks.values(), punctures)
 	receive_score.rpc_id(peer_id, score)
+	relay.send_state(peer_id)
 	for carrier_id in shoulder_carries:
 		var carry := shoulder_carries[carrier_id]
 		shoulder_state.rpc_id(peer_id, carrier_id, int(carry.carrier_life),
@@ -158,6 +168,7 @@ func configure_capacity(capacity: int) -> void:
 
 
 func clear() -> void:
+	relay.configure("")
 	states.clear()
 	teams.clear()
 	seat_teams.clear()
@@ -258,6 +269,7 @@ func _physics_process(delta: float) -> void:
 	if snapshots_due:
 		body_time = maxf(0.0, body_time - BODY_INTERVAL)
 	_tick_critical(delta)
+	relay.advance(delta)
 	_tick_drags(delta)
 	_tick_remaining_bodies(delta, snapshots_due, snapshots)
 	if snapshots_due and not snapshots.is_empty():
@@ -876,7 +888,7 @@ func _confirm_death(peer_id: int, pilot: Player) -> bool:
 		var victim_team := team_for(peer_id)
 		var killer_team := int(seat_teams.get(book.killer_seat, 0))
 		var friendly := victim_team > 0 and victim_team == killer_team
-		if not friendly and book.killer_seat >= 0 and book.killer_seat < score.size():
+		if not relay.rules and not friendly and book.killer_seat >= 0 and book.killer_seat < score.size():
 			score[book.killer_seat] += 1
 			receive_score.rpc(score)
 	return true
