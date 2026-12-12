@@ -100,7 +100,7 @@ func advance(delta: float) -> void:
 	_tick += 1
 	var roster: Array[Dictionary] = []
 	for pilot: Player in _arena.players.get_children():
-		var peer := pilot.get_multiplayer_authority()
+		var peer := int(pilot.name)
 		if pilot.is_queued_for_deletion() or not _arena.states.has(peer):
 			continue
 		var eligible: bool = pilot.posture in [Player.Posture.UPRIGHT, Player.Posture.PRONE] \
@@ -116,7 +116,7 @@ func advance(delta: float) -> void:
 		# Don't send gameplay state to peers that haven't been admitted.
 		var packet := rules.snapshot()
 		for participant in roster:
-			if participant.peer != 1:
+			if participant.peer != 1 and participant.peer in multiplayer.get_peers():
 				receive_state.rpc_id(participant.peer, _tick, packet)
 
 

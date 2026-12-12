@@ -495,7 +495,7 @@ func _emit_orb(point: Vector3, effect: int) -> void:
 	show_orb.rpc(point, effect, radius)
 	var space := get_world_3d().direct_space_state
 	for pilot: Player in players.get_children():
-		var peer := pilot.get_multiplayer_authority()
+		var peer := int(pilot.name)
 		if pilot.is_queued_for_deletion() or pilot.critical or pilot.posture != Player.Posture.UPRIGHT \
 				or pilot.shoulder_carrying or pilot.shoulder_carried or spawn_protected(peer, pilot.arena_life):
 			continue

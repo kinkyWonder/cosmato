@@ -91,11 +91,16 @@ func _ready() -> void:
 	add_child(ring)
 
 
-func _exit_tree() -> void:
+func stop_world() -> void:
 	set_concussion(0.0)
 	ring.stop()
 	for player in pool:
 		player.stop()
+
+
+func _exit_tree() -> void:
+	stop_world()
+	ui_player.stop()
 	if instance == self:
 		instance = null
 

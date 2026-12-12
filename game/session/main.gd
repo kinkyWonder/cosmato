@@ -9,6 +9,7 @@ const PlayerScene := preload("res://game/player/player.tscn")
 const Room := preload("res://game/arena/room.gd")
 const Maps := preload("res://game/maps/map_catalog.gd")
 const RelayHUD := preload("res://game/ui/relay_hud.gd")
+const BotDirector := preload("res://game/bots/bot_director.gd")
 const RoomRules := preload("res://game/session/room_rules.gd")
 const Controls := preload("res://game/ui/room_controls.gd")
 const SETTINGS_PATH := "user://settings.cfg"
@@ -63,6 +64,7 @@ var prewarm: Prewarm
 var map_id := "arena"
 var max_players := 2
 var room_prepared := false
+var bots := BotDirector.new()
 var room_rules := RoomRules.normalize({})
 var relay_hud := RelayHUD.new()
 var touch_interaction_pending := false
@@ -97,6 +99,8 @@ func _ready() -> void:
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
 	get_window().focus_exited.connect(_on_focus_exited)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
+	multiplayer.peer_connected.connect(_reserve_simulated_actors)
+	inventory.audible_shot.connect(bots.hear)
 	ui.host_requested.connect(_host_from_dialog)
 	ui.join_requested.connect(_join_room)
 	ui.direct_requested.connect(_join_direct)
@@ -177,6 +181,8 @@ func _touch_drag(held: bool) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if session == Session.HOST and not bots.brains.is_empty():
+		bots.advance(delta, self)
 	if desktop_shoulder_target >= 0:
 		var target := desktop_shoulder_target
 		desktop_shoulder_target = -1
@@ -307,7 +313,7 @@ func _process(delta: float) -> void:
 	else:
 		sound.set_concussion(0.0)
 	if session == Session.HOST:
-		discovery.player_count = mini(max_players, multiplayer.get_peers().size() + 1)
+		discovery.player_count = mini(max_players, multiplayer.get_peers().size() + 1 + bots.brains.size())
 	elif session == Session.JOINING:
 		join_remaining -= delta
 		if join_remaining <= 0.0:
@@ -420,7 +426,18 @@ func _host_room(color_id: int, selected_map := Maps.DEFAULT, capacity := 2, unli
 	var player := spawner.spawn(_spawn_data(1, 0, color_id, ui.selected_headgear, nickname, ui.selected_avatar))
 	arena.track_spawn(player)
 	inventory.add_player(1, 0, ui.selected_loadout)
+	if not bots.start(self):
+		_leave_room("Не удалось создать ботов. Попробуй меньше участников.")
+		return
+	discovery.player_count = 1 + bots.brains.size()
 	_enter_game(player)
+
+
+func _reserve_simulated_actors(peer_id: int) -> void:
+	# Never allow a transport peer to act as a simulated pilot. This also
+	# protects the life/seat keys carried in signed Vector3i Relay packets.
+	if session == Session.HOST and peer_id >= BotDirector.ID_BASE:
+		multiplayer.multiplayer_peer.disconnect_peer(peer_id, true)
 
 
 static func _valid_room(selected_map: String, capacity: int) -> bool:
@@ -560,7 +577,7 @@ func register_guest(color_id: int, client_version: String, headgear := 0, guest_
 	if session != Session.HOST:
 		return
 	var peer_id := multiplayer.get_remote_sender_id()
-	if peer_id <= 1 or players.has_node(str(peer_id)) or admissions.has(peer_id):
+	if peer_id <= 1 or peer_id >= BotDirector.ID_BASE or players.has_node(str(peer_id)) or admissions.has(peer_id):
 		return
 	if not LanDiscovery.is_compatible(client_version):
 		join_rejected.rpc_id(peer_id, LanDiscovery.wire_version())
@@ -659,7 +676,10 @@ func _make_player(data: Dictionary) -> Node:
 	player.net_body_yaw = player.rotation.y
 	player.arena_spawn_at = player.position
 	player.arena_spawn_yaw = player.rotation.y
-	player.set_multiplayer_authority(data.peer_id)
+	player.is_bot = data.get("bot", false)
+	player.set_multiplayer_authority(1 if player.is_bot else data.peer_id)
+	if session == Session.HOST and room_rules.bot_count > 0:
+		player.audible_move.connect(bots.hear.bind(int(data.peer_id)))
 	if ui.touch and int(data.peer_id) == multiplayer.get_unique_id():
 		player.roll_started.connect(ui.touch.consume_crouch_toggle)
 	return player
@@ -673,7 +693,7 @@ func _on_player_spawned(player: Node) -> void:
 
 
 func _on_peer_disconnected(peer_id: int) -> void:
-	if session == Session.HOST:
+	if session == Session.HOST and peer_id < BotDirector.ID_BASE:
 		admissions.erase(peer_id)
 		var player := players.get_node_or_null(str(peer_id))
 		if player:
@@ -755,6 +775,8 @@ func _leave_room(message := "") -> void:
 	if is_instance_valid(prewarm):
 		prewarm.queue_free()
 		_finish_prewarm()
+	bots.clear()
+	sound.stop_world()
 	inventory.stop()
 	arena.clear()
 	arena.teams.clear()

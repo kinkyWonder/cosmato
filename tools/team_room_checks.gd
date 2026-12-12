@@ -170,6 +170,7 @@ func run() -> void:
 		expect(await until(func() -> bool: return FileAccess.file_exists(folder.path_join("done"))), "room finishes")
 	game._leave_room()
 	game.queue_free()
+	await create_timer(.14).timeout  # Let the audio mixer release the last playbacks.
 	await process_frame
 	print("COSMATO_TEAM_ROOM_OK" if failures == 0 else "COSMATO_TEAM_ROOM_FAILED")
 	quit(0 if failures == 0 else 1)

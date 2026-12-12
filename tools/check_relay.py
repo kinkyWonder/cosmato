@@ -11,10 +11,9 @@ import time
 from dev import ROOT, isolated_env
 
 
-def check(godot: str, layout: str) -> None:
-    orbit = layout == "orbit"
-    marker = "ORBIT" if orbit else "RELAY"
-    fixture = "orbit_room_checks" if orbit else "relay_room_checks"
+def check(godot: str, layout: str, marker: str = "") -> None:
+    marker = marker or ("ORBIT" if layout == "orbit" else "RELAY")
+    fixture = marker.lower() + "_room_checks"
     with tempfile.TemporaryDirectory(prefix="cosmato-relay-") as directory, ExitStack() as stack:
         work = Path(directory)
         workers = []

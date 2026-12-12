@@ -107,6 +107,14 @@ var critical_age := -1.0
 var critical_ground_age := -1.0
 var throw_recoil := 0.0
 var eye_height := EYE_HEIGHT
+# Only the server writes these input intents for simulated pilots. Clients
+# receive the same replicated motion/pose fields as for any other pilot.
+var is_bot := false
+var bot_move := Vector3.ZERO
+var bot_jump := false
+var bot_sprint := false
+var bot_duck := false
+var bot_lean := 0.0
 var input_enabled := false
 var crouched := false
 var standing_clearance := CapsuleShape3D.new()
@@ -200,7 +208,8 @@ func _ready() -> void:
 	model = Models.build(color_id, ears_enabled, headgear_id, avatar_id)
 	add_child(model)
 	add_child(punctures)
-	var local := is_multiplayer_authority()
+	var local := is_multiplayer_authority() and not is_bot
+	look_yaw = rotation.y
 	model.visible = not local
 	pose = PilotPose.new(model, net_body_yaw)
 	pose.set_loadout(limb_mask, charge_selected)
@@ -288,8 +297,13 @@ func _physics_process(delta: float) -> void:
 	if grounded:
 		controlled_jump = false
 	var legs := Limbs.full_legs(limb_mask)
-	var control := input_enabled and not critical
-	var jump_press := control and Input.is_action_just_pressed("jump")
+	var control := (input_enabled or is_bot) and not critical
+	var jump_press := control and (bot_jump if is_bot else Input.is_action_just_pressed("jump"))
+	bot_jump = false
+	var sprint_held := bot_sprint if is_bot else Controls.held("sprint")
+	var aim_held := held_aim if is_bot else Controls.held("weapon_aim")
+	var duck_held := bot_duck if is_bot else Controls.held("crouch")
+	var lean := bot_lean if is_bot else float(Controls.held("lean_right")) - float(Controls.held("lean_left"))
 	var transporting := carrying_pilot or shoulder_carrying
 	if traversal != Traversal.Mode.NONE:
 		if critical or legs != 2 or transporting:
@@ -297,9 +311,14 @@ func _physics_process(delta: float) -> void:
 		else:
 			_step_traversal(delta, jump_press)
 			return
-	var moving := Controls.movement()
+	var moving := Vector2.ZERO
+	if is_bot:
+		var local_stride := basis.inverse() * bot_move
+		moving = Vector2(local_stride.x, local_stride.z).limit_length()
+	else:
+		moving = Controls.movement()
 	if control and legs == 2 and not transporting:
-		if grounded and slide_left <= 0.0 and Input.is_action_just_pressed("roll") and not moving.is_zero_approx():
+		if not is_bot and grounded and slide_left <= 0.0 and Input.is_action_just_pressed("roll") and not moving.is_zero_approx():
 			var dir := (basis * Vector3(moving.x, 0, moving.y)).normalized()
 			traversal_stride = dir
 			traversal_facing = atan2(-dir.x, -dir.z)
@@ -317,7 +336,7 @@ func _physics_process(delta: float) -> void:
 	var slide_allowed := grounded and control and legs == 2 and not transporting
 	if not slide_allowed:
 		slide_left = 0.0
-	if slide_allowed and slide_cooldown <= 0.0 and Controls.held("sprint") and Input.is_action_just_pressed("crouch") \
+	if not is_bot and slide_allowed and slide_cooldown <= 0.0 and sprint_held and Input.is_action_just_pressed("crouch") \
 			and not moving.is_zero_approx() and not Controls.held("weapon_aim") and held_phase != Catalog.Phase.RELOAD:
 		var facing := basis * Vector3(moving.x, 0, moving.y)
 		slide_heading = Vector2(facing.x, facing.z).normalized()
@@ -328,7 +347,7 @@ func _physics_process(delta: float) -> void:
 	if slide_jump:
 		slide_left = 0.0
 	var sliding := slide_left > 0.0
-	var wants_crouch := sliding or (control and legs == 2 and Controls.held("crouch") and not slide_jump and grounded)
+	var wants_crouch := sliding or (control and legs == 2 and duck_held and not slide_jump and grounded)
 	if wants_crouch or (crouched and not _has_standing_clearance()):
 		_set_crouched(true)
 	else:
@@ -336,10 +355,9 @@ func _physics_process(delta: float) -> void:
 	net_crouched = crouched
 	var direction := Vector2.ZERO
 	if control and Limbs.supports(limb_mask) > 0:
-		direction = Controls.movement()
+		direction = moving
 	var sprinting := control and not transporting and legs == 2 and not crouched and not direction.is_zero_approx() \
-		and held_phase != Catalog.Phase.RELOAD and not Controls.held("weapon_aim") and Controls.held("sprint") \
-		and not Controls.held("lean_left") and not Controls.held("lean_right")
+		and held_phase != Catalog.Phase.RELOAD and not aim_held and sprint_held and is_zero_approx(lean)
 	net_sprinting = sprinting
 	var target_speed := SPRINT_SPEED if sprinting else Limbs.walking_speed(limb_mask)
 	if crouched:
@@ -399,7 +417,7 @@ func _physics_process(delta: float) -> void:
 	_follow_head(delta)
 	var lean_target := 0.0
 	if control and net_grounded and not transporting and not sliding and not sprinting and legs == 2:
-		lean_target = float(Controls.held("lean_right")) - float(Controls.held("lean_left"))
+		lean_target = lean
 	lean_axis = _clear_lean(move_toward(lean_axis, lean_target, delta * 7.8))
 	slide_weight = move_toward(slide_weight, 1.0 if sliding else 0.0, delta * 8.0)
 	net_mobility = Vector2(lean_axis, slide_weight)
@@ -647,7 +665,8 @@ func _process(delta: float) -> void:
 			net_vertical_speed, net_bank, stagger, crouched)
 		if traversal != Traversal.Mode.NONE:
 			_show_traversal()
-		_update_camera(delta)
+		if camera:
+			_update_camera(delta)
 	else:
 		_update_remote_model(delta)
 		if traversal != Traversal.Mode.NONE:

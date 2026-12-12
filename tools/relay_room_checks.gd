@@ -129,6 +129,7 @@ func run() -> void:
 		game._leave_room()
 	await create_timer(0.32).timeout
 	game.queue_free()
+	await create_timer(.14).timeout  # Let the audio mixer release the last playbacks.
 	await process_frame
 	await process_frame
 	if not failures:

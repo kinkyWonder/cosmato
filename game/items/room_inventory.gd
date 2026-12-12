@@ -1,5 +1,6 @@
 extends Node3D
 
+signal audible_shot(at: Vector3, radius: float, source_id: int)
 signal slots_changed(kinds: PackedInt32Array, selected: int, rounds: PackedInt32Array)
 signal magazines_changed(loaded: int, spares: PackedInt32Array, capacity: int)
 signal healing_changed(active: bool, progress: float)
@@ -503,6 +504,9 @@ func receive_slots(slots: PackedInt32Array, kinds: PackedInt32Array, rounds: Pac
 
 
 func _send_slots(peer_id: int) -> void:
+	# A simulated pilot is a gameplay actor, not a connected RPC recipient.
+	if peer_id != 1 and peer_id not in multiplayer.get_peers():
+		return
 	var slots := inventories[peer_id]
 	var kinds := PackedInt32Array()
 	var rounds := PackedInt32Array()
@@ -654,6 +658,7 @@ func _fire(peer_id: int, pilot: Player, state: Dictionary, look: Vector2, shot_i
 		pistol_report.rpc(peer_id, pilot.arena_life, shot_id, muzzle, -basis.z, false, {}, kind, muzzle)
 		return
 	entry.ammo = int(entry.ammo) - 1
+	audible_shot.emit(muzzle, 26.0, peer_id)
 	_send_slots(peer_id)
 	var bloom := float(state.get("bloom", 0.0))
 	var moving := not pilot.net_grounded or pilot.net_sprinting or pilot.net_speed > 3.78
