@@ -6,6 +6,8 @@ const Rules := preload("res://game/session/room_rules.gd")
 const Discovery := preload("res://game/network/lan_discovery.gd")
 const Limbs := preload("res://game/player/pilot_limbs.gd")
 const Damage := preload("res://game/player/pilot_damage.gd")
+const Catalog := preload("res://game/items/item_catalog.gd")
+const Inventory := preload("res://game/items/room_inventory.gd")
 const Player := preload("res://game/player/player.gd")
 const Maps := preload("res://game/maps/map_catalog.gd")
 
@@ -43,6 +45,28 @@ func all_clients_at(folder: String, phase: String) -> bool:
 	return true
 
 
+func use_sidearm(game: Node, kind: String) -> void:
+	var local: Player = game.local_player
+	var inv: Inventory = game.inventory
+	var slot := Inventory.SECONDARY_SLOT
+	if not await until(func() -> bool:
+		return local.input_enabled and inv.selected_slot == slot and local.held_phase == Catalog.Phase.READY \
+			and local.held_kind in Catalog.SECONDARY and inv.local_rounds[slot] > 0, 180):
+		expect(false, "%s secondary auto draw at %s" % [kind, local.name])
+		return
+	inv._select(0)
+	expect(inv.selected_slot == slot, "cannot switch to primary during " + kind)
+	var rounds := int(inv.local_rounds[slot])
+	# Use the actual input queue. A guest ammo decrement must be confirmed
+	# by the server, not just a local animation or predicted report.
+	local.look_pitch = 0.9
+	await physics_frame
+	await process_frame
+	inv._queue_item_use()
+	expect(await until(func() -> bool: return inv.local_rounds[slot] == rounds - 1, 120),
+		"%s partner %s fired" % [kind, local.name])
+
+
 func verify_carry(game: Node, pilots: Dictionary, local_seat: int, folder: String) -> void:
 	var carrier: Player = pilots[0]
 	var injured: Player = pilots[2]
@@ -61,6 +85,7 @@ func verify_carry(game: Node, pilots: Dictionary, local_seat: int, folder: Strin
 			game.arena._request_shoulder(1, carrier.arena_life, id)
 			return carrier.shoulder_carrying and injured.shoulder_carried, 180), "host starts authoritative carry")
 		write_marker(folder.path_join("carry_sent"))
+		await use_sidearm(game, "shoulder")
 		expect(await until(func() -> bool: return all_clients_at(folder, "carry")), "three guests saw synchronized carry")
 		if carrier.shoulder_carrying:
 			game.arena._request_shoulder(1, carrier.arena_life, 0)
@@ -69,10 +94,50 @@ func verify_carry(game: Node, pilots: Dictionary, local_seat: int, folder: Strin
 		expect(await until(func() -> bool:
 			return FileAccess.file_exists(folder.path_join("carry_sent")) and carrier.shoulder_carrying \
 				and injured.shoulder_carried), "host and injured teammate carry flags replicate")
+		if local_seat == 2:
+			await use_sidearm(game, "shoulder")
 		write_marker(folder.path_join("carry_%d" % local_seat))
 		expect(await until(func() -> bool:
 			return FileAccess.file_exists(folder.path_join("carry_released")) and not carrier.shoulder_carrying \
 				and not injured.shoulder_carried), "release replicates to the room")
+		write_marker(folder.path_join("released_%d" % local_seat))
+	if local_seat == 0:
+		expect(await until(func() -> bool: return all_clients_at(folder, "released")), "release seen")
+		if not await until(func() -> bool:
+			game.arena._request_drag(1, carrier.arena_life, true, id)
+			return carrier.is_carrier() and injured.dragged_by_ally, 210):
+			expect(false, "host starts authoritative drag")
+			write_marker(folder.path_join("drag_failed"))
+			return
+		write_marker(folder.path_join("drag_sent"))
+		await use_sidearm(game, "drag")
+		expect(await until(func() -> bool: return all_clients_at(folder, "drag"), 660), "fired and healed")
+		expect(injured.limb_mask == 0 and is_zero_approx(injured.active_bleed_rate()), "host acknowledged kit")
+		game.arena._request_drag(1, carrier.arena_life, false)
+		write_marker(folder.path_join("drag_released"))
+	else:
+		expect(await until(func() -> bool:
+			return FileAccess.file_exists(folder.path_join("drag_failed")) or \
+				(FileAccess.file_exists(folder.path_join("drag_sent")) and carrier.is_carrier()
+				and injured.dragged_by_ally)), "drag contact replicates")
+		if FileAccess.file_exists(folder.path_join("drag_failed")):
+			expect(false, "host could not start drag")
+			return
+		expect(injured.transport_partner == 1 and carrier.transport_partner == id, "mutual binding")
+		if local_seat == 2:
+			await use_sidearm(game, "drag")
+			var inv: Inventory = game.inventory
+			inv._cycle(1)
+			expect(await until(func() -> bool:
+				return injured.held_kind == Catalog.Kind.MEDKIT and injured.held_phase == Catalog.Phase.READY, 120),
+				"drag passenger selects medkit")
+			inv._queue_item_use()
+			expect(await until(func() -> bool: return injured.held_phase == Catalog.Phase.HEAL, 90), "treatment starts")
+			expect(await until(func() -> bool: return injured.limb_mask == 0, 420), "guest sees regrowth while dragged")
+		write_marker(folder.path_join("drag_%d" % local_seat))
+		expect(await until(func() -> bool:
+			return FileAccess.file_exists(folder.path_join("drag_released")) and not injured.is_passenger() \
+				and not carrier.is_carrier()), "all drag bindings released")
 
 
 func run() -> void:

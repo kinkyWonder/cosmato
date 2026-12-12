@@ -4,6 +4,7 @@ const Main := preload("res://game/session/main.tscn")
 const Limbs := preload("res://game/player/pilot_limbs.gd")
 const Player := preload("res://game/player/player.gd")
 const Damage := preload("res://game/player/pilot_damage.gd")
+const Catalog := preload("res://game/items/item_catalog.gd")
 const Controls := preload("res://game/ui/room_controls.gd")
 
 var failures := 0
@@ -90,7 +91,8 @@ func run() -> void:
 	if not ally.shoulder_carried:
 		quit(1)
 		return
-	expect(ally.can_heal_while_carried() and not ally.can_use_items(), "carried pilot retains only dedicated heal override")
+	expect(ally.can_heal_while_carried() and ally.can_hold(Catalog.Kind.PISTOL)
+		and not ally.can_hold(Catalog.Kind.RIFLE), "passenger has sidearm and medkit, no primary")
 	var rig: Node = arena.falling[2]
 	var hip: RigidBody3D = rig.bodies[Limbs.Part.PELVIS]
 	expect(hip.freeze and hip.global_position.y > before.y + 0.5, "suit is visibly elevated and carried")

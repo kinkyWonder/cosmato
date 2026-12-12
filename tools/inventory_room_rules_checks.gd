@@ -96,17 +96,19 @@ func _run() -> void:
 		and not inv._can_equip(healer, Catalog.Kind.MEDKIT, 2), "carrier restricted to secondary")
 	healer.shoulder_carrying = false
 	healer.shoulder_carried = true
-	verify(inv._can_equip(healer, Catalog.Kind.MEDKIT, 2) and not inv._can_equip(healer, Catalog.Kind.PISTOL, 1),
-		"carried teammate can equip only the medkit")
+	verify(inv._can_equip(healer, Catalog.Kind.MEDKIT, 2) and inv._can_equip(healer, Catalog.Kind.PISTOL, 1)
+		and not inv._can_equip(healer, Catalog.Kind.RIFLE, 0), "passenger gets sidearm and medkit only")
 	var healer_mark := mark.merged({"id": 103, "world": healer.global_position + Vector3.UP}, true)
 	game.arena.receive_fragments.rpc(1, healer.arena_life, healer_mark.world, [healer_mark])
 	inv._apply_action(1, healer.arena_life, Inventory.Action.USE, 2, kit_id, Vector2.ZERO, 0, 0.0)
 	verify(state.phase == Catalog.Phase.HEAL, "carried teammate with a hand begins self-treatment")
 	inv._advance_heal(1, healer, state, kit_id, 5.0)
 	verify(inv.items[kit_id].ammo == 1 and is_zero_approx(healer.active_bleed_rate()), "carried teammate completes self-treatment")
+	game._leave_room()
+	await process_frame
 	game.queue_free()
 	cover.queue_free()
-	await process_frame
+	await create_timer(.14).timeout
 	if fails == 0:
 		print("ROOM_INVENTORY_RULES_OK")
 	quit(1 if fails else 0)

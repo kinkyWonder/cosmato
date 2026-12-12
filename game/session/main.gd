@@ -227,7 +227,7 @@ func _update_touch_drag(delta: float) -> void:
 			if not selected.is_empty():
 				touch_drag_started = true
 				arena.set_local_drag(true, int(selected.id))
-	if touch_drag_held or local_player.carrying_pilot or local_player.shoulder_carrying or local_player.shoulder_carried:
+	if touch_drag_held or local_player.carrying_pilot or local_player.shoulder_carrying or local_player.is_passenger():
 		ui.touch.set_drag_available(true)
 		return
 	touch_drag_scan -= delta

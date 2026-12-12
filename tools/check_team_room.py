@@ -40,7 +40,7 @@ def check(godot: str) -> None:
             for index in range(1, 4):
                 launch(f"guest{index}", "TEAM_GUEST_READY", ["--touch-preview"] if index == 2 else [])
             for role, worker, log in workers:
-                code = worker.wait(timeout=20)
+                code = worker.wait(timeout=35)
                 output = log.read_text(encoding="utf-8")
                 if code or "COSMATO_TEAM_ROOM_OK" not in output or "SCRIPT ERROR:" in output:
                     raise RuntimeError(f"{role} did not pass room verification ({code})")

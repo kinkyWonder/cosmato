@@ -189,6 +189,8 @@ var gait_phase := 0.0
 var gait_amount := 0.0
 var strafe_weight := 0.0
 var carrying_pilot := false
+var dragged_by_ally := false
+var transport_partner := 0
 var shoulder_carrying := false
 var shoulder_carried := false
 var shock_fov := 0.0
@@ -267,7 +269,7 @@ func turn_view(turn: Vector2) -> void:
 		elif posture == Posture.PRONE:
 			look_yaw = wrapf(body_heading + clampf(angle_difference(body_heading, look_yaw), -Prone.MAX_TURN, Prone.MAX_TURN), -PI, PI)
 			look_pitch = clampf(look_pitch, Prone.PITCH_DOWN, Prone.PITCH_UP)
-		elif posture != Posture.UPRIGHT:
+		elif posture != Posture.UPRIGHT and not is_passenger():
 			look_yaw = wrapf(body_heading + clampf(angle_difference(body_heading, look_yaw), -1.02, 1.02), -PI, PI)
 			look_pitch = clampf(look_pitch, -0.75, 0.65)
 
@@ -860,11 +862,11 @@ func _update_held(delta: float) -> void:
 	# Don't replay a residual pulse on a newly selected prop.
 	var kick := ItemMotion.kick_at(pistol_age) if held_kind == last_shot_kind else 0.0
 	var hand := firing_hand()
-	var can_present := can_use_items() or (held_kind == Catalog.Kind.MEDKIT and can_heal_while_carried())
+	var can_present := can_hold(held_kind)
 	var show_item := can_present and held_phase != Catalog.Phase.EMPTY
 	var aiming := wants_item_sight() if camera else held_aim and net_grounded
 	sight_weight = move_toward(sight_weight, 1.0 if show_item and aiming else 0.0, delta / Catalog.aim_seconds(held_kind, held_optic))
-	var stay_ready := mobile_fire and Catalog.is_firearm(held_kind)
+	var stay_ready := (mobile_fire or is_passenger()) and Catalog.is_firearm(held_kind)
 	lower_weight = lerpf(lower_weight, 1.0 if not stay_ready and (net_sprinting or not net_grounded) else 0.0, 1.0 - exp(-17.0 * delta))
 	var view := ItemMotion.carry(held_kind, held_phase, held_age, hand, sin(gait_phase) * gait_amount,
 		sight_weight, kick * shot_recoil * (1.0 if has_two_hands() else 1.25), lower_weight, pistol_twist, held_optic)
@@ -905,8 +907,20 @@ func set_critical(headshot: bool, age: float) -> void:
 		blast_feedback.begin(0.20, {})
 
 
+func is_passenger() -> bool:
+	return shoulder_carried or dragged_by_ally
+
+
+func is_carrier() -> bool:
+	return shoulder_carrying or (carrying_pilot and transport_partner != 0)
+
+
 func can_use_items() -> bool:
-	if critical or carrying_pilot or shoulder_carried or traversal != Traversal.Mode.NONE:
+	if critical or traversal != Traversal.Mode.NONE:
+		return false
+	if is_passenger():
+		return Limbs.throwing_hand(limb_mask) >= 0
+	if carrying_pilot and not is_carrier():
 		return false
 	if posture == Posture.PRONE:
 		return Prone.gun_hand(limb_mask) >= 0
@@ -914,11 +928,15 @@ func can_use_items() -> bool:
 
 
 func can_heal_while_carried() -> bool:
-	return shoulder_carried and not critical and Limbs.throwing_hand(limb_mask) >= 0
+	return is_passenger() and can_use_items()
 
 
 func can_hold(kind: int) -> bool:
-	return can_use_items() and (posture != Posture.PRONE or Catalog.usable_prone(kind))
+	if not can_use_items():
+		return false
+	if is_carrier() or is_passenger():
+		return kind in Catalog.SECONDARY or (is_passenger() and kind == Catalog.Kind.MEDKIT)
+	return posture != Posture.PRONE or Catalog.usable_prone(kind)
 
 
 func apply_orb(motion: Vector3) -> void:
@@ -1050,6 +1068,18 @@ func _display_physical_pose(delta: float) -> void:
 	camera.fov = lerpf(camera.fov, maxf(24.0, base_fov - shock_fov), blend)
 	shot_turn = Vector2.ZERO
 	var helmet := pose.parts[Limbs.Part.HEAD].global_transform
+	if is_passenger() and not critical:
+		# Follow the carried helmet, not the avatar's root at the pickup
+		# position. Keep the horizon upright even if the body is sideways.
+		view_yaw = yaw
+		view_pitch = pitch
+		shot_turn = shot_motion(ItemMotion.kick_at(pistol_age) * shot_recoil,
+			pistol_twist, sight_weight, camera_shake)
+		var heading := Basis.from_euler(Vector3(pitch + shot_turn.y, yaw + shot_turn.x, 0.0))
+		view_xform.origin = shot_eye()
+		view_xform.basis = heading
+		_place_camera(delta)
+		return
 	# Keep control relative to the resting helmet, with less roll during the tumble.
 	# Network-interpolated ragdoll transforms can carry tiny basis drift.
 	var helmet_rotation := helmet.basis.orthonormalized()
@@ -1115,6 +1145,14 @@ func _display_prone(delta: float) -> void:
 # Where the eyes are for aiming: the helmet when lying on the elbows, the
 # standing or kneeling eye height otherwise.
 func shot_eye() -> Vector3:
+	if is_passenger() and posture == Posture.RAGDOLL:
+		var head := pose.parts[Limbs.Part.HEAD].global_position
+		var point := head + Vector3.UP * .12
+		var hit := get_world_3d().direct_space_state.intersect_ray(
+			PhysicsRayQueryParameters3D.create(head, point, 1))
+		if not hit.is_empty():
+			return hit.position + hit.normal * .025
+		return point
 	if posture == Posture.PRONE:
 		return Prone.eye(pose.parts[Limbs.Part.HEAD].global_transform)
 	return arena_position() + Vector3.UP * inventory_eye_height() + _lean_offset(lean_axis)
@@ -1272,6 +1310,8 @@ func apply_arena_state(mask: int, life: int, held: bool) -> void:
 		gait_amount = 0.0
 		strafe_weight = 0.0
 		carrying_pilot = false
+		dragged_by_ally = false
+		transport_partner = 0
 		shoulder_carrying = false
 		shoulder_carried = false
 		shock_fov = 0.0

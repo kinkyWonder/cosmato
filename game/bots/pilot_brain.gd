@@ -136,6 +136,15 @@ func advance(delta: float, game: Node, space: PhysicsDirectSpaceState3D, routes:
 	_clear_intent()
 	if pilot.critical or not game.inventory.equipment.has(id):
 		return
+	if pilot.is_passenger():
+		# A rescued pilot stops navigating, but can still use their own
+		# supplies. Go through the same inventory, timer and hold as a guest.
+		disabled_time = 0.0
+		if game.inventory._needs_treatment(pilot) and _has_supplies(game.inventory, Inventory.MEDKIT_SLOT) \
+				and pilot.can_heal_while_carried():
+			plan = Plan.RECOVER
+			_equip(game.inventory, game.inventory.equipment[id], game, space, routes, roster)
+		return
 	if pilot.posture != Player.Posture.UPRIGHT:
 		# Allow a friendly rescue. Only if the suit is beyond independent
 		# recovery issue the same delayed respawn request as a human pilot.

@@ -57,7 +57,7 @@ var blood_time := 0.0
 var damage_books: Dictionary[int, Damage] = {}
 # Host only; a timer belongs to a particular life, never to a gun or effect.
 var spawn_guards: Dictionary[int, Vector2i] = {}
-# Host-only map; only its carrying flag is published to the owner.
+# Host-only restraints. Both actor IDs and life tokens replicate on each edge.
 var drags: Dictionary[int, Dictionary] = {}
 var pending_drags: Dictionary[int, Dictionary] = {}
 var drag_inputs: Dictionary[int, Dictionary] = {}
@@ -130,6 +130,10 @@ func send_roster(peer_id: int) -> void:
 	receive_roster.rpc_id(peer_id, states, bodies, blood.marks.values(), punctures)
 	receive_score.rpc_id(peer_id, score)
 	relay.send_state(peer_id)
+	for carrier_id in drags:
+		var record := drags[carrier_id]
+		drag_state.rpc_id(peer_id, carrier_id, int(record.carrier_life),
+			int(record.target), int(record.target_life), true, teammates(carrier_id, record.target))
 	for carrier_id in shoulder_carries:
 		var carry := shoulder_carries[carrier_id]
 		shoulder_state.rpc_id(peer_id, carrier_id, int(carry.carrier_life),
@@ -807,6 +811,11 @@ func _shot_targets(shooter: Player, displayed: bool, pose_tick: float, peer_tick
 		if not victim or victim == shooter or victim.is_queued_for_deletion():
 			continue
 		var peer := str(victim.name).to_int()
+		# The carried model overlaps its partner. Skip only that mutually
+		# bound teammate; normal friendly fire still applies to everyone else.
+		if peer == shooter.transport_partner and victim.transport_partner == int(shooter.name) \
+				and teammates(int(shooter.name), peer):
+			continue
 		var rewound := false
 		var frame: Array[Transform3D] = []
 		if displayed or (shooter.is_multiplayer_authority() and victim.posture == Player.Posture.UPRIGHT):
@@ -1000,7 +1009,7 @@ func _bleed_rate(pilot: Player) -> float:
 
 func complete_medkit(peer_id: int, regrow := false) -> bool:
 	var pilot := _pilot(peer_id)
-	if not pilot or not (pilot.can_use_items() or pilot.can_heal_while_carried()):
+	if not pilot or not pilot.can_hold(Catalog.Kind.MEDKIT):
 		return false
 	return apply_medkit(peer_id, regrow)
 
@@ -1431,7 +1440,7 @@ func _attach_drag(carrier: Player, peer_id: int, target: int) -> void:
 		away = Vector3.BACK.rotated(Vector3.UP, carrier.net_body_yaw)
 	drags[peer_id] = {"target": target, "carrier_life": carrier.arena_life, "target_life": injured.arena_life,
 		"offset": away.normalized() * 0.84, "blocked": 0.0}
-	drag_state.rpc(peer_id, carrier.arena_life, true)
+	drag_state.rpc(peer_id, carrier.arena_life, target, injured.arena_life, true, teammates(peer_id, target))
 
 
 func _drag_claimed(target: int) -> bool:
@@ -1440,7 +1449,7 @@ func _drag_claimed(target: int) -> bool:
 			if int(carry.target) == target:
 				return true
 	var pilot := _pilot(target)
-	return pilot != null and pilot.shoulder_carried
+	return pilot != null and pilot.is_passenger()
 
 
 func _drag_contact(space: PhysicsDirectSpaceState3D, at: Vector3, frame: Array[Transform3D], reach: float) -> Dictionary:
@@ -1613,14 +1622,19 @@ func _stop_drag(peer_id: int) -> void:
 	if record.is_empty():
 		return
 	drags.erase(peer_id)
-	drag_state.rpc(peer_id, int(record.carrier_life), false)
+	drag_state.rpc(peer_id, int(record.carrier_life), int(record.target), int(record.target_life), false, false)
 
 
 @rpc("authority", "call_local", "reliable")
-func drag_state(peer_id: int, life: int, carrying: bool) -> void:
+func drag_state(peer_id: int, life: int, target: int, target_life: int, carrying: bool, allied: bool) -> void:
 	var pilot := _pilot(peer_id)
+	var passenger := _pilot(target)
 	if pilot and pilot.arena_life == life:
 		pilot.carrying_pilot = carrying
+		pilot.transport_partner = target if carrying and allied else 0
+	if passenger and passenger.arena_life == target_life:
+		passenger.dragged_by_ally = carrying and allied
+		passenger.transport_partner = peer_id if carrying and allied else 0
 
 
 # Double-tap starts a persistent shoulder carry. Another press by either
@@ -1752,8 +1766,10 @@ func shoulder_state(carrier_id: int, carrier_life: int, target_id: int, target_l
 	var victim := _pilot(target_id)
 	if carrier and carrier.arena_life == carrier_life:
 		carrier.shoulder_carrying = active
+		carrier.transport_partner = target_id if active else 0
 	if victim and victim.arena_life == target_life:
 		victim.shoulder_carried = active
+		victim.transport_partner = carrier_id if active else 0
 
 
 func _pilot(peer_id: int) -> Player:
