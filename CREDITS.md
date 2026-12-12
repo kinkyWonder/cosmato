@@ -27,7 +27,13 @@
 
 Для пересборки сначала выполни `python3 tools/synth_sounds.py assets/sounds`, затем `python3 tools/prepare_combat_audio.py "Prepared SFX Library" "Dynamite with sensor.wav" reload.wav assets/sounds`. Последним запусти `python3 tools/synth_cosmato_revision.py assets/sounds`: он создаёт текущие шаги, выстрелы и взрыв. После этого импортируй ресурсы в Godot.
 
-## Solar Drift · оригинальные ресурсы
+## Шаги и направление звука
+
+Новые моно-эффекты `sole_deck_*`, `sole_gravel_*`, `sole_wood_*` и `sole_slide` синтезированы специально для Cosmato, CC0 1.0. Сэмплы сторонних игр не использовались. Для пересборки: `python3 tools/synth_surfaces.py` (NumPy и SciPy). Три варианта для каждого материала, основная подошва для плитки, разная скорость звука шага при беге и в приседе. Площадка определяется по форме коллизии непосредственно под ногой.
+
+Технические источники: [AudioStreamPlayer3D](https://docs.godotengine.org/en/stable/classes/class_audiostreamplayer3d.html) (панорама источника, предел дальности и фильтр), [AudioEffectCapture](https://docs.godotengine.org/en/stable/classes/class_audioeffectcapture.html) (сравнение энергии реальных каналов микшера). Это стереопанорама с фильтрацией за преградой и за спиной, не имитация индивидуальной HRTF.
+
+## Solar Drift: оригинальные ресурсы
 
 Модели Helix и Wisp, кристаллы, цветы, текстуры палубы и камня в `assets/drift/` созданы для Cosmato. Исходник: `tools/maps/forge_drift.py`. Повторный экспорт в чистом сеансе Blender 4.3: `blender --background --factory-startup --python tools/maps/forge_drift.py` (перезаписывает эти шесть ресурсов). Авторские синтетические эффекты `helix`, `wisp`, их дальние варианты и `pulse_ready` воспроизводятся командой `python tools/drift_sounds.py`. Новые карты строятся в движке из `game/maps/drift/`.
 

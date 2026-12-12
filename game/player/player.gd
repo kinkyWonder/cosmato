@@ -1401,6 +1401,10 @@ func hurt_sound() -> void:
 		RoomSound.play("pain", pose.head.global_position + Vector3.UP * 0.12)
 
 
+var was_sliding := false
+signal audible_move(at: Vector3, radius: float)
+
+
 func _sound_cues(delta: float) -> void:
 	hurt_cooldown = maxf(0.0, hurt_cooldown - delta)
 	if posture != Posture.UPRIGHT or net_life != arena_life:
@@ -1408,6 +1412,12 @@ func _sound_cues(delta: float) -> void:
 		was_grounded = true
 		return
 	var grounded := net_grounded
+	var local := is_multiplayer_authority() and camera != null
+	var sliding := grounded and slide_weight > 0.35
+	if sliding and not was_sliding:
+		RoomSound.play("step_slide", global_position, 0.0, local)
+		audible_move.emit(global_position, 14.0)
+	was_sliding = sliding
 	var vertical := net_vertical_speed
 	if was_grounded and not grounded and vertical > 1.0:
 		RoomSound.play("jump", global_position + Vector3.UP * 0.2)
@@ -1415,7 +1425,8 @@ func _sound_cues(delta: float) -> void:
 		airborne_low = minf(airborne_low, vertical)
 	elif not was_grounded:
 		if airborne_low < -2.2:
-			RoomSound.play("land", global_position, linear_to_db(clampf(-airborne_low / 6.0, 0.35, 1.4)))
+			RoomSound.play("land", global_position, linear_to_db(clampf(-airborne_low / 6.0, 0.35, 1.4)), local)
+			audible_move.emit(global_position, 13.0)
 		airborne_low = 0.0
 	was_grounded = grounded
 	# A footfall each time the stride passes a contact (0 and half a cycle).
@@ -1434,7 +1445,9 @@ func _sound_cues(delta: float) -> void:
 			cue = "step_run"
 		var foot := pose.boots[floori(phase / PI) % 2]
 		var at: Vector3 = foot.global_position if foot.visible else global_position
-		RoomSound.play(cue, at, linear_to_db(clampf(speed / WALK_SPEED, 0.45, 1.2)), is_multiplayer_authority())
+		var floor_id := RoomSound.surface_at(get_world_3d().direct_space_state, at)
+		RoomSound.step(cue, at, linear_to_db(clampf(speed / WALK_SPEED, 0.45, 1.2)), local, floor_id)
+		audible_move.emit(at, 16.0 if cue == "step_run" else (4.0 if cue == "step_crouch" else 10.0))
 	stride_before = phase
 
 

@@ -103,7 +103,12 @@ func block(at: Vector3, size: Vector3, tint: Color, solid := false,
 	if solid:
 		var shape := BoxShape3D.new()
 		shape.size = size
-		_collision(shape, xf)
+		var material_id := "gravel" if finish == Finish.ROCK else ("deck" if finish == Finish.TILE else "")
+		if xf.origin.y < 0 and cache_key == "zenith":
+			material_id = ""
+		if xf.origin.y < 0 and cache_key == "lagoon":
+			material_id = "wood"
+		_collision(shape, xf, material_id)
 	if cached:
 		return
 	var edges := [xf.basis.x * size.x, xf.basis.y * size.y, xf.basis.z * size.z]
@@ -115,8 +120,10 @@ func block(at: Vector3, size: Vector3, tint: Color, solid := false,
 		_rect(finish, tint, xf.origin - half, -u, v)
 
 
-func _collision(shape: Shape3D, xf: Transform3D) -> void:
+func _collision(shape: Shape3D, xf: Transform3D, material_id := "") -> void:
 	var col := CollisionShape3D.new()
+	if not material_id.is_empty():
+		col.set_meta(&"foley", material_id)
 	col.shape = shape
 	col.transform = xf
 	hull.add_child(col)
@@ -184,7 +191,7 @@ func ramp(foot: Vector3, length: float, rise: float, width: float, color: Color,
 	var points := PackedVector3Array([z, -z, x + z, x - z, x + up + z, x + up - z])
 	var shape := ConvexPolygonShape3D.new()
 	shape.points = points
-	_collision(shape, stamp)
+	_collision(shape, stamp, "deck")
 	if not cached:
 		var s := stamp
 		_quad(Finish.TILE, color, s * (-z), s * z, s * (x + up + z), s * (x + up - z))

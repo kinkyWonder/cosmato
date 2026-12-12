@@ -14,7 +14,9 @@ const WALL_CUTOFF := 1550.0
 const CLEAR_CUTOFF := 6500.0
 const FOREGROUND_BUS := &"Foreground"
 # name: variants, volume dB, unit size, max distance, random pitch spread, max dB.
+const FLOORS := ["deck", "gravel", "wood"]
 const CUES := {
+	"step_slide": [["sole_slide"], -8.0, 3.0, 25.0, 0.04, -3.0],
 	"helix": [["helix", "helix_far"], -3.0, 10.0, 72.0, 0.024, -2.0],
 	"wisp": [["wisp", "wisp_far"], -3.4, 9.0, 64.0, 0.048, -2.0],
 	"pulse_ready": [["pulse_ready"], -8.0, 1.8, 12.0, 0.016, -6.0],
@@ -106,6 +108,9 @@ static func load_streams() -> void:
 	for cue: String in CUES:
 		for variant: String in CUES[cue][0]:
 			names.append(variant)
+	for floor_id: String in FLOORS:
+		for variant in range(3):
+			names.append("sole_%s_%d" % [floor_id, variant])
 	names.append_array(["tinnitus", "ui_click"])
 	for file_name in names:
 		var stream := load(DIR + file_name + ".wav") as AudioStream
@@ -217,7 +222,25 @@ static func play(cue: String, at: Vector3, gain_db := 0.0, local := false) -> Au
 	return instance._play(cue, at, gain_db, local)
 
 
-func _play(cue: String, at: Vector3, gain_db: float, local: bool) -> AudioStreamPlayer3D:
+# Query the actual supporting shape, not the listener's surface. This works
+# on stacked floors and ramps even when they share one static body.
+static func surface_at(space: PhysicsDirectSpaceState3D, at: Vector3) -> String:
+	var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(
+		at + Vector3.UP * 0.34, at - Vector3.UP * 0.64, 1))
+	if hit.is_empty() or not (hit.collider is CollisionObject3D):
+		return ""
+	var body := hit.collider as CollisionObject3D
+	var owner_node := body.shape_owner_get_owner(body.shape_find_owner(hit.shape))
+	return str(owner_node.get_meta(&"foley", "")) if owner_node else ""
+
+
+static func step(cue: String, at: Vector3, gain_db: float, local: bool, surface_id: String) -> AudioStreamPlayer3D:
+	if not instance:
+		return null
+	return instance._play(cue, at, gain_db, local, surface_id)
+
+
+func _play(cue: String, at: Vector3, gain_db: float, local: bool, surface_id := "") -> AudioStreamPlayer3D:
 	var spec: Array = CUES.get(cue, [])
 	if spec.is_empty():
 		return null
@@ -230,12 +253,27 @@ func _play(cue: String, at: Vector3, gain_db: float, local: bool) -> AudioStream
 	var blocked := not local and camera != null and (is_shot or is_step or cue == "explosion") \
 		and _behind_wall(camera, at + (Vector3.UP * 0.12 if is_step else Vector3.ZERO))
 	var index := variants.size() - 1 if far else _choose_close_variant(cue, variants.size() - int(is_shot))
-	var stream: AudioStream = streams.get(variants[index])
+	var variant: String = variants[index]
+	var speed := 1.0
+	if cue in ["step_run", "step_walk", "step_crouch"] and surface_id in FLOORS:
+		var texture := _choose_close_variant("floor_" + surface_id, 3)
+		variant = "sole_%s_%d" % [surface_id, texture]
+		speed = 1.17 if cue == "step_run" else (0.90 if cue == "step_crouch" else 1.0)
+	var stream: AudioStream = streams.get(variant)
+	var behind := false
+	if is_step and not local and camera:
+		var relative := camera.global_basis.inverse() * (at - camera.global_position)
+		# Front/back are ambiguous on stereo. Slightly soften the attack
+		# behind the listener and separate raised walkways by timbre.
+		behind = relative.z > 0.45
+		speed *= 1.0 + clampf(relative.y + 1.5, -2.0, 2.0) * 0.025
+		if behind:
+			gain_db -= 1.25
 	# A wall muffles distant soles but must not add the slapback of the
 	# explosion bus; that double tap makes even dry concrete sound hollow.
 	var bus := FOREGROUND_BUS if is_step or (is_shot and not far and not blocked) else &"World"
 	history.append({"cue": cue, "at": at, "time": Time.get_ticks_msec(), "local": local,
-		"variant": variants[index], "bus": bus, "blocked": blocked})
+		"variant": variant, "bus": bus, "blocked": blocked, "behind": behind})
 	if history.size() > HISTORY:
 		history.pop_front()
 	if stream == null:
@@ -244,14 +282,19 @@ func _play(cue: String, at: Vector3, gain_db: float, local: bool) -> AudioStream
 	if blocked:
 		gain_db -= 8.0
 	player.bus = bus
-	player.attenuation_filter_cutoff_hz = WALL_CUTOFF if blocked else CLEAR_CUTOFF
+	player.attenuation_filter_cutoff_hz = WALL_CUTOFF if blocked else (3200.0 if behind else CLEAR_CUTOFF)
+	# Reset every reused voice. Do not pan the player's own boots hard
+	# left/right when the camera is just above one of them.
+	player.panning_strength = (0.18 if local else 1.55) if is_step else 1.0
+	if is_step:
+		gain_db += -3.5 if local else (0.0 if blocked else 1.5)
 	player.stream = stream
 	player.volume_db = float(spec[1]) + gain_db
 	player.unit_size = float(spec[2])
 	player.max_distance = float(spec[3])
 	player.max_db = float(spec[5]) + maxf(0.0, gain_db)
 	var spread := float(spec[4])
-	player.pitch_scale = 1.0 + randf_range(-spread, spread)
+	player.pitch_scale = speed * (1.0 + randf_range(-spread, spread))
 	player.global_position = at
 	player.play()
 	return player

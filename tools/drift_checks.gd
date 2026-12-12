@@ -33,7 +33,8 @@ func run() -> void:
 	Quality.apply(Quality.Preset.LOW, root, null, self, true)
 	expect(is_equal_approx(root.scaling_3d_scale, 0.70), "low phone budget")
 	Quality.apply(Quality.Preset.HIGH, root, null, self, false)
-	expect(is_equal_approx(root.scaling_3d_scale, 1.0), "quality restores native resolution")
+	expect(is_equal_approx(root.scaling_3d_scale, Quality.desktop_scale(root.get_visible_rect().size)),
+		"desktop high quality applies capped 3D supersampling")
 	await _visibility()
 	for map_id in Maps.PATHS:
 		var arena := Maps.instantiate(map_id)

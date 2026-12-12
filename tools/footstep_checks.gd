@@ -75,6 +75,31 @@ func run() -> void:
 	expect(not Sound.CUES.has("breath") and not Sound.streams.has("breath_heavy"),
 		"bleeding breath has no cue or runtime stream")
 
+	var floor_body := StaticBody3D.new()
+	root.add_child(floor_body)
+	for i in range(3):
+		var tile := CollisionShape3D.new()
+		tile.shape = BoxShape3D.new()
+		tile.position = Vector3(i * 2 - 2, -0.5, -2.0)
+		tile.set_meta(&"foley", Sound.FLOORS[i])
+		floor_body.add_child(tile)
+	await physics_frame
+	await physics_frame
+	for i in range(3):
+		var at := Vector3(i * 2 - 2, 0, -2)
+		var surface := Sound.surface_at(root.world_3d.direct_space_state, at)
+		expect(surface == Sound.FLOORS[i], "different surfaces on one body use the actual supporting tile")
+		var last := ""
+		for j in range(5):
+			var voice := Sound.step("step_run", at, 0.0, false, surface)
+			var sample: String = sound.history[-1].variant
+			expect(voice != null and sample.begins_with("sole_" + surface) and sample != last
+				and voice.pitch_scale > 1.12 and voice.panning_strength > 1.3, "surface-specific moving emitter")
+			last = sample
+	var rear := Sound.step("step_walk", Vector3(0, 0.1, 3.0), 0.0, false, "wood")
+	expect(sound.history[-1].behind and rear.attenuation_filter_cutoff_hz < Sound.CLEAR_CUTOFF, "rear cue softens")
+	var self_step := Sound.step("step_walk", Vector3.ZERO, 0.0, true, "deck")
+	expect(self_step.volume_db < rear.volume_db and self_step.panning_strength < 0.25, "local feet leave pan space")
 	var pilot = PlayerScene.instantiate()
 	root.add_child(pilot)
 	pilot.set_process(false)
@@ -92,6 +117,7 @@ func run() -> void:
 	# Keep the listener and emitters alive until the longest new sample
 	# has retired on the dummy audio thread before freeing scene nodes.
 	await create_timer(1.50).timeout
+	floor_body.queue_free()
 	pilot.queue_free()
 	camera.queue_free()
 	wall.queue_free()
