@@ -75,6 +75,8 @@ func run() -> void:
 		arena.queue_free()
 		await physics_frame
 	await exercise_host()
+	# Audio playback is released by the mixer, not synchronously with queue_free.
+	await create_timer(0.26).timeout
 	print("COSMATO_MATCH_BLAST_OK" if failures == 0 else "COSMATO_MATCH_BLAST_FAILED")
 	quit(0 if failures == 0 else 1)
 

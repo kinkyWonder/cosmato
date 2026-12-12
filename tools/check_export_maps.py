@@ -65,13 +65,20 @@ def verify(godot: str, package: Path) -> None:
             home = work / key
             home.mkdir()
             env[key] = str(home)
-        subprocess.run(
+        result = subprocess.run(
             [godot, "--headless", "--main-pack", str(pack), "--script", str(SMOKE)],
-            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
             cwd=work,
             env=env,
             timeout=50,
         )
+        print(result.stdout, end="", flush=True)
+        if result.returncode or "ERROR:" in result.stdout or "PACKED_EQUIPMENT_OK" not in result.stdout:
+            raise ValueError(f"{package.name}: packed scene did not exit cleanly")
+        if result.stdout.count("PACKED_MAP_OK ") != 5:
+            raise ValueError(f"{package.name}: expected all five playable arenas")
 
 
 def main() -> int:

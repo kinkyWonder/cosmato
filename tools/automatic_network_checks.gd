@@ -124,6 +124,6 @@ func run() -> void:
 	await create_timer(0.25).timeout
 	game._leave_room()
 	game.queue_free()
-	await process_frame
+	await create_timer(0.26).timeout
 	print("COSMATO_AUTOMATIC_NETWORK_OK")
 	quit()

@@ -33,6 +33,10 @@ enum Session { MENU, HOST, JOINING, GUEST }
 @onready var arena = $Arena
 @onready var chat = $Chat
 @onready var ui = $Interface
+@onready var settings_save_timer := Timer.new()
+@onready var discovery := LanDiscovery.new()
+@onready var sound := RoomSound.new()
+@onready var relay_hud := RelayHUD.new()
 
 var session := Session.MENU
 var local_player
@@ -45,15 +49,12 @@ var field_of_view := Player.DEFAULT_FOV
 var camera_shake := Player.DEFAULT_CAMERA_SHAKE
 var camera_shake_dirty := false
 var settings_dirty := false
-var settings_save_timer := Timer.new()
 var graphics_quality := Graphics.Preset.HIGH
 # Phone settings; stored on PC too so a shared config keeps them.
 var mobile := MobileSettings.new()
 var join_remaining := 0.0
 var guest_color := 0
 var guest_headgear := 0
-var discovery := LanDiscovery.new()
-var sound := RoomSound.new()
 var master_volume := 1.0
 var effects_volume := 1.0
 var third_person := false
@@ -66,7 +67,6 @@ var max_players := 2
 var room_prepared := false
 var bots := BotDirector.new()
 var room_rules := RoomRules.normalize({})
-var relay_hud := RelayHUD.new()
 var touch_interaction_pending := false
 var touch_drag_held := false
 var touch_drag_pending := false

@@ -425,6 +425,12 @@ func round_cases(game: Node, host: bool) -> void:
 		expect(await wait_until(func() -> bool: return inventory.local_spares.is_empty() and game.local_player.held_phase == Catalog.Phase.READY), "guest spent spare magazine")
 		press(game, &"inventory_throw")
 		expect(await wait_until(func() -> bool: return inventory.local_loaded == 7), "guest used the replacement magazine")
+	# Do not start the host's per-throw timeout while the other peer is
+	# still performing both reloads. That setup may take more than five
+	# seconds on a busy machine, even without any packet loss.
+	if not await rendezvous(marker + "_ready_to_throw", host, 320):
+		expect(false, "both clients ready for charge checks")
+		return
 	# Check the host's accepted charge count (the guest may already be
 	# dropping a replicated node when the next reliable cue arrives).
 	for index in range(Catalog.CHARGES_PER_LIFE):

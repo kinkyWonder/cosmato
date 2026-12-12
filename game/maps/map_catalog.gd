@@ -1,6 +1,11 @@
 extends RefCounted
 
 const Orbit := preload("res://game/art/orbit.gd")
+# Keep one GDScript handle for both independently loaded arena families.
+# In Godot 4.7 reloading this common base between a Drift and an Outpost
+# scene can strand its static mesh cache until shutdown. Scenes still load
+# lazily, so the lobby never constructs five maps at once.
+const BatchedArena := preload("res://game/maps/batched_arena.gd")
 const DEFAULT := "cafeteria_har"
 const CAPACITIES := {"cafeteria_har": 8, "zenith": 8, "rift": 8, "parcel": 8, "lagoon": 8}
 const LABELS := {"cafeteria_har": "Cafeteria", "zenith": "Zenith", "rift": "Rift", "parcel": "Parcel", "lagoon": "Lagoon"}

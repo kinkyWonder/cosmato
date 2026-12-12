@@ -68,6 +68,13 @@ func _check_equipment() -> void:
 
 
 func run() -> void:
+	await _exercise_rooms()
+	# Drop fixture refs before the engine tears down the pack and its loaders.
+	await create_timer(0.28).timeout
+	quit(0 if failures == 0 else 1)
+
+
+func _exercise_rooms() -> void:
 	for retired in ["res://game/maps/fregat/fregat.tscn", "res://game/maps/fregat_f/fregat_f.tscn",
 			"res://game/maps/cafeteria_gem/cafeteria_gem.tscn"]:
 		if ResourceLoader.exists(retired):
@@ -77,7 +84,7 @@ func run() -> void:
 	var scene := load("res://game/session/main.tscn") as PackedScene
 	if scene == null:
 		printerr("PACKED_MAP_FAILED main scene")
-		quit(1)
+		failures += 1
 		return
 	var game := scene.instantiate()
 	root.add_child(game)
@@ -98,4 +105,3 @@ func run() -> void:
 		await physics_frame
 	game.queue_free()
 	await process_frame
-	quit(0 if failures == 0 else 1)
