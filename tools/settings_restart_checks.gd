@@ -46,7 +46,7 @@ func run() -> void:
 		expect(is_equal_approx(game.field_of_view, Player.DEFAULT_FOV), "default FOV for legacy config")
 		expect(game.graphics_quality == Graphics.default_for_phone(touch), "graphics default by platform")
 		expect(has_jump_code(KEY_F6), "legacy keyboard binding")
-		expect(ui._selected_host_map() == Maps.DEFAULT and ui.host_capacity.get_selected_id() == 2
+		expect(ui._selected_host_map() == Maps.DEFAULT and int(ui.host_capacity.text) == 2
 			and not ui.host_unlimited.button_pressed, "removed map falls back to default room settings")
 		ui.sensitivity_changed.emit(4.2)
 		ui.fov_changed.emit(102.0)
@@ -88,7 +88,7 @@ func run() -> void:
 			and is_equal_approx(game.mobile.opacity, 0.5), "saved touch settings")
 		expect(game.mobile.theme == "ember" and game.mobile.layout == LAYOUT, "saved touch theme and layout")
 		var alternate_map := "rift"
-		expect(ui._selected_host_map() == alternate_map and ui.host_capacity.get_selected_id() == 4
+		expect(ui._selected_host_map() == alternate_map and int(ui.host_capacity.text) == 4
 			and ui.host_unlimited.button_pressed, "saved room creation choices")
 		var rules: Dictionary = ui.selected_host_rules()
 		expect(rules.infinite_grenades and rules.mobile_fire and rules.regrow_limbs and not rules.team_mode,

@@ -224,7 +224,7 @@ func compact_report() -> PackedStringArray:
 				var lower := ["нет предплечья", "нет предплечья", "нет голени", "нет голени"]
 				status = tip[limb] if loss == Limbs.Loss.TIP else lower[limb]
 			if loss != Limbs.loss(sealed_stump_mask, limb):
-				status += " • кровь"
+				status += ", кровь"
 		else:
 			var first := Limbs.cut_part(limb, Limbs.Loss.WHOLE)
 			var rank := 0

@@ -398,8 +398,8 @@ func _host_room(color_id: int, selected_map := Maps.DEFAULT, capacity := 2, unli
 	if session != Session.MENU:
 		return
 	var clean := RoomRules.normalize(rules)
-	capacity = RoomRules.capacity_for(capacity, int(Maps.CAPACITIES.get(selected_map, 0)), clean.team_mode, clean.duel_mode)
-	if not _valid_room(selected_map, capacity):
+	capacity = RoomRules.capacity_for(capacity, int(Maps.CAPACITIES.get(selected_map, 0)), clean.team_mode)
+	if not _valid_room(selected_map, capacity) or clean.bot_count >= capacity:
 		ui.show_menu("Эта карта или число игроков недоступны.")
 		return
 	var peer := ENetMultiplayerPeer.new()
@@ -413,7 +413,7 @@ func _host_room(color_id: int, selected_map := Maps.DEFAULT, capacity := 2, unli
 	_store_host_defaults(selected_map, capacity, unlimited, clean)
 	room.generate_cover()
 	# Direct IP remains available if another process owns the discovery port.
-	if discovery.start_host(capacity, selected_map, clean.team_mode, clean.relay_mode, clean.duel_mode) != OK:
+	if discovery.start_host(capacity, selected_map, clean.team_mode, clean.relay_mode) != OK:
 		push_warning("LAN discovery port unavailable; direct IP still works.")
 	session = Session.HOST
 	multiplayer.multiplayer_peer = peer
@@ -430,7 +430,7 @@ static func _valid_room(selected_map: String, capacity: int) -> bool:
 func _configure_room(selected_map: String, capacity: int, unlimited: bool, rules := {}) -> bool:
 	var clean := RoomRules.normalize(rules)
 	if not _valid_room(selected_map, capacity) or (clean.team_mode and capacity != RoomRules.TEAM_LIMIT) \
-		or (clean.duel_mode and capacity != 2):
+		or clean.bot_count >= capacity:
 		return false
 	if selected_map != map_id:
 		var next_room := _instantiate_match_room(selected_map)
@@ -464,7 +464,7 @@ func _apply_room_parameters(selected_map: String, capacity: int, unlimited: bool
 	spawner.spawn_limit = capacity
 	arena.configure_capacity(capacity)
 	arena.room = room
-	arena.relay.configure(selected_map if room_rules.relay_mode else "", room_rules.duel_mode)
+	arena.relay.configure(selected_map if room_rules.relay_mode else "")
 	relay_hud.hide()
 	inventory.infinite_magazines = unlimited
 	inventory.infinite_grenades = room_rules.infinite_grenades
@@ -707,7 +707,9 @@ func _enter_game(player: Node) -> void:
 	inventory.enter(player)
 	ui.enter_game()
 	_set_paused(false)
-	if not Prewarm.done and not is_instance_valid(prewarm):
+	# The dummy renderer has no shaders to compile and cannot draw the
+	# translucent effects. Real desktop/mobile renderers still warm them.
+	if DisplayServer.get_name() != "headless" and not Prewarm.done and not is_instance_valid(prewarm):
 		_start_prewarm()
 
 
@@ -903,6 +905,8 @@ func _apply_host_defaults() -> void:
 	var stored := {}
 	for key: String in RoomRules.FLAGS:
 		stored[key] = settings.get_value("host", key, false)
+	stored.bot_count = settings.get_value("host", "bot_count", 0)
+	stored.bot_skill = settings.get_value("host", "bot_skill", 1)
 	ui.set_host_defaults(selected_map, capacity, unlimited is bool and unlimited, RoomRules.normalize(stored))
 
 
@@ -913,7 +917,7 @@ func _store_host_defaults(selected_map: String, capacity: int, unlimited: bool, 
 	settings.set_value("host", "capacity", capacity)
 	settings.set_value("host", "infinite_magazines", unlimited)
 	var clean := RoomRules.normalize(rules)
-	for key: String in RoomRules.FLAGS:
+	for key: String in RoomRules.FLAGS + ["bot_count", "bot_skill"]:
 		settings.set_value("host", key, clean[key])
 	_save_settings()
 

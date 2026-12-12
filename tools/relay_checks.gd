@@ -22,7 +22,6 @@ func _initialize() -> void:
 	expect(not Discovery.is_compatible("0.16.0-alpha.2+net.20"), "exclude outdated pose snapshots")
 	for map_id: String in Rules.PADS:
 		_check(map_id)
-		_duel(map_id)
 	print("RELAY_CHECKS: ", checks, " checks, ", failures, " failures")
 	if not failures:
 		print("COSMATO_RELAY_OK")
@@ -113,43 +112,3 @@ func _check(map_id: String) -> void:
 	expect(rules.winner == 1, "guest can win")
 	rules.depart(1, score)
 	expect(rules.winner == -1 and score == PackedInt32Array([0, 0]), "winner leaves before restart")
-
-
-func _duel(tag: String) -> void:
-	var duel := Rules.new(tag, true)
-	var client := Rules.new(tag, true)
-	var score := PackedInt32Array([0, 0])
-	var far := Vector3(80, 0, 80)
-	var pilots: Array[Dictionary] = [
-		{"peer": 1, "seat": 0, "life": 4, "at": duel.center(), "active": true},
-		{"peer": 2, "seat": 1, "life": 1, "at": far, "active": true}]
-	expect(Options.capacity_for(5, 6, false, true) == 2 and Options.normalize({"duel_mode": true}).relay_mode, "two seats")
-	expect(not Options.normalize({"duel_mode": true, "team_mode": true}).duel_mode, "duel is not teams")
-	for slot in 2:
-		pilots[0].at = duel.center()
-		for tick in duel.hold_ticks - 1:
-			expect(not duel.step(pilots, score), "1.4 seconds required")
-		expect(duel.step(pilots, score) and score[0] == slot + 1 and duel.slot == slot + 1, "one point and move")
-	expect(duel.bonus == 1, "underdog gets a chance")
-	pilots[0].at = duel.center()
-	pilots[1].at = duel.center()
-	for tick in 17:
-		duel.step(pilots, score)
-	expect(duel.contested and duel.progress == 0, "contest blocks duel")
-	pilots[0].at = far
-	for tick in duel.hold_ticks:
-		duel.step(pilots, score)
-	expect(score == PackedInt32Array([2, 2]) and duel.bonus == -1, "comeback cannot chain")
-	for capture in 5:
-		pilots[1].at = duel.center()
-		for tick in duel.hold_ticks:
-			duel.step(pilots, score)
-		client.receive(duel.snapshot())
-		expect(client.snapshot() == duel.snapshot(), "same duel board")
-	expect(duel.winner == 1 and score[1] == 7, "first to seven")
-	for tick in Rules.RESULT_TICKS:
-		duel.step(pilots, score)
-	expect(duel.winner == -1 and score == PackedInt32Array([0, 0]), "duel rematch")
-	score[0] = 5
-	duel.depart(1, score)
-	expect(duel.waiting and score == PackedInt32Array([0, 0]), "both reset on opponent change")

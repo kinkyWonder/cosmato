@@ -5,6 +5,7 @@ extends Control
 const Catalog := preload("res://game/items/item_catalog.gd")
 const Charge := preload("res://game/arena/arena_charge.gd")
 
+var static_card := false
 var viewport := SubViewport.new()
 var turntable := Node3D.new()
 var camera := Camera3D.new()
@@ -17,10 +18,14 @@ var tint := Color("#89dacf")
 
 
 func _ready() -> void:
-	custom_minimum_size.y = 158
-	mouse_default_cursor_shape = CURSOR_DRAG
-	mouse_filter = MOUSE_FILTER_STOP
-	tooltip_text = "Потяни в сторону, чтобы повернуть"
+	if static_card:
+		custom_minimum_size.y = 80
+		mouse_filter = MOUSE_FILTER_IGNORE
+	else:
+		custom_minimum_size.y = 158
+		mouse_default_cursor_shape = CURSOR_DRAG
+		mouse_filter = MOUSE_FILTER_STOP
+		tooltip_text = "Потяни в сторону, чтобы повернуть"
 	clip_contents = true
 	var box := SubViewportContainer.new()
 	box.mouse_filter = MOUSE_FILTER_IGNORE
@@ -56,8 +61,11 @@ func _light(degrees: Vector3, shade: Color, power: float) -> void:
 
 
 func _sync_visibility() -> void:
-	set_process(is_visible_in_tree())
-	viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE if is_visible_in_tree() else SubViewport.UPDATE_DISABLED
+	set_process(not static_card and is_visible_in_tree())
+	if is_visible_in_tree():
+		viewport.render_target_update_mode = SubViewport.UPDATE_ONCE if static_card else SubViewport.UPDATE_WHEN_VISIBLE
+	else:
+		viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 
 
 func show_item(kind: int, optic: int, charge: bool) -> void:
@@ -93,6 +101,8 @@ func show_item(kind: int, optic: int, charge: bool) -> void:
 
 
 func _fit() -> void:
+	if static_card:
+		_sync_visibility()
 	# Rotation is around Y. Fit every yaw, not just the first one.
 	var width := Vector2(span.x, span.z).length()
 	var height := span.y + width * 0.178

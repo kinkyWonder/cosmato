@@ -45,7 +45,7 @@ func present(state: Rules, pilot: Node3D, seat: int, names: PackedStringArray, s
 			result = "Ты"
 		if result.is_empty():
 			result = "Пилот %d" % (state.winner + 1)
-		caption = "Победа · %s · %d с" % [result, seconds]
+		caption = "Победа / %s / %d с" % [result, seconds]
 		_accent = Relay.ORANGE
 	else:
 		var offset := state.center() - pilot.global_position
@@ -63,20 +63,20 @@ func present(state: Rules, pilot: Node3D, seat: int, names: PackedStringArray, s
 				_heading = Vector2.UP
 		else:
 			_heading = Vector2.UP
-		var verb := ("До 7" if state.duel else "Реле") if size.x > 228 else ""
+		var verb := "Реле" if size.x > 228 else ""
 		if state.waiting:
-			caption = "Дуэль · ждём второго" if state.duel else "Реле · ждём игроков"
+			caption = "Реле / ждём игроков"
 		else:
 			if state.contested:
 				verb = "Спор"
 			elif state.owner == seat:
 				verb = "Твоё ×2" if state.bonus == seat else "Твоё"
 			elif state.bonus == seat:
-				verb = "Шанс ×2" if state.duel else "Заряд ×2"
+				verb = "Заряд ×2"
 			elif state.owner >= 0:
 				verb = "Занято"
 			var level := " ↑" if offset.y > 1.4 else (" ↓" if offset.y < -1.4 else "")
-			caption = "%s %s%s · %d м · %d с" % [verb, letter, level, distance, seconds]
+			caption = "%s %s%s / %d м / %d с" % [verb, letter, level, distance, seconds]
 	_background.border_color = _accent.darkened(0.35)
 	_text.text = caption
 	_text.position = Vector2(27.0 if _arrow else 7.0, 0.0)

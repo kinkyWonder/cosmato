@@ -35,8 +35,7 @@ func run() -> void:
 	var args := OS.get_cmdline_user_args()
 	var host := args.has("--host")
 	var touch := args.has("--touch-preview")
-	var duel := args.has("--duel")
-	var mode := 3 if duel else 2
+	var mode := 2
 	var tag := "rift" if touch else "zenith"
 	var game := Main.instantiate()
 	root.add_child(game)
@@ -54,8 +53,9 @@ func run() -> void:
 				break
 		ui.host_mode.select(mode)
 		ui.host_mode.item_selected.emit(mode)
-		expect(ui.host_capacity.disabled == duel and ui.host_team_hint.visible, "relay setup hints")
-		ui.host_capacity.select(0)
+		expect(ui.host_capacity.editable and ui.host_team_hint.visible, "relay setup hints")
+		ui.host_capacity.text = "2"
+		ui.host_capacity.text_changed.emit("2")
 		ui.host_confirm.pressed.emit()
 		if not await until(func() -> bool: return game.local_player != null):
 			expect(false, "host enters room")
@@ -69,7 +69,7 @@ func run() -> void:
 			quit(1)
 			return
 		var info: Dictionary = game.discovery.rooms.values().front()
-		expect(info.relay_mode and not info.team_mode and info.duel_mode == duel and info.map_id == tag, "Relay LAN metadata")
+		expect(info.relay_mode and not info.team_mode and info.map_id == tag, "Relay LAN metadata")
 		ui.deck.row_buttons[info.id].pressed.emit()
 	else:
 		ui.direct_address.text = "127.0.0.1"
@@ -80,49 +80,28 @@ func run() -> void:
 		return
 	if not host:
 		print("RELAY_GUEST_READY")
-	if not game.room_rules.relay_mode or game.room_rules.team_mode or game.map_id != tag or game.room_rules.duel_mode != duel:
+	if not game.room_rules.relay_mode or game.room_rules.team_mode or game.map_id != tag:
 		expect(false, "relay metadata handshake")
 		quit(1)
 		return
 	var state: Rules = game.arena.relay.rules
 	expect(await until(func() -> bool: return not state.waiting and game.relay_hud.is_visible_in_tree()), "HUD active")
 	expect(game.arena.relay.visible and state.center() == game.arena.relay.position, "ring location")
-	if duel:
-		expect(game.max_players == 2 and state.target == 7, "duel: two players only")
-		# Each peer owns its own pilot. The host scores twice, then the
-		# guest catches up and wins; both see the rematch and a clean HUD.
-		for event: Array in [[0, 1], [0, 2], [1, 2], [1, 3], [1, 4], [1, 5], [1, 6], [1, 7]]:
-			var seat := int(event[0])
-			var mark := int(event[1])
-			var previous := state.slot
-			move_to(game.local_player, state.center() if (seat == 0) == host else game.local_player.arena_spawn_at)
-			# Reliable scoreboard and ordered game-state packets can arrive on
-			# different frames. Wait for both before stepping to the next ring.
-			if not await until(func() -> bool:
-					return game.arena.score[seat] == mark and (state.winner == seat or state.slot != previous), 240):
-				printerr("RELAY_ROOM_FAILED duel: ", event, game.arena.score, " ", state.snapshot(), " ", game.local_player.global_position)
-				quit(1)
-				return
-		expect(state.winner == 1 and not game.arena.relay.visible, "winner on both peers")
-		expect(await until(func() -> bool: return state.winner == -1 and game.arena.score[1] == 0, 450), "duel rematch")
-		expect(game.arena.score[0] == 0 and state.bonus == -1, "no inherited points or comeback")
-		print("DUEL_OK ", tag, " 2:7 + rematch")
+	if host:
+		move_to(game.local_player, state.center())
+	if not await until(func() -> bool: return game.arena.score[0] == 4 and state.slot == 1 and state.bonus == 0):
+		printerr("RELAY_ROOM_FAILED first pad: ", game.arena.score, " ", state.snapshot())
+		quit(1)
+		return
+	if host:
+		move_to(game.local_player, state.center())
+	expect(await until(func() -> bool: return game.arena.score[0] == 6 and state.bonus == -1, 200), "double transfer")
+	if host:
+		move_to(game.local_player, game.local_player.arena_spawn_at)
 	else:
-		if host:
-			move_to(game.local_player, state.center())
-		if not await until(func() -> bool: return game.arena.score[0] == 4 and state.slot == 1 and state.bonus == 0):
-			printerr("RELAY_ROOM_FAILED first pad: ", game.arena.score, " ", state.snapshot())
-			quit(1)
-			return
-		if host:
-			move_to(game.local_player, state.center())
-		expect(await until(func() -> bool: return game.arena.score[0] == 6 and state.bonus == -1, 200), "double transfer")
-		if host:
-			move_to(game.local_player, game.local_player.arena_spawn_at)
-		else:
-			move_to(game.local_player, state.center())
-		expect(await until(func() -> bool: return game.arena.score[1] == 1 and state.owner == 1, 210), "guest captures")
-		expect(game.arena.score[0] == 6 and state.slot == 1, "same 6:1 scoreboard")
+		move_to(game.local_player, state.center())
+	expect(await until(func() -> bool: return game.arena.score[1] == 1 and state.owner == 1, 210), "guest captures")
+	expect(game.arena.score[0] == 6 and state.slot == 1, "same 6:1 scoreboard")
 	print("RELAY_SCORE ", tag, " ", game.arena.score, " pad=", state.slot)
 	if host:
 		expect(await until(func() -> bool: return game.players.get_child_count() == 1 and state.waiting, 300),

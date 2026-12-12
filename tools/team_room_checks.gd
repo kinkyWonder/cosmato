@@ -89,13 +89,14 @@ func run() -> void:
 	expect(ui.host_map.get_item_text(0) == "Cafeteria" and ui.host_map.get_item_text(1) == "Zenith", "map suffixes not visible")
 	if host:
 		ui.host_button.pressed.emit()
-		ui.host_capacity.select(4)
+		ui.host_capacity.text = "6"
+		ui.host_capacity.text_changed.emit("6")
 		ui.host_mode.select(1)
 		ui.host_mode.item_selected.emit(1)
-		expect(ui.host_capacity.disabled and ui.host_capacity.get_selected_id() == 4, "2×2 locks the room to four seats")
+		expect(not ui.host_capacity.editable and int(ui.host_capacity.text) == 4, "2×2 locks the room to four seats")
 		ui.host_mode.select(0)
 		ui.host_mode.item_selected.emit(0)
-		expect(not ui.host_capacity.disabled and ui.host_capacity.get_selected_id() == 6, "changing modes restores FFA capacity")
+		expect(ui.host_capacity.editable and int(ui.host_capacity.text) == 6, "changing modes restores FFA capacity")
 		ui.host_mode.select(1)
 		ui.host_mode.item_selected.emit(1)
 		for flag: String in ui.host_rule_buttons:

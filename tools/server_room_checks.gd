@@ -65,8 +65,19 @@ func run() -> void:
 				ui.host_map.select(index)
 				ui.host_map.item_selected.emit(index)
 				break
-		expect(ui.host_capacity.item_count == 7, "selected map supports capacities 2–8")
-		ui.host_capacity.select(1)
+		expect(ui.host_capacity.editable and ui.host_capacity.virtual_keyboard_type == LineEdit.KEYBOARD_TYPE_NUMBER, "selected map supports capacities 2–8")
+		expect(ui.host_mode.item_count == 3 and ui.deck.map_banner.map_id == map_id,
+			"three modes; host map matches lobby banner")
+		for invalid in ["", "1", "9", "42", "3,4", "+4", "3 игрока"]:
+			ui.host_capacity.text = invalid
+			ui.host_capacity.text_changed.emit(invalid)
+			expect(ui.host_confirm.disabled, "reject invalid manual capacity " + invalid)
+			ui.host_confirm.pressed.emit()
+			expect(ui.host_setup.visible, "invalid capacity cannot bypass validation")
+		ui.host_capacity.text = "3"
+		ui.host_capacity.text_changed.emit("3")
+		expect(not ui.host_confirm.disabled and ui.host_bot_count.item_count == 3,
+			"host counts towards capacity")
 		ui.host_unlimited.button_pressed = true
 		ui.host_confirm.pressed.emit()
 		expect(game.session == 1 and game.map_id == map_id and game.max_players == 3, "hosts selected map and capacity")

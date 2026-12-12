@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise Relay and duel rooms on loopback, with separate user data."""
+"""Exercise Relay rooms on loopback, with separate user data."""
 import argparse
 from contextlib import ExitStack
 from pathlib import Path
@@ -11,7 +11,7 @@ import time
 from dev import ROOT, isolated_env
 
 
-def check(godot: str, layout: str, duel: bool = False) -> None:
+def check(godot: str, layout: str) -> None:
     orbit = layout == "orbit"
     marker = "ORBIT" if orbit else "RELAY"
     fixture = "orbit_room_checks" if orbit else "relay_room_checks"
@@ -20,8 +20,6 @@ def check(godot: str, layout: str, duel: bool = False) -> None:
         workers = []
         entry = [godot, "--headless", "--path", str(ROOT), "--script",
                  f"res://tools/{fixture}.gd", "--", f"--{layout}-preview"]
-        if duel:
-            entry.append("--duel")
         try:
             for role in ("host", "guest"):
                 folder = work / role
@@ -60,14 +58,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--godot", default=shutil.which("godot") or shutil.which("godot4"))
     only = parser.add_mutually_exclusive_group()
-    only.add_argument("--duel-only", action="store_true")
     only.add_argument("--orbit-only", action="store_true")
     args = parser.parse_args()
     if not args.godot:
         parser.error("Pass --godot or put Godot on PATH.")
-    if not args.duel_only:
-        check(args.godot, "orbit")
-    for profile in (() if args.orbit_only else ("desktop", "touch")):
-        if not args.duel_only:
+    check(args.godot, "orbit")
+    if not args.orbit_only:
+        for profile in ("desktop", "touch"):
             check(args.godot, profile)
-        check(args.godot, profile, duel=True)
