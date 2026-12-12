@@ -41,3 +41,5 @@
 ## Новая геометрия
 
 Общая библиотека `assets/orbit/orbit.glb` создана процедурно для Cosmato в Blender. Для воспроизведения запусти `blender --background --factory-startup --python tools/build_orbit.py` из корня проекта и заново импортируй проект в Godot. Существующие модели сохранены как основа анимаций, скелета и точек крепления. Новые меши и шейдеры не требуют внешних дополнений при запуске.
+
+Анимация почтовых вагончиков на Parcel и скатов на Lagoon задаётся внутри движка. Оригинальные модели вагончика, почтового ящика, ската и коралла в assets/orbit/outposts.glb собраны в Blender 4.3 через Blender MCP. Воспроизведение без MCP: `blender --background --factory-startup --python tools/build_outposts.py`.

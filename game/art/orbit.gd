@@ -88,7 +88,9 @@ static func finish(root: Node3D, metal := false) -> void:
 
 
 static func dress_map(root: Node3D, map_id: String) -> void:
-	finish(root)
+	# A headless game server never draws these cosmetic per-instance shaders.
+	if DisplayServer.get_name() != "headless":
+		finish(root)
 	for sun: DirectionalLight3D in root.find_children("*", "DirectionalLight3D", true, false):
 		sun.shadow_opacity = 0.59
 		sun.light_angular_distance = 1.2
@@ -100,3 +102,7 @@ static func dress_map(root: Node3D, map_id: String) -> void:
 		env.fog_density = 0.0027 if map_id == "cafeteria_har" else 0.0045
 		env.fog_light_color = Color("#e8cbdf") if map_id == "rift" else Color("#c4d6eb")
 		env.fog_sky_affect = 0.03
+		if map_id == "lagoon":
+			env.fog_light_color = Color("#75bbd7")
+			env.fog_density = 0.012
+			env.fog_sky_affect = 0.14

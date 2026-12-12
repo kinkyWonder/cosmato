@@ -13,6 +13,10 @@ const DUEL_TARGET := 7
 const DUEL_LIFETIME := 120
 const DUEL_HOLD := 14
 const PADS := {
+	"parcel": [Vector3.ZERO, Vector3(-10.8, 0, 0), Vector3(0, 0, 8.6),
+		Vector3(10.8, 0, 0), Vector3(0, 0, -8.6), Vector3(0, 0, 4.35)],
+	"lagoon": [Vector3(5.8, 0, 0), Vector3(0, 0, -6.3), Vector3(-12.5, 0, 5.7),
+		Vector3(-5.8, 0, 0), Vector3(0, 0, 6.3), Vector3(12.5, 0, -5.7)],
 	"cafeteria_har": [Vector3(0, 0, 3), Vector3(5, 0, -3), Vector3(-4, 0, 5),
 		Vector3(-2, 0, -6), Vector3(4, 0, 3), Vector3(-6, 0, 1)],
 	"zenith": [Vector3.ZERO, Vector3(3, 2.8, 0), Vector3(-4, 0, -4),

@@ -72,8 +72,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--godot", default=shutil.which("godot") or shutil.which("godot4"))
     parser.add_argument("--touch-preview", action="store_true", help="Enable phone controls on every peer")
-    parser.add_argument("--maps", nargs="+", choices=("cafeteria_har", "zenith", "rift"),
-                        default=("cafeteria_har", "zenith", "rift"))
+    parser.add_argument("--maps", nargs="+", choices=("cafeteria_har", "zenith", "rift", "parcel", "lagoon"),
+                        default=("cafeteria_har", "zenith", "rift", "parcel", "lagoon"))
     args = parser.parse_args()
     if not args.godot:
         parser.error("Pass --godot or put Godot on PATH.")

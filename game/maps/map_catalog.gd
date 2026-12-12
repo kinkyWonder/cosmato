@@ -2,14 +2,18 @@ extends RefCounted
 
 const Orbit := preload("res://game/art/orbit.gd")
 const DEFAULT := "cafeteria_har"
-const CAPACITIES := {"cafeteria_har": 8, "zenith": 8, "rift": 8}
-const LABELS := {"cafeteria_har": "Cafeteria", "zenith": "Zenith", "rift": "Rift"}
+const CAPACITIES := {"cafeteria_har": 8, "zenith": 8, "rift": 8, "parcel": 8, "lagoon": 8}
+const LABELS := {"cafeteria_har": "Cafeteria", "zenith": "Zenith", "rift": "Rift", "parcel": "Parcel", "lagoon": "Lagoon"}
 const DETAILS := {
-	"cafeteria_har": "Столовая под куполом · короткие обходы",
-	"zenith": "Оранжерея · открытый мост и проход под ним",
-	"rift": "Кристальный разлом · повороты и арки",
+	"parcel": "Последняя почта станции. Перепрыгивай ленты или обходи сортировочный зал.",
+	"lagoon": "Питомник космических скатов. Короткий круг у рифа и обход по настилу.",
+	"cafeteria_har": "Столовая под куполом: короткие обходы",
+	"zenith": "Оранжерея: открытый мост и проход под ним",
+	"rift": "Кристальный разлом: повороты и арки",
 }
 const PATHS := {
+	"parcel": "res://game/maps/outposts/parcel.tscn",
+	"lagoon": "res://game/maps/outposts/lagoon.tscn",
 	"cafeteria_har": "res://game/maps/cafeteria/cafeteria.tscn",
 	"zenith": "res://game/maps/drift/zenith.tscn",
 	"rift": "res://game/maps/drift/rift.tscn",

@@ -59,7 +59,7 @@ func run() -> void:
 	if args.has("--host"):
 		ui.host_button.pressed.emit()
 		expect(ui.host_setup.visible and not ui.deck.visible, "create server opens modal")
-		expect(ui.host_map.item_count == 3, "server menu exposes all three maps")
+		expect(ui.host_map.item_count == 5, "server menu exposes all five maps")
 		for index in range(ui.host_map.item_count):
 			if ui.host_map.get_item_metadata(index) == map_id:
 				ui.host_map.select(index)

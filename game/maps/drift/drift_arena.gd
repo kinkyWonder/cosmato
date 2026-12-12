@@ -1,10 +1,7 @@
-extends Node3D
+extends "res://game/maps/batched_arena.gd"
 ## Two bite-sized arenas: one high bridge over greenhouse lanes, one broken
 ## spiral beneath a mineral arch. No randomness in game-affecting geometry.
 
-const Stage := preload("res://game/maps/drift/stage_builder.gd")
-const BlastProps := preload("res://game/maps/blast_props.gd")
-const F := Stage.Finish
 const WHITE := Color("#ebf0e2")
 const METAL := Color("#264859")
 const WATER := Color("#55ffda")
@@ -26,9 +23,6 @@ const SPAWNS_RIFT := [
 	Vector3(-5.7, 0.035, 11.2), Vector3(5.7, 0.035, -11.2),
 ]
 @export var garden := true
-var breakables := BlastProps.new()
-var cover_layout := PackedVector3Array()
-var cover_states := PackedByteArray()
 
 
 func _ready() -> void:
@@ -177,26 +171,3 @@ func spawn_transform(slot: int) -> Transform3D:
 	var list := SPAWNS_GARDEN if garden else SPAWNS_RIFT
 	var feet: Vector3 = list[posmod(slot, list.size())]
 	return Transform3D(Basis.looking_at(Vector3(-feet.x, 0, -feet.z)), feet)
-
-
-func generate_cover() -> void:
-	cover_layout = breakables.layout
-	cover_states = breakables.states
-
-
-func set_cover(_layout: PackedVector3Array, snapshot := PackedByteArray()) -> void:
-	breakables.load_states(snapshot)
-	cover_states = breakables.states
-
-
-func active_cover_layout() -> PackedVector3Array:
-	return breakables.active_layout()
-
-
-func cover_blast_changes(space: PhysicsDirectSpaceState3D, origin: Vector3) -> Array[Vector2i]:
-	return breakables.blast_changes(space, origin)
-
-
-func apply_cover_change(id: int, state: int) -> void:
-	breakables.apply_change(id, state)
-	cover_states = breakables.states
