@@ -174,7 +174,7 @@ func _ground_component(arena: Node3D, map_id: String) -> Dictionary:
 				reached[point] = true
 	for seat in range(8):
 		var at: Vector3 = arena.spawn_transform(seat).origin
-		if at.y > 1.0: # Fregat upper level has its own spawn-clearance fixture.
+		if at.y > 1.0:
 			continue
 		var cell := Vector2i(roundi(at.x / STEP), roundi(at.z / STEP))
 		expect(cells.has(cell) and reached.has(cell), "%s seat %d has a standing route" % [map_id, seat])

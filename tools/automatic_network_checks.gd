@@ -77,6 +77,12 @@ func run() -> void:
 		Input.action_press("crouch")
 		if not require(await ready_when(func(): return local.net_crouched and target.displayed_pose_tick > 0), "crouched and remote pose recorded"):
 			return
+		# Enter ADS through the real input path. Waiting for the transition
+		# before sampling leaves both USE RPCs bunched in a single tick.
+		Input.action_press("weapon_aim")
+		if not require(await ready_when(func(): return local.sight_weight >= 0.999), "ADS completes"):
+			return
+		await create_timer(0.12).timeout
 		var point := target.pose.parts[Limbs.Part.TORSO].global_position
 		var direction := local.shot_eye().direction_to(point)
 		var look := Vector2(atan2(-direction.x, -direction.z), asin(direction.y))
@@ -84,7 +90,6 @@ func run() -> void:
 		local.look_pitch = look.y
 		var object: int = game.inventory.local_slots[0]
 		var samples := {int(target.name): target.displayed_pose_tick}
-		game.inventory.request_action.rpc_id(1, local.arena_life, Inventory.Action.AIM, 0, 1, Vector2.ZERO, 0, 0.0, {})
 		# Two valid rounds arrive in one packet/tick, like jitter bunching.
 		for shot in [1, 2]:
 			game.inventory.request_action.rpc_id(1, local.arena_life, Inventory.Action.USE, 0, object, look, shot, 0.0, samples)

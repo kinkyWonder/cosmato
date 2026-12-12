@@ -8,6 +8,23 @@ const WaveShell := preload("res://game/arena/shock_shell.gdshader")
 const RED := Color("#ce3f48")
 
 
+static func orbit(parent: Node3D, at: Vector3, color: Color, radius: float, inward: bool) -> void:
+	var effect := Node3D.new()
+	parent.add_child(effect)
+	effect.global_position = at
+	var tween := effect.create_tween().set_parallel(true)
+	for i in 3:
+		var ring := _ring(effect, 0.04, Color(color, 0.76))
+		var from := radius if inward else 0.14
+		var to := 0.07 if inward else radius * (1.0 - 0.22 * i)
+		ring.scale = Vector3(from, 0.5, from)
+		ring.position.y = i * 0.21 if inward else 0.0
+		tween.tween_property(ring, "scale", Vector3(to, 0.5, to), 0.44).set_delay(i * 0.055).set_trans(Tween.TRANS_QUAD)
+		tween.tween_property(ring, "position:y", 0.65 if inward else 1.2 + i * 0.75, 0.46).set_delay(i * 0.055)
+		tween.tween_property(ring.material_override, "albedo_color:a", 0.0, 0.25).set_delay(0.24 + i * 0.055)
+	tween.chain().tween_callback(effect.queue_free)
+
+
 static func explosion(parent: Node3D, at: Vector3, radius: float, rectangular := true) -> void:
 	var effect := Node3D.new()
 	parent.add_child(effect)

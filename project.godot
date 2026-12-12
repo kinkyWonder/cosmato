@@ -13,12 +13,12 @@ config_version=5
 config/name="Cosmato"
 ; Display rebrand only: preserve the old user:// folder and player settings.
 config/use_custom_user_dir=true
-config/custom_user_dir_name="godot/app_userdata/Room Link Relay"
-config/custom_user_dir_name.windows="Godot/app_userdata/Room Link Relay"
-config/custom_user_dir_name.macos="Godot/app_userdata/Room Link Relay"
+config/custom_user_dir_name="godot/app_userdata/Room Link"
+config/custom_user_dir_name.windows="Godot/app_userdata/Room Link"
+config/custom_user_dir_name.macos="Godot/app_userdata/Room Link"
 ; Keep Android's original package-private directory resolution.
 config/use_custom_user_dir.android=false
-config/version="0.16.0-alpha.2"
+config/version="0.17.0-alpha.1"
 run/main_scene="res://game/session/main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/quit_on_go_back=false
@@ -75,6 +75,19 @@ game_pause={
 }
 
 
+roll={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"physical_keycode":67)]
+}
+lean_left={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"physical_keycode":81)]
+}
+lean_right={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"physical_keycode":69)]
+}
+
 inventory_slot_1={
 "deadzone": 0.2,
 "events": [Object(InputEventKey,"physical_keycode":49)]
@@ -101,7 +114,7 @@ inventory_pickup={
 }
 inventory_drop={
 "deadzone": 0.2,
-"events": [Object(InputEventKey,"physical_keycode":81)]
+"events": [Object(InputEventKey,"physical_keycode":88)]
 }
 quick_throw={
 "deadzone": 0.2,
@@ -109,7 +122,7 @@ quick_throw={
 }
 drag_body={
 "deadzone": 0.2,
-"events": [Object(InputEventKey,"physical_keycode":69)]
+"events": [Object(InputEventKey,"physical_keycode":72)]
 }
 
 chat_open={

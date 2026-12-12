@@ -26,6 +26,7 @@ var knees: Array[Node3D] = []
 var boots: Array[Node3D] = []
 var held_visual := Node3D.new()
 var held_kind := Catalog.Kind.NONE
+var held_optic := -1
 var limb_mask := 0
 var sleeve_rigs: Array[Skeleton3D] = []
 # Lying on the elbows, the free arm keeps supporting the chest.
@@ -48,6 +49,8 @@ var previous_speed := 0.0
 var crouch_weight := 0.0
 # Set by the player from its sight blend: aiming steadies the body.
 var aim_weight := 0.0
+var lean_axis := 0.0
+var slide_weight := 0.0
 var reaction := Vector3.ZERO
 var reaction_velocity := Vector3.ZERO
 var brace_target := 0.0
@@ -98,11 +101,12 @@ func set_loadout(mask: int, _held: bool) -> void:
 
 
 func present_item(kind: int, view: Transform3D, hand: int, visible_item: bool, weight: float, phase: int, age: float, kick: float,
-		magazine := Catalog.MAG_LOADED | Catalog.MAG_HAD, shot_age := 999.0) -> void:
-	if kind != held_kind:
+		magazine := Catalog.MAG_LOADED | Catalog.MAG_HAD, shot_age := 999.0, optic := -1) -> void:
+	if kind != held_kind or optic != held_optic:
 		model.remove_child(held_visual)
 		held_visual.queue_free()
-		held_visual = Catalog.build(kind)
+		held_optic = optic
+		held_visual = Catalog.build(kind, optic)
 		held_kind = kind
 		model.add_child(held_visual)
 	held_visual.visible = visible_item and kind != Catalog.Kind.NONE and hand >= 0
@@ -310,6 +314,7 @@ func update_pose(
 		speed: float, grounded: bool, vertical_speed: float, bank: float,
 		stagger := Vector2.ZERO, crouched := false) -> void:
 	var blend := 1.0 - exp(-17.0 * delta)
+	speed *= 1.0 - slide_weight
 	held_look = Vector2(look_yaw, look_pitch)
 	brace_weight = lerpf(brace_weight, brace_target if grounded else 0.0, 1.0 - exp(-19.0 * delta))
 	var previous_body_yaw := displayed_body_yaw
@@ -323,7 +328,7 @@ func update_pose(
 		+ Vector3(brace_side * 0.057, -0.064, -0.019) * brace_weight, blend)
 	head.rotation.y = lerpf(head.rotation.y, head_yaw - side_on * 0.64, blend)
 	head.rotation.x = lerpf(head.rotation.x, look_pitch - torso.rotation.x * 0.6 - 0.17 * brace_weight, blend)
-	head.rotation.z = lerpf(head.rotation.z, -brace_side * 0.21 * brace_weight, blend)
+	head.rotation.z = lerpf(head.rotation.z, -brace_side * 0.21 * brace_weight + lean_axis * 0.19, blend)
 	clock += delta
 
 	if not grounded and was_grounded:
@@ -376,11 +381,11 @@ func update_pose(
 	var hips_y := rest_hips_height - Limbs.height_drop(limb_mask) + bounce - landing_weight * 0.08
 	var support_side := 1.0 if Limbs.loss(limb_mask, Limbs.Limb.LEFT_LEG) == Limbs.Loss.INTACT else -1.0
 	var limp_lean := (0.055 + 0.115 * absf(gait)) * support_side if limping else 0.0
-	torso.rotation.z = lerpf(torso.rotation.z, bank * 0.18 + limp_lean + reaction.y, blend)
+	torso.rotation.z = lerpf(torso.rotation.z, bank * 0.18 + limp_lean + reaction.y - 0.46 * lean_axis - 0.11 * slide_weight, blend)
 	var lean := clampf(acceleration * 0.018, -0.10, 0.13) * (1.0 - crouch_weight * 0.5)
 	var aim_lean := aim_weight * 0.07
 	torso.rotation.x = lerpf(torso.rotation.x, -(stride * 0.08 + run * 0.17 + landing_weight * 0.15 + lean + aim_lean)
-		- 0.26 * crouch_weight + breathing + reaction.x, blend)
+		- 0.26 * crouch_weight + breathing + reaction.x + 0.49 * slide_weight, blend)
 
 	var tuck := 0.0
 	var brace := 0.0
@@ -424,6 +429,11 @@ func update_pose(
 		if crouch_weight > 0.001:
 			thigh = lerpf(thigh, 1.12 + swing * 0.48, crouch_weight)
 			knee = lerpf(knee, -2.24 + swing * 0.30 - maxf(0.0, forward) * 0.18 * stride_amount, crouch_weight)
+		# One boot leads the slide, the other leg folds under the suit.
+		# These are the same bones sampled by the host for contact history.
+		if slide_weight > 0.0 and not limping:
+			thigh = lerpf(thigh, 1.43 if i == 0 else 1.65, slide_weight)
+			knee = lerpf(knee, -0.38 if i == 0 else -1.95, slide_weight)
 		if low:
 			# Knee walking: thighs swing around the kneeling angle, shins stay back along the floor.
 			thigh = Limbs.KNEEL_THIGH + swing * 0.26

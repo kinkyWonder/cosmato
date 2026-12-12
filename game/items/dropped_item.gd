@@ -11,6 +11,7 @@ const PICKUP_MARGIN := Vector3(0.25, 0.18, 0.22)
 
 var item_id := 0
 var kind := Catalog.Kind.NONE
+var optic := -1
 var start_motion := Vector3.ZERO
 var glow: ShaderMaterial
 var model: Node3D
@@ -26,7 +27,7 @@ func _ready() -> void:
 		linear_velocity = start_motion
 		angular_velocity = Vector3(2.6, -1.7, 1.15)
 	$Mesh.hide()
-	model = Catalog.build(kind)
+	model = Catalog.build(kind, optic)
 	match kind:
 		Catalog.Kind.RIFLE:
 			model.position.z = 0.225
@@ -37,10 +38,13 @@ func _ready() -> void:
 		Catalog.Kind.PISTOL, Catalog.Kind.WISP:
 			model.position.z = 0.101
 	add_child(model)
-	glow = ShaderMaterial.new()
-	glow.shader = Focus
-	for child in model.find_children("*", "MeshInstance3D", true, false):
-		child.material_overlay = glow
+	# A dedicated server has no visual pickup highlight. In Godot 4.7.2
+	# the dummy renderer also cannot release an overlay on a shader mesh.
+	if DisplayServer.get_name() != "headless":
+		glow = ShaderMaterial.new()
+		glow.shader = Focus
+		for child in model.find_children("*", "MeshInstance3D", true, false):
+			child.material_overlay = glow
 	last_height = global_position.y
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(0.15, 0.16, 0.254) if kind != Catalog.Kind.NONE else Vector3.ONE * 0.17

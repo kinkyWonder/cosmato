@@ -7,7 +7,10 @@ const ACTIONS := {
 	"move_right": "Вправо",
 	"sprint": "Бег",
 	"jump": "Прыжок",
-	"crouch": "Присесть",
+	"crouch": "Присесть / подкат на бегу",
+	"roll": "Перекат в движении",
+	"lean_left": "Наклон влево",
+	"lean_right": "Наклон вправо",
 	"inventory_slot_1": "Слот 1",
 	"inventory_slot_2": "Слот 2",
 	"inventory_slot_3": "Слот 3",
@@ -15,7 +18,7 @@ const ACTIONS := {
 	"inventory_next": "Следующий слот",
 	"inventory_pickup": "Подобрать предмет",
 	"inventory_drop": "Сбросить предмет",
-	"quick_throw": "Быстрый бросок динамита",
+	"quick_throw": "Быстрый бросок гранаты",
 	"drag_body": "Тащить / отказаться",
 	"inventory_throw": "Действие с предметом",
 	"weapon_aim": "Прицелиться",
@@ -39,9 +42,13 @@ static var touch_active := false
 var defaults: Dictionary[String, Array] = {}
 
 
-const BINDING_LAYOUT_VERSION := 2
-const MIGRATED_ACTIONS := {"inventory_pickup": KEY_E, "drag_body": KEY_H}
+const BINDING_LAYOUT_VERSION := 3
+const OLD_DEFAULTS := {"inventory_drop": KEY_Q, "drag_body": KEY_E}
 const AVAILABLE_FALLBACKS := {
+	"roll": [KEY_Z, KEY_B, KEY_V, KEY_J],
+	"lean_left": [KEY_Z, KEY_B, KEY_C, KEY_L],
+	"lean_right": [KEY_C, KEY_N, KEY_Z, KEY_K],
+	"inventory_drop": [KEY_B, KEY_Y, KEY_T, KEY_K],
 	"inventory_pickup": [KEY_T, KEY_X, KEY_B],
 	"drag_body": [KEY_H, KEY_T, KEY_X, KEY_B],
 }
@@ -50,14 +57,15 @@ const AVAILABLE_FALLBACKS := {
 func load_bindings(config: ConfigFile) -> void:
 	var saved: Dictionary[String, int] = {}
 	var version: Variant = config.get_value("binding_meta", "layout", 0)
-	var legacy := not version is int or int(version) < BINDING_LAYOUT_VERSION
+	var layout: int = version if version is int else 0
 	for action: String in ACTIONS:
 		var input: Dictionary = ProjectSettings.get_setting("input/" + action, {})
 		defaults[action] = Array(input.get("events", InputMap.action_get_events(action)))
 		var code: Variant = config.get_value("bindings", action, 0)
-		if legacy and MIGRATED_ACTIONS.get(action, 0) != 0 and code == MIGRATED_ACTIONS[action]:
-			# Configs that explicitly listed the shipped E/H defaults adopt F/E.
-			# On the new layout an intentional rebinding to either key stays custom.
+		if (layout < 2 and action == "inventory_pickup" and code == KEY_E) or (
+				layout < 3 and OLD_DEFAULTS.has(action) and code == OLD_DEFAULTS[action]):
+			# Only migrate previously shipped defaults. Other custom Q/E actions
+			# remain bound; the new lean action gets an available alternative.
 			config.erase_section_key("bindings", action)
 		elif code is int and _binding_event(code) != null:
 			saved[action] = code

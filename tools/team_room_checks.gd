@@ -86,7 +86,7 @@ func run() -> void:
 	expect(Rules.normalize({"team_mode": "true", "infinite_grenades": 1}) == Rules.normalize({}),
 		"rules accept only boolean flags")
 	var ui = game.ui
-	expect(ui.host_map.get_item_text(0) == "Cafeteria" and ui.host_map.get_item_text(1) == "Fregat", "map suffixes not visible")
+	expect(ui.host_map.get_item_text(0) == "Cafeteria" and ui.host_map.get_item_text(1) == "Zenith", "map suffixes not visible")
 	if host:
 		ui.host_button.pressed.emit()
 		ui.host_capacity.select(4)

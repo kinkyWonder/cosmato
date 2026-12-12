@@ -117,8 +117,11 @@ func _physics_process(_delta: float) -> void:
 
 
 func _apply_impulse(point: Vector3, motion: Vector3, broad: bool) -> void:
-	if motion.is_zero_approx():
+	if motion.is_zero_approx() or not motion.is_finite() or not point.is_finite():
 		return
+	# Limit repeated launches. Broad arcade pulses carry the whole suit
+	# in a smooth arc rather than tearing it into an elastic chain.
+	motion = motion.limit_length(12.0)
 	still = 0.0
 	var nearest := bodies[Limbs.Part.TORSO]
 	if not broad:
@@ -128,11 +131,18 @@ func _apply_impulse(point: Vector3, motion: Vector3, broad: bool) -> void:
 	for body in bodies:
 		if is_instance_valid(body):
 			body.sleeping = false
-			body.apply_central_impulse(motion * body.mass * (0.72 if broad else 0.26))
+			var drift := motion * (0.82 if broad else 0.26)
+			if broad:
+				var arc := minf(1.7, motion.length() * 0.16)
+				drift.y += arc * (0.8 if motion.y > 0.0 else 0.35)
+				var axis := Vector3.UP.cross(motion).normalized()
+				body.angular_velocity = (body.angular_velocity + axis * arc).limit_length(7.5)
+			var final_speed := (body.linear_velocity + drift).limit_length(14.5)
+			body.apply_central_impulse((final_speed - body.linear_velocity) * body.mass)
 	var offset := (point - nearest.position).limit_length(0.27)
 	if broad:
 		offset = (offset + Vector3.UP * 0.13).limit_length(0.27)
-	nearest.apply_impulse(motion * nearest.mass * (0.98 if broad else 1.65), offset)
+	nearest.apply_impulse(motion * nearest.mass * (0.61 if broad else 1.65), offset)
 
 
 

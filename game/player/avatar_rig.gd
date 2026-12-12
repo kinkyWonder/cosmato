@@ -35,10 +35,12 @@ var _body_motion: Dictionary[StringName, Dictionary] = {}
 var _last_position := Vector3.ZERO
 var _speed := 0.0
 var _clock := 0.0
+var _blink: MeshInstance3D
 
 
 func configure(pilot_node: Node3D, source: PackedScene, suit: Color) -> bool:
 	pilot = pilot_node
+	_blink = pilot.get_node_or_null("Hips/Torso/Head/Blink")
 	name = "AvatarRig"
 	process_priority = 25
 	var shell := source.instantiate() as Node3D
@@ -97,6 +99,9 @@ func sync_pose(delta: float) -> void:
 		var speed := Vector2(position_delta.x, position_delta.z).length() / delta
 		_speed = lerpf(_speed, minf(speed, 7.0) if speed < 20.0 else 0.0, 1.0 - exp(-10.0 * delta))
 	_clock = fposmod(_clock + delta, 48.0)
+	if _blink:
+		var cycle := fposmod(_clock + 0.43, 4.0)
+		_blink.scale.y = lerpf(0.08, 1.0, smoothstep(0.0, 0.095, absf(cycle - 3.72)))
 	for part in range(_proxies.size()):
 		_current_pivots[part] = _relative_to_pilot(_proxies[part])
 		var shown := _proxies[part].visible

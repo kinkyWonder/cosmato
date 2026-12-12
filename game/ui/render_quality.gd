@@ -54,14 +54,14 @@ static func apply(level: int, game_view: Viewport, menu_view: SubViewport, tree:
 	for candidate in tree.get_nodes_in_group(SHADOW_GROUP):
 		if candidate is Light3D:
 			candidate.shadow_enabled = p != Preset.LOW
-			candidate.shadow_blur = 1.25 if p == Preset.HIGH else 1.0
+			candidate.shadow_blur = 1.58 if p == Preset.HIGH else 1.23
 			if candidate is DirectionalLight3D:
 				_apply_sun(candidate, phone and p == Preset.MEDIUM)
 
 
 static func _apply_sun(sun: DirectionalLight3D, reduced: bool) -> void:
 	# The playspace fits in one projection; rendering four overlapping
-	# shadow cascades for a phone is especially costly on Fregat.
+	# shadow cascades for a phone is especially costly in dense rooms.
 	if not sun.has_meta(&"authored_shadow_mode"):
 		sun.set_meta(&"authored_shadow_mode", sun.directional_shadow_mode)
 		sun.set_meta(&"authored_shadow_span", sun.directional_shadow_max_distance)

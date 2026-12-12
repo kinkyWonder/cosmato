@@ -12,7 +12,7 @@ const PORT := 7001
 const PROBE := "roomlink/2?"
 const RESPONSE := "roomlink/2"
 # Bump only when the RPC/spawn schema or other wire data becomes incompatible.
-const GAMEPLAY_PROTOCOL := "20"
+const GAMEPLAY_PROTOCOL := "21"
 const PROTOCOL_SEPARATOR := "+net."
 const EXPIRY_MS := 3600
 const SCAN_SECONDS := 1.0
@@ -23,6 +23,7 @@ var max_players := 2
 var map_id := Maps.DEFAULT
 var team_mode := false
 var relay_mode := false
+var duel_mode := false
 var room_name := ""
 var rooms: Dictionary = {}
 
@@ -83,7 +84,7 @@ func _set_scan_state(value: int) -> void:
 	scan_state_changed.emit(value)
 
 
-func start_host(capacity := 2, selected_map := Maps.DEFAULT, teams := false, relay := false) -> Error:
+func start_host(capacity := 2, selected_map := Maps.DEFAULT, teams := false, relay := false, duel := false) -> Error:
 	stop()
 	var result := listener.bind(PORT, "0.0.0.0")
 	if result != OK:
@@ -94,7 +95,8 @@ func start_host(capacity := 2, selected_map := Maps.DEFAULT, teams := false, rel
 	max_players = capacity
 	map_id = selected_map
 	team_mode = teams
-	relay_mode = relay and not teams
+	duel_mode = duel and not teams and capacity == 2
+	relay_mode = (relay or duel_mode) and not teams
 	return OK
 
 
@@ -110,6 +112,7 @@ func stop() -> void:
 	map_id = Maps.DEFAULT
 	team_mode = false
 	relay_mode = false
+	duel_mode = false
 	browsing = false
 	probe_remaining = 0.0
 	scan_remaining = 0.0
@@ -218,7 +221,7 @@ func _send_probes() -> void:
 
 
 func _answer_probes() -> void:
-	var response := "%s|%s|%d|%s|%d|%s|%d" % [RESPONSE, host_id, player_count, wire_version(), max_players, map_id, 2 if relay_mode else int(team_mode)]
+	var response := "%s|%s|%d|%s|%d|%s|%d" % [RESPONSE, host_id, player_count, wire_version(), max_players, map_id, 3 if duel_mode else (2 if relay_mode else int(team_mode))]
 	var data := response.to_ascii_buffer()
 	for packet in range(mini(listener.get_available_packet_count(), 64)):
 		var query := listener.get_packet()
@@ -251,12 +254,14 @@ func _receive_room(text: String, address: String, now: int) -> bool:
 		return false
 	var team_room := false
 	var relay_room := false
+	var duel_room := false
 	if fields.size() == 7:
-		if fields[6] not in ["0", "1", "2"]:
+		if fields[6] not in ["0", "1", "2", "3"]:
 			return false
 		team_room = fields[6] == "1"
-		relay_room = fields[6] == "2"
-		if team_room and capacity != 4:
+		duel_room = fields[6] == "3"
+		relay_room = fields[6] == "2" or duel_room
+		if (duel_room and capacity != 2) or (team_room and capacity != 4):
 			return false
 
 	if rooms.has(id):
@@ -269,7 +274,7 @@ func _receive_room(text: String, address: String, now: int) -> bool:
 			room.address_seen = now
 		room.seen = now
 		if room.address == next_address and room.version == version and room.seats == seats \
-			and room.max_players == capacity and room.map_id == selected_map and room.team_mode == team_room and room.relay_mode == relay_room:
+			and room.max_players == capacity and room.map_id == selected_map and room.team_mode == team_room and room.relay_mode == relay_room and room.duel_mode == duel_room:
 			return false
 		room.address = next_address
 		room.version = version
@@ -278,12 +283,13 @@ func _receive_room(text: String, address: String, now: int) -> bool:
 		room.map_id = selected_map
 		room.team_mode = team_room
 		room.relay_mode = relay_room
+		room.duel_mode = duel_room
 		return true
 
 	if rooms.size() >= 64:
 		return false
 	rooms[id] = {"id": id, "address": address, "name": _room_name(id), "version": version,
-		"seats": seats, "max_players": capacity, "map_id": selected_map, "team_mode": team_room, "relay_mode": relay_room, "seen": now, "address_seen": now}
+		"seats": seats, "max_players": capacity, "map_id": selected_map, "team_mode": team_room, "relay_mode": relay_room, "duel_mode": duel_room, "seen": now, "address_seen": now}
 	return true
 
 

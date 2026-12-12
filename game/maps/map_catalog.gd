@@ -1,17 +1,16 @@
 extends RefCounted
 
+const Orbit := preload("res://game/art/orbit.gd")
 const DEFAULT := "cafeteria_har"
-const CAPACITIES := {"cafeteria_har": 8, "fregat_fab": 8, "zenith": 8, "rift": 8}
-const LABELS := {"cafeteria_har": "Cafeteria", "fregat_fab": "Fregat", "zenith": "Zenith", "rift": "Rift"}
+const CAPACITIES := {"cafeteria_har": 8, "zenith": 8, "rift": 8}
+const LABELS := {"cafeteria_har": "Cafeteria", "zenith": "Zenith", "rift": "Rift"}
 const DETAILS := {
 	"cafeteria_har": "Столовая под куполом · короткие обходы",
-	"fregat_fab": "Орбитальная станция · четыре цветных крыла",
 	"zenith": "Оранжерея · открытый мост и проход под ним",
 	"rift": "Кристальный разлом · повороты и арки",
 }
 const PATHS := {
 	"cafeteria_har": "res://game/maps/cafeteria/cafeteria.tscn",
-	"fregat_fab": "res://game/maps/fregat_f/fregat_f.tscn",
 	"zenith": "res://game/maps/drift/zenith.tscn",
 	"rift": "res://game/maps/drift/rift.tscn",
 }
@@ -28,5 +27,6 @@ static func instantiate(map_id: String) -> Node3D:
 	if not scene:
 		return null
 	var map := scene.instantiate() as Node3D
-	map.set_meta("frigate_map", true)
+	map.set_meta("authored_map", true)
+	map.ready.connect(Orbit.dress_map.bind(map, map_id), CONNECT_ONE_SHOT)
 	return map

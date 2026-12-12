@@ -43,6 +43,9 @@ const CAPSULE_RADIUS := 0.35
 const STANDING_HEIGHT := 1.72
 const CROUCH_DROP := 0.36
 const CROUCH_SPEED := 1.85
+const SLIDE_DURATION := 0.76
+const SLIDE_RECHARGE := 1.38
+const LEAN_DISTANCE := 0.32
 
 const IDLE_HEAD_RANGE := deg_to_rad(30.0)
 const WALK_HEAD_RANGE := deg_to_rad(16.0)
@@ -74,6 +77,14 @@ const AIM_REACH := 120.0
 @export var net_crouched := false
 @export var net_pose_tick := 0
 @export var net_traversal := Vector2.ZERO
+# Signed upper-body lean and ground-slide blend, not a second position.
+@export var net_mobility := Vector2.ZERO
+var slide_left := 0.0
+var slide_cooldown := 0.0
+var slide_heading := Vector2.ZERO
+var lean_axis := 0.0
+var slide_weight := 0.0
+var lean_clearance := SphereShape3D.new()
 # Chosen by the owning peer; every view cleans it with Profile.sanitize.
 @export var net_nickname := ""
 
@@ -116,6 +127,7 @@ var camera_return := 0.0
 var held_view: HeldView
 var optic: Optic
 var held_kind := Catalog.Kind.NONE
+var held_optic := -1
 var held_phase := Catalog.Phase.EMPTY
 var held_age := 0.0
 var held_serial := -1
@@ -192,6 +204,7 @@ func _ready() -> void:
 	pose = PilotPose.new(model, net_body_yaw)
 	pose.set_loadout(limb_mask, charge_selected)
 	collider.shape = collider.shape.duplicate()
+	lean_clearance.radius = 0.20
 	standing_clearance.radius = (collider.shape as CapsuleShape3D).radius
 	if not local:
 		return
@@ -254,6 +267,9 @@ func _physics_process(delta: float) -> void:
 		if posture == Posture.UPRIGHT and net_life == arena_life and net_body_epoch == body_epoch:
 			_set_crouched(net_crouched)
 			_sync_traversal(delta)
+			var safe := net_mobility if net_mobility.is_finite() and traversal == Traversal.Mode.NONE else Vector2.ZERO
+			lean_axis = _clear_lean(clampf(safe.x, -1.0, 1.0)) if net_grounded and not net_sprinting else 0.0
+			slide_weight = clampf(safe.y, 0.0, 1.0) if net_crouched and net_grounded else 0.0
 		return
 
 	net_pose_tick = Engine.get_physics_frames()
@@ -264,6 +280,7 @@ func _physics_process(delta: float) -> void:
 		if posture == Posture.PRONE:
 			_turn_on_elbows(delta)
 		return
+	slide_cooldown = maxf(0.0, slide_cooldown - delta)
 	previous_position = global_position
 	rotation.y = look_yaw
 	var grounded := is_on_floor()
@@ -281,7 +298,7 @@ func _physics_process(delta: float) -> void:
 			return
 	var moving := Controls.movement()
 	if control and legs == 2 and not transporting:
-		if grounded and Controls.held("sprint") and Input.is_action_just_pressed("crouch") and not moving.is_zero_approx():
+		if grounded and slide_left <= 0.0 and Input.is_action_just_pressed("roll") and not moving.is_zero_approx():
 			var dir := (basis * Vector3(moving.x, 0, moving.y)).normalized()
 			traversal_stride = dir
 			traversal_facing = atan2(-dir.x, -dir.z)
@@ -296,7 +313,21 @@ func _physics_process(delta: float) -> void:
 			_set_traversal(Traversal.Mode.DIVE)
 			_step_traversal(delta, false)
 			return
-	var wants_crouch := control and legs == 2 and Controls.held("crouch")
+	var slide_allowed := grounded and control and legs == 2 and not transporting
+	if not slide_allowed:
+		slide_left = 0.0
+	if slide_allowed and slide_cooldown <= 0.0 and Controls.held("sprint") and Input.is_action_just_pressed("crouch") \
+			and not moving.is_zero_approx() and not Controls.held("weapon_aim") and held_phase != Catalog.Phase.RELOAD:
+		var facing := basis * Vector3(moving.x, 0, moving.y)
+		slide_heading = Vector2(facing.x, facing.z).normalized()
+		slide_left = SLIDE_DURATION
+		slide_cooldown = SLIDE_RECHARGE
+		roll_started.emit() # Consumes a touch crouch latch, as for the roll.
+	var slide_jump := slide_left > 0.0 and jump_press and _has_standing_clearance()
+	if slide_jump:
+		slide_left = 0.0
+	var sliding := slide_left > 0.0
+	var wants_crouch := sliding or (control and legs == 2 and Controls.held("crouch") and not slide_jump and grounded)
 	if wants_crouch or (crouched and not _has_standing_clearance()):
 		_set_crouched(true)
 	else:
@@ -306,7 +337,8 @@ func _physics_process(delta: float) -> void:
 	if control and Limbs.supports(limb_mask) > 0:
 		direction = Controls.movement()
 	var sprinting := control and not transporting and legs == 2 and not crouched and not direction.is_zero_approx() \
-		and held_phase != Catalog.Phase.RELOAD and not wants_item_sight() and Controls.held("sprint")
+		and held_phase != Catalog.Phase.RELOAD and not Controls.held("weapon_aim") and Controls.held("sprint") \
+		and not Controls.held("lean_left") and not Controls.held("lean_right")
 	net_sprinting = sprinting
 	var target_speed := SPRINT_SPEED if sprinting else Limbs.walking_speed(limb_mask)
 	if crouched:
@@ -319,7 +351,20 @@ func _physics_process(delta: float) -> void:
 	var target := Vector2(move_direction.x, move_direction.z) * target_speed
 
 	var jumping := grounded and control and not transporting and legs == 2 and not crouched and jump_press
-	horizontal = _steer(horizontal, target, sprinting, grounded and not jumping, delta)
+	if sliding:
+		# Momentum follows the entry vector, not the mouse. Small course
+		# corrections are possible; spinning the camera cannot reverse it.
+		if not target.is_zero_approx():
+			var turn := slide_heading.angle_to(target)
+			slide_heading = slide_heading.rotated(clampf(turn, -delta * 1.25, delta * 1.25))
+		var fraction := 1.0 - slide_left / SLIDE_DURATION
+		var glide := lerpf(8.35, 2.45, smoothstep(0.02, 0.97, fraction))
+		horizontal = slide_heading * glide * Damage.blood_mobility(blood_loss)
+		slide_left = maxf(0.0, slide_left - delta)
+	elif slide_jump:
+		horizontal = horizontal.limit_length(SPRINT_SPEED + 0.65)
+	else:
+		horizontal = _steer(horizontal, target, sprinting, grounded and not jumping, delta)
 	blast_drift = blast_drift.move_toward(Vector2.ZERO, (13.0 if grounded else 4.2) * delta)
 	applied_drift = blast_drift
 	velocity.x = horizontal.x + applied_drift.x
@@ -336,6 +381,8 @@ func _physics_process(delta: float) -> void:
 		var normal := get_slide_collision(index).get_normal()
 		if absf(normal.y) < 0.5:
 			var wall := Vector2(normal.x, normal.z).normalized()
+			if sliding and slide_heading.dot(wall) < -0.62:
+				slide_left = 0.0
 			if blast_drift.dot(wall) < 0.0:
 				blast_drift = blast_drift.slide(wall)
 	applied_drift = blast_drift
@@ -349,15 +396,49 @@ func _physics_process(delta: float) -> void:
 	net_pitch = look_pitch
 	net_vertical_speed = actual.y if not net_grounded else 0.0
 	_follow_head(delta)
+	var lean_target := 0.0
+	if control and net_grounded and not transporting and not sliding and not sprinting and legs == 2:
+		lean_target = float(Controls.held("lean_right")) - float(Controls.held("lean_left"))
+	lean_axis = _clear_lean(move_toward(lean_axis, lean_target, delta * 7.8))
+	slide_weight = move_toward(slide_weight, 1.0 if sliding else 0.0, delta * 8.0)
+	net_mobility = Vector2(lean_axis, slide_weight)
 	var bank := turn_side * (turn_remaining / TURN_DURATION) * smoothstep(0.65, 3.8, net_speed)
 	net_bank = lerpf(net_bank, bank if net_grounded else 0.0, 1.0 - exp(-27.0 * delta))
 	if input_enabled and not grounded and net_grounded and impact_speed > 2.5:
 		landing_impulse = clampf(impact_speed * 0.0105, 0.03, 0.085)
 
 
+func _lean_offset(axis: float) -> Vector3:
+	return Vector3.RIGHT.rotated(Vector3.UP, net_yaw) * LEAN_DISTANCE * axis - Vector3.UP * 0.055 * absf(axis)
+
+
+# Recheck the replicated lean on each peer. The view and the tracked
+# helmet use the same bounded displacement, including beside cover.
+func _clear_lean(axis: float) -> float:
+	if is_zero_approx(axis) or not is_inside_tree() or not is_finite(net_yaw):
+		return 0.0
+	var shape := PhysicsShapeQueryParameters3D.new()
+	shape.shape = lean_clearance
+	shape.collision_mask = 1
+	shape.transform.origin = arena_position() + Vector3.UP * (inventory_eye_height() - 0.06)
+	shape.motion = _lean_offset(axis)
+	var space := get_world_3d().direct_space_state
+	if not space.intersect_shape(shape, 1).is_empty():
+		return 0.0
+	return axis * space.cast_motion(shape)[0]
+
+
+func _reset_mobility() -> void:
+	slide_left = 0.0
+	lean_axis = 0.0
+	slide_weight = 0.0
+	net_mobility = Vector2.ZERO
+
+
 func _set_traversal(mode: int) -> void:
 	if traversal == mode:
 		return
+	_reset_mobility()
 	traversal = mode as Traversal.Mode
 	traversal_age = 0.0
 	if is_multiplayer_authority():
@@ -557,6 +638,8 @@ func _process(delta: float) -> void:
 		_update_held(delta)
 		_update_wounds()
 		return
+	pose.lean_axis = lean_axis
+	pose.slide_weight = slide_weight
 	pose.aim_weight = sight_weight
 	if is_multiplayer_authority():
 		pose.update_pose(delta, net_body_yaw, rotation.y, look_pitch, net_speed, net_grounded,
@@ -580,6 +663,7 @@ func _update_camera(delta: float) -> void:
 	view_pitch = lerpf(view_pitch, look_pitch, look_blend)
 
 	var step_speed := net_speed if input_enabled and net_grounded and Limbs.supports(limb_mask) > 0 else 0.0
+	step_speed *= 1.0 - slide_weight
 	var run_amount := smoothstep(WALK_SPEED, SPRINT_SPEED, step_speed)
 	var target_bob := smoothstep(0.10, WALK_SPEED, step_speed) * lerpf(0.021, 0.0336, run_amount)
 	gait_amount = lerpf(gait_amount, target_bob, 1.0 - exp(-13.0 * delta))
@@ -608,11 +692,12 @@ func _update_camera(delta: float) -> void:
 	var height := eye_height + shake * (rise - landing_dip - absf(camera_bank) * 0.022)
 	var roll := -sway * gait_amount * (0.65 + 0.37 * strafe_weight) * (1.0 - absf(camera_bank)) + deg_to_rad(3.0) * camera_bank
 	var shock_offset := Basis(Vector3.UP, view_yaw) * blast_feedback.displacement
-	var target_position := camera_origin + Vector3.UP * height + (sideways + shock_offset) * shake
+	var target_position := camera_origin + Vector3.UP * height + (sideways + shock_offset) * shake + _lean_offset(lean_axis)
 	var look_angles := Vector3(view_pitch + shot_turn.y, view_yaw + shot_turn.x, 0.0)
 	var camera_motion := Vector3(-landing_dip * 0.43 + throw_recoil * 0.025 + stagger.x * 0.45,
 		0.0, roll + stagger.y * 0.44 + pistol_twist * kick * 0.013)
 	var target_rotation := look_angles + shake * (camera_motion + blast_feedback.rotation_kick + _point_camera_kick())
+	target_rotation.z -= deg_to_rad(10.0) * lean_axis + deg_to_rad(4.0) * slide_weight * shake
 	if traversal != Traversal.Mode.NONE:
 		var stunt := Traversal.camera_values(traversal, traversal_age)
 		if traversal == Traversal.Mode.RISE and crouched:
@@ -635,8 +720,8 @@ func _update_camera(delta: float) -> void:
 
 # Only unscoped items use the older camera narrowing. A rifle scope zooms its glass only.
 func aimed_fov() -> float:
-	var narrowing := 0.0 if Catalog.has_scope(held_kind) or (held_kind == Catalog.Kind.AUTOMATIC and not third_person) else AIM_NARROWING * sight_weight
-	return maxf(24.0, base_fov - narrowing - shock_fov)
+	var narrowing := 0.0 if Catalog.has_scope(held_kind, held_optic) or (Catalog.uses_dot(held_kind, held_optic) and not third_person) else AIM_NARROWING * sight_weight
+	return maxf(24.0, base_fov - narrowing - shock_fov + 5.0 * slide_weight * (1.0 - sight_weight))
 
 
 func _update_shock_fov(delta: float) -> void:
@@ -690,6 +775,7 @@ func present_item(data: Dictionary) -> void:
 		held_age = data.age
 		cue_age = held_age
 	held_serial = data.serial
+	held_optic = int(data.get("optic", -1))
 	held_kind = data.kind
 	held_phase = data.phase
 	held_aim = data.aim
@@ -751,13 +837,13 @@ func _update_held(delta: float) -> void:
 	var can_present := can_use_items() or (held_kind == Catalog.Kind.MEDKIT and can_heal_while_carried())
 	var show_item := can_present and held_phase != Catalog.Phase.EMPTY
 	var aiming := wants_item_sight() if camera else held_aim and net_grounded
-	sight_weight = move_toward(sight_weight, 1.0 if show_item and aiming else 0.0, delta / Catalog.aim_seconds(held_kind))
+	sight_weight = move_toward(sight_weight, 1.0 if show_item and aiming else 0.0, delta / Catalog.aim_seconds(held_kind, held_optic))
 	lower_weight = lerpf(lower_weight, 1.0 if net_sprinting or not net_grounded else 0.0, 1.0 - exp(-17.0 * delta))
 	var view := ItemMotion.carry(held_kind, held_phase, held_age, hand, sin(gait_phase) * gait_amount,
-		sight_weight, kick * shot_recoil * (1.0 if has_two_hands() else 1.25), lower_weight, pistol_twist)
+		sight_weight, kick * shot_recoil * (1.0 if has_two_hands() else 1.25), lower_weight, pistol_twist, held_optic)
 	var weight := Catalog.carry_weight(held_phase, held_age)
 	var shot_age := pistol_age if held_kind == last_shot_kind else 999.0
-	pose.present_item(held_kind, view, hand, show_item, weight, held_phase, held_age, kick, held_magazine, shot_age)
+	pose.present_item(held_kind, view, hand, show_item, weight, held_phase, held_age, kick, held_magazine, shot_age, held_optic)
 	if held_view:
 		# First-person hands only; in third person the body model shows the item.
 		var first_person := not third_person and boom_weight < 0.5
@@ -765,15 +851,15 @@ func _update_held(delta: float) -> void:
 			optic.deactivate()
 			held_view.present_traversal(traversal, traversal_age, limb_mask)
 			return
-		var scoped := Catalog.has_scope(held_kind)
+		var scoped := Catalog.has_scope(held_kind, held_optic)
 		var scoped_first_person := first_person and scoped
 		var hands := Optic.align_view(view, sight_weight, Catalog.RIFLE_SIGHT_GRIP) if scoped_first_person else view
-		held_view.present(held_kind, _sway_hands(hands, delta), hand, has_two_hands(), show_item and first_person, held_phase, held_age, kick, held_magazine, shot_age)
-		if scoped_first_person:
-			held_view.set_optic_stock_visible(sight_weight < 0.64)
+		held_view.present(held_kind, _sway_hands(hands, delta), hand, has_two_hands(), show_item and first_person, held_phase, held_age, kick, held_magazine, shot_age, held_optic)
+		if held_kind == Catalog.Kind.RIFLE:
+			held_view.set_optic_stock_visible(not first_person or sight_weight < 0.54)
 		if scoped_first_person and show_item and aiming and sight_weight > 0.70:
 			optic.present(camera, held_view.item, shot_eye(), aim_look(), smoothstep(0.70, 0.93, sight_weight))
-		elif first_person and held_kind == Catalog.Kind.AUTOMATIC and show_item and aiming and sight_weight > 0.67:
+		elif first_person and Catalog.uses_dot(held_kind, held_optic) and show_item and aiming and sight_weight > 0.67:
 			optic.present_collimator(camera, held_view.item, shot_eye(), aim_look(), smoothstep(0.67, 0.96, sight_weight))
 		else:
 			optic.deactivate()
@@ -783,6 +869,7 @@ func _update_held(delta: float) -> void:
 func set_critical(headshot: bool, age: float) -> void:
 	if critical:
 		return
+	_reset_mobility()
 	critical = true
 	critical_age = age
 	net_sprinting = false
@@ -807,6 +894,16 @@ func can_hold(kind: int) -> bool:
 	return can_use_items() and (posture != Posture.PRONE or Catalog.usable_prone(kind))
 
 
+func apply_orb(motion: Vector3) -> void:
+	if not motion.is_finite() or posture != Posture.UPRIGHT or critical or motion.is_zero_approx():
+		return
+	slide_left = 0.0
+	blast_drift = (blast_drift + Vector2(motion.x, motion.z)).limit_length(10.0)
+	if motion.y > 0.1:
+		controlled_jump = true
+		velocity.y = maxf(velocity.y, minf(motion.y, 8.2))
+
+
 func soft_ricochet() -> void:
 	if blast_feedback and not critical:
 		blast_feedback.begin(0.05, {})
@@ -828,6 +925,7 @@ func receive_impact(impulse: Vector3, strength: float, echo: Dictionary, use_cha
 func set_body_phase(epoch: int, mode: int, frame: Array[Transform3D], at: Vector3, facing: float) -> void:
 	if epoch < body_epoch:
 		return
+	_reset_mobility()
 	displayed_pose_tick = 0.0
 	controlled_jump = false
 	_set_traversal(Traversal.Mode.NONE)
@@ -992,7 +1090,7 @@ func _display_prone(delta: float) -> void:
 func shot_eye() -> Vector3:
 	if posture == Posture.PRONE:
 		return Prone.eye(pose.parts[Limbs.Part.HEAD].global_transform)
-	return arena_position() + Vector3.UP * inventory_eye_height()
+	return arena_position() + Vector3.UP * inventory_eye_height() + _lean_offset(lean_axis)
 
 
 func _set_stance() -> void:
@@ -1097,6 +1195,8 @@ func apply_arena_state(mask: int, life: int, held: bool) -> void:
 		held_serial = -1
 		held_aim = false
 		net_sprinting = false
+		_reset_mobility()
+		slide_cooldown = 0.0
 		net_crouched = false
 		crouched = false
 		sight_weight = 0.0
@@ -1314,7 +1414,7 @@ func _sound_cues(delta: float) -> void:
 	var phase := pose.stride_phase
 	var speed := net_speed
 	var stepped := false
-	if traversal == Traversal.Mode.NONE and grounded and speed > 0.35 and pose.stride_amount > 0.08:
+	if traversal == Traversal.Mode.NONE and slide_weight < 0.08 and grounded and speed > 0.35 and pose.stride_amount > 0.08:
 		var half_before := floori(stride_before / PI)
 		var half_now := floori(phase / PI)
 		stepped = half_before != half_now

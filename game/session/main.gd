@@ -264,7 +264,7 @@ func _notification(what: int) -> void:
 
 # The Android back button closes the topmost screen like Esc does.
 func _go_back() -> void:
-	if ui.close_host_setup():
+	if ui.close_host_setup() or ui.deck.close_locker():
 		return
 	if ui.settings_layer.visible or ui.settings_docked:
 		var escape := InputEventAction.new()
@@ -340,7 +340,7 @@ func _input(event: InputEvent) -> void:
 		desktop_drag_pending = false
 		if is_instance_valid(local_player):
 			arena.set_local_drag(false)
-	if event.is_action_pressed("ui_cancel") and ui.close_host_setup():
+	if event.is_action_pressed("ui_cancel") and (ui.close_host_setup() or ui.deck.close_locker()):
 		get_viewport().set_input_as_handled()
 		return
 	if ui.handle_settings_input(event):
@@ -398,7 +398,7 @@ func _host_room(color_id: int, selected_map := Maps.DEFAULT, capacity := 2, unli
 	if session != Session.MENU:
 		return
 	var clean := RoomRules.normalize(rules)
-	capacity = RoomRules.capacity_for(capacity, int(Maps.CAPACITIES.get(selected_map, 0)), clean.team_mode)
+	capacity = RoomRules.capacity_for(capacity, int(Maps.CAPACITIES.get(selected_map, 0)), clean.team_mode, clean.duel_mode)
 	if not _valid_room(selected_map, capacity):
 		ui.show_menu("Эта карта или число игроков недоступны.")
 		return
@@ -413,7 +413,7 @@ func _host_room(color_id: int, selected_map := Maps.DEFAULT, capacity := 2, unli
 	_store_host_defaults(selected_map, capacity, unlimited, clean)
 	room.generate_cover()
 	# Direct IP remains available if another process owns the discovery port.
-	if discovery.start_host(capacity, selected_map, clean.team_mode, clean.relay_mode) != OK:
+	if discovery.start_host(capacity, selected_map, clean.team_mode, clean.relay_mode, clean.duel_mode) != OK:
 		push_warning("LAN discovery port unavailable; direct IP still works.")
 	session = Session.HOST
 	multiplayer.multiplayer_peer = peer
@@ -429,7 +429,8 @@ static func _valid_room(selected_map: String, capacity: int) -> bool:
 
 func _configure_room(selected_map: String, capacity: int, unlimited: bool, rules := {}) -> bool:
 	var clean := RoomRules.normalize(rules)
-	if not _valid_room(selected_map, capacity) or (clean.team_mode and capacity != RoomRules.TEAM_LIMIT):
+	if not _valid_room(selected_map, capacity) or (clean.team_mode and capacity != RoomRules.TEAM_LIMIT) \
+		or (clean.duel_mode and capacity != 2):
 		return false
 	if selected_map != map_id:
 		var next_room := _instantiate_match_room(selected_map)
@@ -463,7 +464,7 @@ func _apply_room_parameters(selected_map: String, capacity: int, unlimited: bool
 	spawner.spawn_limit = capacity
 	arena.configure_capacity(capacity)
 	arena.room = room
-	arena.relay.configure(selected_map if room_rules.relay_mode else "")
+	arena.relay.configure(selected_map if room_rules.relay_mode else "", room_rules.duel_mode)
 	relay_hud.hide()
 	inventory.infinite_magazines = unlimited
 	inventory.infinite_grenades = room_rules.infinite_grenades
@@ -887,6 +888,10 @@ func _load_settings() -> void:
 
 func _apply_host_defaults() -> void:
 	var selected_map := str(settings.get_value("host", "map_id", Maps.DEFAULT))
+	if selected_map in ["fregat_fab", "fregat_har", "fregat", "cafeteria_gem"]:
+		# Retire only the arena, not the player’s saved mode/rules.
+		selected_map = Maps.DEFAULT
+		settings.set_value("host", "map_id", Maps.DEFAULT)
 	if not Maps.has_map(selected_map):
 		ui.set_host_defaults(Maps.DEFAULT, 2, false)
 		return

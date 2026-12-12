@@ -15,6 +15,10 @@ const Stage := preload("res://game/ui/menu_stage.gd")
 const Discovery := preload("res://game/network/lan_discovery.gd")
 const Sound := preload("res://game/audio/room_sound.gd")
 const Catalog := preload("res://game/items/item_catalog.gd")
+const Preview := preload("res://game/ui/gear_preview.gd")
+const Charge := preload("res://game/arena/arena_charge.gd")
+const SLOTS := ["pilot", "primary", "secondary", "charge"]
+const SLOT_LABELS := ["Пилот", "Основное", "Запасное", "Граната"]
 const HEADGEAR := ["Базовый", "Ушки", "Кепка", "Гарнитура", "Капюшон"]
 
 var stage: Node3D
@@ -36,6 +40,22 @@ var play_scroll: ScrollContainer
 var room_rows: VBoxContainer
 var placeholder: Label
 var gear_page: ScrollContainer
+var profile_page := VBoxContainer.new()
+var locker := VBoxContainer.new()
+var locker_button := Chrome.button("Шкафчик", true, 53)
+var locker_back := Chrome.button("‹  Назад", false, 40)
+var locker_tabs: Array[Button] = []
+var slot_rows: Array[Control] = []
+var kit_summary: Array[Button] = []
+var active_slot := 0
+var inspect_card := Chrome.panel(Color("#171e30eb"), 14, 14.0, Chrome.EDGE)
+var preview := Preview.new()
+var gear_title := Chrome.label("", 20)
+var gear_role := Chrome.label("", 14, Color("#93dee6"))
+var gear_stats := Chrome.label("", 15, Chrome.TEXT)
+var optic_row := HFlowContainer.new()
+var optic_buttons: Array[Button] = []
+var optic_note := Chrome.label("", 14, Chrome.MUTED)
 var settings_page: VBoxContainer
 var settings_tabs: HFlowContainer
 var settings_host: Control
@@ -92,7 +112,7 @@ func _build() -> void:
 	brand = Chrome.label("◓  Cosmato   ·   " + str(ProjectSettings.get_setting("application/config/version")).replace("-alpha.", "a"), 15)
 	brand.custom_minimum_size.x = 184
 	nav.add_child(brand)
-	for title in ["Играть", "Снаряжение", "Настройки"]:
+	for title in ["Играть", "Экипировка", "Настройки"]:
 		var button := Chrome.button(title)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var index := tabs.size()
@@ -175,9 +195,67 @@ func _build_gear() -> void:
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_theme_constant_override("separation", 14)
 	gear_page.add_child(box)
-	var title := Chrome.label("Кастомизация персонажа", 26)
-	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	box.add_child(title)
+	box.add_child(profile_page)
+	profile_page.add_theme_constant_override("separation", 13)
+	var profile := _gear_block(profile_page, "Ник в лобби и чате")
+	nickname_input = LineEdit.new()
+	nickname_input.placeholder_text = "Имя по умолчанию"
+	nickname_input.max_length = Profile.MAX_LENGTH
+	nickname_input.custom_minimum_size = Vector2(158.0, 46.0)
+	nickname_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	profile.add_child(nickname_input)
+	var save_name := Chrome.button("Сохранить", false, 46)
+	profile.add_child(save_name)
+	nickname_feedback = Chrome.label("", 14, Chrome.MUTED)
+	nickname_feedback.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	profile_page.add_child(nickname_feedback)
+	nickname_feedback.hide()
+	nickname_input.text_submitted.connect(func(value: String): nickname_submitted.emit(value))
+	save_name.pressed.connect(func():
+		Sound.ui_click()
+		nickname_submitted.emit(nickname_input.text))
+	profile_page.add_child(locker_button)
+	locker_button.pressed.connect(func():
+		Sound.ui_click()
+		open_locker(0))
+	profile_page.add_child(Chrome.label("Комплект на следующий выход", 16, Chrome.MUTED))
+	for i in range(1, SLOTS.size()):
+		var button := Chrome.button("", false, 46)
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		button.pressed.connect(func():
+			Sound.ui_click()
+			open_locker(i))
+		profile_page.add_child(button)
+		kit_summary.append(button)
+	box.add_child(locker)
+	locker.add_theme_constant_override("separation", 9)
+	locker.hide()
+	var nav := HFlowContainer.new()
+	nav.add_theme_constant_override("h_separation", 6)
+	nav.add_theme_constant_override("v_separation", 6)
+	locker.add_child(nav)
+	nav.add_child(locker_back)
+	locker_back.pressed.connect(func():
+		Sound.ui_click()
+		close_locker())
+	for i in range(SLOTS.size()):
+		var button := Chrome.button(SLOT_LABELS[i], false, 40)
+		button.add_theme_font_size_override("font_size", 15)
+		button.pressed.connect(func():
+			Sound.ui_click()
+			open_locker(i))
+		nav.add_child(button)
+		locker_tabs.append(button)
+	var pilot := VBoxContainer.new()
+	pilot.add_theme_constant_override("separation", 9)
+	locker.add_child(pilot)
+	slot_rows.append(pilot)
+	_build_pilot(pilot)
+	_build_loadout(locker)
+
+
+func _build_pilot(box: VBoxContainer) -> void:
 	var avatars := _gear_block(box, "Персонаж")
 	for index in range(Models.AVATAR_COUNT):
 		var button := Chrome.button(Models.AVATARS[index], false, 52)
@@ -208,24 +286,6 @@ func _build_gear() -> void:
 			appearance_changed.emit(_picked_color(), key, _picked_avatar()))
 		hats.add_child(button)
 		headgear_buttons.append(button)
-	var profile := _gear_block(box, "Ник в лобби и чате")
-	nickname_input = LineEdit.new()
-	nickname_input.placeholder_text = "Имя по умолчанию"
-	nickname_input.max_length = Profile.MAX_LENGTH
-	nickname_input.custom_minimum_size = Vector2(158.0, 46.0)
-	nickname_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	profile.add_child(nickname_input)
-	var save_name := Chrome.button("Сохранить", false, 46)
-	profile.add_child(save_name)
-	nickname_feedback = Chrome.label("", 14, Chrome.MUTED)
-	nickname_feedback.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	box.add_child(nickname_feedback)
-	nickname_feedback.hide()
-	nickname_input.text_submitted.connect(func(value: String): nickname_submitted.emit(value))
-	save_name.pressed.connect(func():
-		Sound.ui_click()
-		nickname_submitted.emit(nickname_input.text))
-	_build_loadout(box)
 
 
 func update_nickname(value: String) -> void:
@@ -247,32 +307,68 @@ func show_name_error(message: String) -> void:
 
 
 func _build_loadout(parent: VBoxContainer) -> void:
-	var card := Chrome.panel(Color("#303544ce"), 14, 14, Color("#52596f"))
-	parent.add_child(card)
+	_loadout_row(parent, "primary", Catalog.PRIMARY)
+	_loadout_row(parent, "secondary", Catalog.SECONDARY)
+	_loadout_row(parent, "charge", range(Charge.Effect.size()))
+	parent.add_child(inspect_card)
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 9)
-	card.add_child(column)
-	column.add_child(Chrome.label("Стартовый комплект", 20))
-	_loadout_row(column, "Основное", "primary", [["Автомат", Catalog.Kind.AUTOMATIC],
-		["Винтовка с оптикой", Catalog.Kind.RIFLE], ["Helix · 14", Catalog.Kind.HELIX]])
-	_loadout_row(column, "Запасное", "secondary", [["Пистолет", Catalog.Kind.PISTOL],
-		["Компактный ПП", Catalog.Kind.COMPACT], ["Wisp · 6", Catalog.Kind.WISP]])
-	_loadout_row(column, "Граната", "impulse_only", [["Осколочная", false], ["Импульсная", true]])
-	var help := Chrome.label("Helix даёт серию бирюзовых импульсов при удержании. Wisp бьёт одиночными и быстро заряжается. Комплект выдаётся при входе и возрождении.", 14, Chrome.MUTED)
-	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	column.add_child(help)
+	column.add_theme_constant_override("separation", 6)
+	inspect_card.add_child(column)
+	var title := HFlowContainer.new()
+	title.add_theme_constant_override("h_separation", 14)
+	column.add_child(title)
+	title.add_child(gear_title)
+	title.add_child(gear_role)
+	column.add_child(preview)
+	for label in [gear_stats, optic_note]:
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(gear_stats)
+	column.add_child(optic_row)
+	optic_row.add_theme_constant_override("h_separation", 9)
+	optic_row.add_theme_constant_override("v_separation", 6)
+	optic_row.add_child(Chrome.label("Обвесы", 16, Chrome.MUTED))
+	for i in range(2):
+		var button := Chrome.button("Коллиматор 1×" if i else "Без обвеса", false, 42)
+		button.toggle_mode = true
+		button.pressed.connect(func():
+			Sound.ui_click()
+			_set_optic(i))
+		optic_row.add_child(button)
+		optic_buttons.append(button)
+	column.add_child(optic_note)
 	set_loadout(selected_loadout)
 
 
-func _loadout_row(parent: VBoxContainer, title: String, key: String, choices: Array) -> void:
-	parent.add_child(Chrome.label(title, 15, Chrome.MUTED))
+func close_locker() -> bool:
+	if not locker.is_visible_in_tree():
+		return false
+	locker.hide()
+	profile_page.show()
+	gear_page.scroll_vertical = 0
+	return true
+
+
+func open_locker(slot: int) -> void:
+	active_slot = clampi(slot, 0, SLOTS.size() - 1)
+	profile_page.hide()
+	locker.show()
+	for i in range(slot_rows.size()):
+		slot_rows[i].visible = active_slot == i
+		Chrome.set_button_style(locker_tabs[i], active_slot == i)
+	inspect_card.visible = active_slot > 0
+	gear_page.scroll_vertical = 0
+	_update_preview()
+
+
+func _loadout_row(parent: VBoxContainer, key: String, choices: Array) -> void:
 	var grid := HFlowContainer.new()
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 7)
 	parent.add_child(grid)
-	for item: Array in choices:
-		var option: Variant = item[1]
-		var button := Chrome.button(String(item[0]))
+	slot_rows.append(grid)
+	for option: int in choices:
+		var title: String = Charge.LABELS[option] if key == "charge" else Catalog.NAMES[option]
+		var button := Chrome.button(title, false, 42)
 		button.toggle_mode = true
 		button.set_meta("loadout_key", key)
 		button.set_meta("loadout_option", option)
@@ -286,12 +382,65 @@ func _loadout_row(parent: VBoxContainer, title: String, key: String, choices: Ar
 		loadout_buttons.append(button)
 
 
+func _set_optic(index: int) -> void:
+	if active_slot not in [1, 2]:
+		return
+	var next := selected_loadout.duplicate()
+	var kind := int(next[SLOTS[active_slot]])
+	var bits := int(next.optics) & ~(1 << kind)
+	next.optics = bits | (index << kind)
+	set_loadout(next)
+	loadout_changed.emit(selected_loadout.duplicate())
+
+
+func _update_preview() -> void:
+	if not locker.visible or active_slot == 0:
+		return
+	var kind := int(selected_loadout[SLOTS[active_slot]])
+	var utility := active_slot == 3
+	var dot := Catalog.optic_for(selected_loadout, kind)
+	preview.show_item(kind, dot if not utility else 0, utility)
+	optic_row.visible = not utility
+	optic_note.visible = not utility
+	if utility:
+		gear_title.text = Charge.LABELS[kind]
+		gear_role.text = "%d за жизнь  ·  %.1f с" % [Catalog.CHARGES_PER_LIFE, Charge.FUSE_SECONDS]
+		gear_role.add_theme_color_override("font_color", Charge.TINT[kind])
+		gear_stats.text = Charge.INFO[kind]
+		return
+	gear_title.text = "%s   %s" % [Catalog.SERIES[kind], Catalog.NAMES[kind]]
+	gear_role.text = Catalog.ROLES[kind]
+	gear_role.add_theme_color_override("font_color", Color("#93dee6"))
+	gear_stats.text = "%d в магазине   ·   %.1f/с   ·   Перезарядка %.2f с   ·   ADS %d мс" % [
+		Catalog.magazine_size(kind), 1.0 / Catalog.fire_interval(kind),
+		Catalog.reload_duration(kind), roundi(Catalog.aim_seconds(kind, dot) * 1000.0)]
+	optic_buttons[0].text = "Оптика" if kind == Catalog.Kind.RIFLE else "Без обвеса"
+	for i in range(optic_buttons.size()):
+		optic_buttons[i].set_pressed_no_signal(i == dot)
+		Chrome.set_button_style(optic_buttons[i], i == dot)
+	var trade := "вместо оптики" if kind == Catalog.Kind.RIFLE else "с яркой точкой"
+	optic_note.text = "Коллиматор %s · вход в прицел на %d мс дольше." % [
+		trade, roundi(Catalog.DOT_DELAY * 1000.0)]
+
+
 func set_loadout(value: Dictionary) -> void:
 	selected_loadout = Catalog.normalize_loadout(value)
 	for button in loadout_buttons:
 		var selected: bool = selected_loadout[button.get_meta("loadout_key")] == button.get_meta("loadout_option")
 		button.set_pressed_no_signal(selected)
 		Chrome.set_button_style(button, selected)
+	for i in range(kit_summary.size()):
+		var kind := int(selected_loadout[SLOTS[i + 1]])
+		var title: String = Charge.LABELS[kind] if i == 2 else Catalog.NAMES[kind]
+		var addon := ""
+		if i != 2:
+			if Catalog.optic_for(selected_loadout, kind):
+				addon = "  ·  Коллиматор"
+			elif kind == Catalog.Kind.RIFLE:
+				addon = "  ·  Оптика"
+		kit_summary[i].text = "%s   /   %s%s" % [SLOT_LABELS[i + 1], title, addon]
+		kit_summary[i].tooltip_text = kit_summary[i].text
+	_update_preview()
 
 
 func _helmet_icon(id: int) -> Texture2D:
@@ -377,6 +526,8 @@ func _scroll(parent: Container) -> ScrollContainer:
 func show_tab(value: int, notify := true) -> void:
 	if links_locked and value != 0:
 		return
+	if tab == 1 and value != 1:
+		close_locker()
 	tab = clampi(value, 0, 2)
 	play_footer.visible = tab == 0
 	fit()
@@ -420,6 +571,8 @@ func show_rooms(rooms: Array, selected: String, message: String) -> void:
 		var server := "%s · %s" % [room.name, map_label]
 		if bool(room.get("team_mode", false)):
 			server += " · 2×2"
+		elif bool(room.get("duel_mode", false)):
+			server += " · Дуэль"
 		elif bool(room.get("relay_mode", false)):
 			server += " · Реле"
 		var title := Chrome.label(server, 18)
@@ -530,6 +683,7 @@ func fit() -> void:
 	var top := maxf(h + 90.0, size.y * 0.30) if portrait else h + 13.0
 	content_box.position = Vector2(left, top)
 	var width := maxf(230.0, size.x - left - 12.0)
+	preview.custom_minimum_size.y = clampf(size.y - 415.0, 124.0, 310.0)
 	var footer_height := play_footer.get_combined_minimum_size().y if tab == 0 else 0.0
 	play_footer.position = Vector2(left, size.y - footer_height - 10.0)
 	play_footer.size = Vector2(width, footer_height)

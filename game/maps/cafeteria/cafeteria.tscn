@@ -2,11 +2,11 @@
 
 [ext_resource type="Script" path="res://game/maps/cafeteria/cafeteria.gd" id="1_rf0cl"]
 [ext_resource type="Texture2D" path="res://game/maps/cafeteria/light_pool.png" id="2_bqxsc"]
-[ext_resource type="Shader" path="res://game/maps/fregat/planet_earth.gdshader" id="3_60bud"]
-[ext_resource type="Shader" path="res://game/maps/fregat/planet_atmosphere.gdshader" id="4_bomf1"]
-[ext_resource type="Texture2D" path="res://game/maps/fregat/textures/metal_albedo.png" id="5_xgh7l"]
-[ext_resource type="Texture2D" path="res://game/maps/fregat/textures/metal_normal.png" id="6_1bwbe"]
-[ext_resource type="Shader" path="res://game/maps/fregat/space_sky.gdshader" id="7_kvkms"]
+[ext_resource type="Shader" path="res://game/maps/orbit/planet_earth.gdshader" id="3_60bud"]
+[ext_resource type="Shader" path="res://game/maps/orbit/planet_atmosphere.gdshader" id="4_bomf1"]
+[ext_resource type="Texture2D" path="res://game/maps/orbit/textures/metal_albedo.png" id="5_xgh7l"]
+[ext_resource type="Texture2D" path="res://game/maps/orbit/textures/metal_normal.png" id="6_1bwbe"]
+[ext_resource type="Shader" path="res://game/maps/orbit/space_sky.gdshader" id="7_kvkms"]
 [ext_resource type="PackedScene" path="res://game/maps/cafeteria/cafeteria_visuals.scn" id="8_nao0m"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_n5luj"]

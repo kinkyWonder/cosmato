@@ -107,6 +107,7 @@ func add_player(peer_id: int, seat := 0, loadout := {}) -> void:
 		equipment[peer_id].spares = disconnected.spares
 		equipment[peer_id].charges_used = disconnected.charges_used
 		equipment[peer_id].life_impulse_only = disconnected.impulse_only
+		equipment[peer_id].life_charge = disconnected.charge
 		disconnected_guests.erase(seat)
 	else:
 		_restore_loadout(peer_id, equipment[peer_id])
@@ -142,12 +143,14 @@ func _restore_loadout(peer_id: int, state: Dictionary) -> void:
 			slots[slot] = _register_item(preferred[slot], seat)
 		var entry := items[slots[slot]]
 		entry.ammo = Catalog.magazine_size(entry.kind)
+		entry.optic = Catalog.optic_for(preset, entry.kind)
 		entry.loaded = true
 	slots[MEDKIT_SLOT] = _register_item(Catalog.Kind.MEDKIT, seat)
 	inventories[peer_id] = slots
 	state.spares = _full_spares(preferred)
 	state.charges_used = 0
 	state.life_impulse_only = bool(preset.impulse_only)
+	state.life_charge = int(preset.charge)
 
 
 func _full_spares(kinds: PackedInt32Array) -> Dictionary:
@@ -172,7 +175,7 @@ func remove_player(peer_id: int, died: bool) -> void:
 	if died:
 		_restore_loadout(peer_id, state)
 	disconnected_guests[int(state.seat)] = {"slots": inventories[peer_id], "spares": state.spares, "charges_used": state.charges_used,
-		"impulse_only": state.life_impulse_only}
+		"impulse_only": state.life_impulse_only, "charge": state.life_charge}
 	inventories.erase(peer_id)
 	equipment.erase(peer_id)
 	deferred_shots.erase(peer_id)
@@ -437,7 +440,7 @@ func _submit(action: int, slot: int, id: int, input: Dictionary = {}) -> void:
 	var life := int(input.get("life", local_player.arena_life))
 	if arena.log_hits and shot_id > 0:
 		var basis := _fire_basis(look)
-		var aim := local_player.wants_item_sight()
+		var aim := local_player.wants_item_sight() and local_player.sight_weight >= 0.999
 		var kind := local_kinds[slot]
 		arena.log_shot_view(local_player, local_player.shot_eye(), muzzle_at(local_player, basis, aim),
 			shot_direction(basis, kind, aim, shot_id, multiplayer.get_unique_id()), _profile(kind), shot_id, pose_tick)
@@ -626,6 +629,7 @@ func _set_aim(peer_id: int, pilot: Player, state: Dictionary, enabled: bool) -> 
 		and _can_equip(pilot, kind, state.slot) and pilot.net_grounded and not pilot.net_sprinting
 	if state.aim != aim:
 		state.aim = aim
+		state.focus_time = 0.0
 		equip_update.rpc(peer_id, pilot.arena_life, _presentation(state, _phase_age(state)))
 
 
@@ -640,16 +644,17 @@ func _fire(peer_id: int, pilot: Player, state: Dictionary, look: Vector2, shot_i
 		_set_aim(peer_id, pilot, state, false)
 	var basis := _fire_basis(look)
 	var eye := pilot.shot_eye()
-	var muzzle := muzzle_at(pilot, basis, state.aim)
 	var entry := items[int(state.id)]
 	var kind := int(entry.kind)
+	var focused: bool = state.aim and float(state.get("focus_time", 0.0)) + 0.0001 >= Catalog.aim_seconds(kind, int(entry.get("optic", -1)))
+	var muzzle := muzzle_at(pilot, basis, focused)
 	state.cooldown = Catalog.fire_interval(kind)
 	if int(entry.ammo) <= 0:
 		pistol_report.rpc(peer_id, pilot.arena_life, shot_id, muzzle, -basis.z, false, {}, kind, muzzle)
 		return
 	entry.ammo = int(entry.ammo) - 1
 	_send_slots(peer_id)
-	var direction := shot_direction(basis, kind, state.aim, shot_id, peer_id)
+	var direction := shot_direction(basis, kind, focused, shot_id, peer_id)
 	var hit: Dictionary = arena.fire_point(pilot, eye, muzzle, direction, _profile(kind), shot_id, pose_tick, peer_ticks)
 	pistol_report.rpc(peer_id, pilot.arena_life, shot_id, hit.muzzle, hit.direction, true, hit.surface, kind, hit.end)
 
@@ -680,7 +685,7 @@ static func _fire_basis(look: Vector2) -> Basis:
 
 static func muzzle_at(pilot: Player, basis: Basis, aim: bool) -> Vector3:
 	var side := 1.0 if pilot.firing_hand() == 1 else -1.0
-	var grip := Catalog.muzzle_grip(pilot.held_kind, aim, side)
+	var grip := Catalog.muzzle_grip(pilot.held_kind, aim, side, pilot.held_optic)
 	return pilot.shot_eye() + basis * (grip + Catalog.muzzle(pilot.held_kind))
 
 
@@ -824,6 +829,7 @@ func _advance(peer_id: int, delta: float) -> void:
 		return
 	var state := equipment[peer_id]
 	state.cooldown = maxf(0.0, float(state.cooldown) - delta)
+	state.focus_time = minf(1.0, float(state.get("focus_time", 0.0)) + delta) if state.aim else 0.0
 	if not pilot.can_use_items() and not _healing_while_carried(pilot):
 		if state.phase != Catalog.Phase.EMPTY:
 			_begin(peer_id, state, Catalog.Phase.EMPTY, 0, 0.0)
@@ -868,7 +874,7 @@ func _quick_throw(peer_id: int, pilot: Player, state: Dictionary) -> void:
 			or arena.has_active_charge(peer_id) or (not infinite_grenades and state.charges_used >= Catalog.CHARGES_PER_LIFE):
 		return
 	var release: Dictionary = arena.charge_release_pose(pilot)
-	if not release.is_empty() and release.clear and arena.release_charge(peer_id, release, 0.0, true, bool(state.life_impulse_only)):
+	if not release.is_empty() and release.clear and arena.release_charge(peer_id, release, 0.0, true, bool(state.life_impulse_only), int(state.life_charge)):
 		if not infinite_grenades:
 			state.charges_used += 1
 			_send_slots(peer_id)
@@ -1061,6 +1067,7 @@ func _begin(peer_id: int, state: Dictionary, phase: int, id: int, seconds: float
 	state.left = seconds
 	state.serial += 1
 	state.aim = false
+	state.focus_time = 0.0
 	var pilot := _pilot(peer_id)
 	if pilot:
 		equip_update.rpc(peer_id, pilot.arena_life, _presentation(state, 0.0))
@@ -1074,7 +1081,7 @@ func _presentation(state: Dictionary, age: float) -> Dictionary:
 		magazine |= Catalog.MAG_LOADED
 	if state.phase != Catalog.Phase.RELOAD or state.get("had_magazine", true):
 		magazine |= Catalog.MAG_HAD
-	return {"kind": kind,
+	return {"kind": kind, "optic": int(entry.get("optic", -1)),
 		"phase": state.phase, "age": maxf(0.0, age), "serial": state.serial, "aim": state.aim, "mag": magazine}
 
 
@@ -1167,13 +1174,15 @@ func place_item(at: Vector3, kind := Catalog.Kind.PISTOL) -> int:
 
 
 func _spawn_drop(id: int, at: Vector3, motion := Vector3.ZERO) -> bool:
-	return spawner.spawn({"id": id, "kind": items[id].kind, "position": at, "motion": motion}) != null
+	return spawner.spawn({"id": id, "kind": items[id].kind, "position": at, "motion": motion,
+		"optic": int(items[id].get("optic", -1))}) != null
 
 
 func _make_drop(data: Dictionary) -> Node:
 	var item := DropScene.instantiate() as Drop
 	item.item_id = data.id
 	item.kind = data.kind
+	item.optic = int(data.get("optic", -1))
 	item.start_motion = data.motion
 	item.name = "Item%d" % item.item_id
 	item.position = data.position

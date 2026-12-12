@@ -37,7 +37,7 @@ func binding_check() -> void:
 	config.set_value("bindings", "drag_body", KEY_H)
 	config.set_value("bindings", "jump", KEY_F)
 	controller.load_bindings(config)
-	expect(key(KEY_E, true).is_action_pressed("drag_body")
+	expect(key(KEY_H, true).is_action_pressed("drag_body")
 		and key(KEY_F, true).is_action_pressed("jump")
 		and key(KEY_T, true).is_action_pressed("inventory_pickup"),
 		"old E/H defaults migrate, intentional custom F survives and pickup gets a fallback")
@@ -49,10 +49,12 @@ func binding_check() -> void:
 		and key(KEY_H, true).is_action_pressed("drag_body"),
 		"subsequent deliberate E/H customs are not treated as legacy defaults")
 	controller.restore_defaults(config)
-	expect(key(KEY_E, true).is_action_pressed("drag_body")
+	expect(key(KEY_H, true).is_action_pressed("drag_body")
 		and key(KEY_F, true).is_action_pressed("inventory_pickup")
-		and not key(KEY_H, true).is_action_pressed("drag_body"),
-		"default bindings are E drag and F pickup")
+		and key(KEY_Q, true).is_action_pressed("lean_left")
+		and key(KEY_E, true).is_action_pressed("lean_right")
+		and key(KEY_X, true).is_action_pressed("inventory_drop"),
+		"defaults: Q/E lean, X drop, H drag, F pickup")
 
 
 func run() -> void:
@@ -118,10 +120,10 @@ func run() -> void:
 	arena._request_drag(2, guest.arena_life, true, 0)
 	expect(not host.carrying_pilot, "carried pilot can decline")
 
-	Input.parse_input_event(key(KEY_E, true))
+	Input.parse_input_event(key(KEY_H, true))
 	await tick(4)
 	expect(host.carrying_pilot, "desktop action is resolved on the physics tick")
-	Input.parse_input_event(key(KEY_E, false))
+	Input.parse_input_event(key(KEY_H, false))
 	await tick(2)
 	expect(not host.carrying_pilot and not arena.pending_drags.has(1), "desktop release clears immediately in input dispatcher")
 

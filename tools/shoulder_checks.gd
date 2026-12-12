@@ -26,7 +26,7 @@ func tick(count: int) -> void:
 
 func press_drag(pressed: bool) -> void:
 	var event := InputEventKey.new()
-	event.physical_keycode = KEY_E
+	event.physical_keycode = KEY_H
 	event.pressed = pressed
 	Input.parse_input_event(event)
 

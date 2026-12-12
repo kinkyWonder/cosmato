@@ -13,6 +13,16 @@ const WRAP := Color("#462c2b")
 @export var settled_pose := Transform3D.IDENTITY
 
 var owner_id := 0
+enum Effect { SPARK, PULSE, VORTEX, LIFT }
+const LABELS := ["Искра", "Импульс", "Вихрь", "Трамплин"]
+const INFO := [
+	"Классическая осколочная граната.",
+	"Разбрасывает пилотов с усиленным толчком.",
+	"Стягивает всех к центру. Не наносит урона.",
+	"Подбрасывает пилотов, в том числе тебя. Без урона.",
+]
+const TINT := [Color("#ff806d"), Color("#70e4d6"), Color("#bb9bff"), Color("#ffc368")]
+var effect := Effect.SPARK
 var impulse_only := false
 var bundle: Node3D
 var spark: MeshInstance3D
@@ -30,12 +40,12 @@ func _ready() -> void:
 	else:
 		contact_monitor = true
 		max_contacts_reported = 4
-	bundle = build_bundle(impulse_only)
+	bundle = build_bundle(impulse_only, effect)
 	add_child(bundle)
 	update_fuse(bundle, remaining)
 	spark = bundle.get_node("Spark")
 	var glow := OmniLight3D.new()
-	glow.light_color = Color("#ff9046")
+	glow.light_color = TINT[effect]
 	glow.light_energy = 0.46
 	glow.omni_range = 1.25
 	spark.add_child(glow)
@@ -85,8 +95,32 @@ func _process(_delta: float) -> void:
 		tween.chain().tween_callback(dot.queue_free)
 
 
-static func build_bundle(impulse := false) -> Node3D:
+static func build_bundle(impulse := false, style := Effect.SPARK) -> Node3D:
 	var model := Node3D.new()
+	if style >= Effect.VORTEX:
+		var tint: Color = TINT[style]
+		Models.sphere(model, 0.107, Vector3.ZERO, Color("#354360"))
+		Models.sphere(model, 0.075, Vector3(0, 0.035, -0.051), tint, true)
+		for index in 2:
+			var ring := MeshInstance3D.new()
+			var hoop := TorusMesh.new()
+			hoop.inner_radius = 0.108
+			hoop.outer_radius = 0.129
+			hoop.rings = 24
+			hoop.ring_segments = 6
+			ring.mesh = hoop
+			var mat := StandardMaterial3D.new()
+			mat.albedo_color = tint
+			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			ring.material_override = mat
+			ring.rotation.x = index * PI * 0.5
+			model.add_child(ring)
+		var pin := Node3D.new()
+		pin.name = "Wick"
+		model.add_child(pin)
+		var beacon := Models.sphere(model, 0.028, Vector3(0, 0.112, 0), tint, true)
+		beacon.name = "Spark"
+		return model
 	for offset in [Vector2(-0.047, -0.032), Vector2(0.047, -0.032), Vector2(0, 0.045)]:
 		var stick := Models.capsule(model, 0.048, 0.32, Vector3(offset.x, offset.y, 0), Color("#47787d") if impulse else RED)
 		stick.rotation.x = PI * 0.5
@@ -107,6 +141,9 @@ static func update_fuse(model: Node3D, remaining_seconds: float) -> void:
 	var wick := model.get_node("Wick") as Node3D
 	var tip := model.get_node("Spark") as Node3D
 	var lit := remaining_seconds >= 0.0
+	if not wick is MeshInstance3D:
+		tip.visible = lit
+		return
 	var length_left := lerpf(0.026, 0.135, clampf(remaining_seconds / FUSE_SECONDS, 0.0, 1.0)) if lit else 0.135
 	wick.scale.z = length_left / 0.135
 	wick.position.z = -0.165 - length_left * 0.5

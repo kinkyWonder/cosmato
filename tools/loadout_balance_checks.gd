@@ -73,7 +73,7 @@ func run() -> void:
 	expect(not L.is_compatible("0.15.0-alpha.16+net.15"), "incompatible gameplay versions do not connect")
 	var gun := Catalog.build(a)
 	var compact_gun := Catalog.build(c)
-	expect(gun.has_node("Collimator") and not compact_gun.has_node("Collimator"), "only the automatic has a collimator model")
+	expect(gun.has_node("Collimator") and not compact_gun.has_node("Collimator"), "legacy default optics preset")
 	gun.free()
 	compact_gun.free()
 

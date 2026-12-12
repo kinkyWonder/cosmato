@@ -163,7 +163,7 @@ func run() -> void:
 	Controls.touch_move = Vector2(0, -1.0)
 	await touch_tap(touch, "sprint", 20)
 	await touch_tap(touch, "crouch", 21)
-	expect(host.traversal == Move.Mode.ROLL and not touch.latched.has("crouch"), "phone roll consumes crouch toggle")
+	expect(host.slide_left > 0.0 and not touch.latched.has("crouch"), "shared slide consumes crouch toggle")
 	Controls.touch_move = Vector2.ZERO
 	await touch_tap(touch, "sprint", 20)
 	await frames(48)

@@ -22,7 +22,7 @@ const AUTHORED_SWAP := {Catalog.Kind.PISTOL: Vector3(0.42, 1.18, 1.66),
 
 
 static func carry(kind: int, phase: int, age: float, hand: int, stride: float,
-		aim := 0.0, kick := 0.0, lowered := 0.0, twist := 1.0) -> Transform3D:
+		aim := 0.0, kick := 0.0, lowered := 0.0, twist := 1.0, optic := -1) -> Transform3D:
 	var side := 1.0 if hand == 1 else -1.0
 	var weight := Catalog.carry_weight(phase, age)
 	if kind == Catalog.Kind.MEDKIT and phase == Catalog.Phase.HEAL:
@@ -41,7 +41,7 @@ static func carry(kind: int, phase: int, age: float, hand: int, stride: float,
 	var rest := Vector3(0.27 * side, -0.58, -0.25)
 	var advance := Catalog.eased(age / Catalog.DROP_TIME) if phase == Catalog.Phase.DROP else 0.0
 	var focus := smoothstep(0.0, 1.0, aim) * weight if Catalog.is_firearm(kind) else 0.0
-	var sight := Catalog.muzzle_grip(kind, true, side)
+	var sight := Catalog.muzzle_grip(kind, true, side, optic)
 	var ingress := sin(focus * PI)
 	var base := rest.lerp(up, weight).lerp(sight, focus)
 	base += Vector3(0.025 * side, -0.023, 0.024) * ingress

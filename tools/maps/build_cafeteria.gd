@@ -9,13 +9,13 @@ extends SceneTree
 # C-01 west, C-02 north, C-03 north-east, C-04 south. A coffee bar fills the
 # east wall, a food island sits in the centre, round tables with lamps,
 # planters, crates, barriers and overturned tables give cover.
-# Shares textures and planet/sky shaders with the Fregat map (same style).
+# Shares textures and planet/sky shaders with the shared orbital scenery (same style).
 
 const OUT := "res://game/maps/cafeteria/cafeteria.tscn"
 const VISUALS := "res://game/maps/cafeteria/cafeteria_visuals.scn"
 const SCRIPT_PATH := "res://game/maps/cafeteria/cafeteria.gd"
-const SKY_SHADER := "res://game/maps/fregat/space_sky.gdshader"
-const TEX_DIR := "res://game/maps/fregat/textures"
+const SKY_SHADER := "res://game/maps/orbit/space_sky.gdshader"
+const TEX_DIR := "res://game/maps/orbit/textures"
 const DUMP := "user://cafeteria_boxes.json"
 
 const HX := 30.0           # half width (x) to the inner wall face
@@ -118,7 +118,7 @@ func _build() -> void:
 # --- materials --------------------------------------------------------------
 
 func _materials() -> void:
-	# Fregat palette (sampled from its reference) plus the cafeteria extras
+	# Orbital palette plus the cafeteria extras
 	mats.hull = _mat(Color("#8b7f89"), 0.9, "hull")
 	mats.hull_dark = _mat(Color("#5b5260"), 0.9, "hull")
 	mats.floor = _mat(Color("#857a7f"), 0.9, "floor")
@@ -146,7 +146,7 @@ func _materials() -> void:
 	g.vertex_color_use_as_albedo = true
 	mats.dome_glass = g
 	var planet := ShaderMaterial.new()
-	planet.shader = load("res://game/maps/fregat/planet_earth.gdshader")
+	planet.shader = load("res://game/maps/orbit/planet_earth.gdshader")
 	# lit from behind the usual view so the hall faces its day side
 	planet.set_shader_parameter("sun_dir", Vector3(-0.88, 0.35, -0.05))
 	# cold blue-violet world like the reference
@@ -160,7 +160,7 @@ func _materials() -> void:
 	planet.set_shader_parameter("atmo_color", Color(0.55, 0.62, 1.0))
 	mats.planet = planet
 	var atmo := ShaderMaterial.new()
-	atmo.shader = load("res://game/maps/fregat/planet_atmosphere.gdshader")
+	atmo.shader = load("res://game/maps/orbit/planet_atmosphere.gdshader")
 	atmo.set_shader_parameter("sun_dir", Vector3(-0.88, 0.35, -0.05))
 	atmo.set_shader_parameter("tint", Color(0.55, 0.62, 1.0))
 	atmo.set_shader_parameter("inner", PLANET_R / (PLANET_R * 1.035))
@@ -207,7 +207,7 @@ func _region(p: Vector3) -> String:
 	return "%s%d" % ["In" if inner else "Out", sector]
 
 
-# --- primitives (shared with build_fregat.gd) -------------------------------
+# --- primitives -------------------------------
 
 func _group(parent: Node, name: String) -> Node3D:
 	var node := Node3D.new()

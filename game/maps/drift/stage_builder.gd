@@ -4,8 +4,7 @@ extends RefCounted
 
 const PANEL := preload("res://assets/drift/deck.png")
 const STONE := preload("res://assets/drift/basalt.png")
-const FLOWER := preload("res://assets/drift/bloom.glb")
-const CRYSTAL := preload("res://assets/drift/spire.glb")
+const Orbit := preload("res://game/art/orbit.gd")
 enum Finish { PAINT, TILE, ROCK, LIGHT }
 static var cache := {}
 var root: Node3D
@@ -69,29 +68,21 @@ func flush() -> void:
 		if i == Finish.LIGHT:
 			art.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(art)
-	_instances(FLOWER, trees, "Canopy")
-	_instances(CRYSTAL, spires, "Quartz")
+	_instances("Buds", trees, "Canopy")
+	_instances("Prism", spires, "Quartz")
 
 
-func _instances(scene: PackedScene, poses: Array[Transform3D], title: String) -> void:
+func _instances(piece: String, poses: Array[Transform3D], title: String) -> void:
 	if poses.is_empty():
 		return
-	var asset := scene.instantiate()
-	var model: MeshInstance3D = asset if asset is MeshInstance3D else asset.find_children("*", "MeshInstance3D", true, false).front()
 	var group := MultiMesh.new()
 	group.transform_format = MultiMesh.TRANSFORM_3D
-	group.mesh = model.mesh
-	# glTF surface overrides belong to the imported node, not to the
-	# MultiMesh. Restore COLOR_0 explicitly on the instanced source mesh.
-	var mat := model.get_active_material(0) as StandardMaterial3D
-	if mat:
-		mat.vertex_color_use_as_albedo = true
-		mat.vertex_color_is_srgb = false
+	group.mesh = Orbit.mesh(piece)
 	group.instance_count = poses.size()
 	for i in range(poses.size()):
 		group.set_instance_transform(i, poses[i])
-	asset.free()
 	var field := MultiMeshInstance3D.new()
+	field.material_override = Orbit.paint(0.13)
 	field.name = title
 	field.multimesh = group
 	field.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -211,7 +202,7 @@ func sky(day: bool) -> void:
 	var dome := Sky.new()
 	var material := ProceduralSkyMaterial.new()
 	material.sky_top_color = Color("#3573b0") if day else Color("#0e163b")
-	material.sky_horizon_color = Color("#ffe4aa") if day else Color("#fd8290")
+	material.sky_horizon_color = Color("#ffead3") if day else Color("#ffb299")
 	material.sky_curve = 0.32 if day else 0.48
 	material.ground_horizon_color = material.sky_horizon_color
 	material.ground_bottom_color = Color("#35506a") if day else Color("#222348")
@@ -227,7 +218,7 @@ func sky(day: bool) -> void:
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-54, -37, 0) if day else Vector3(-32, 54, 0)
 	sun.light_color = Color("#ffe7be") if day else Color("#ffbda0")
-	sun.light_energy = 0.70 if day else 1.05
+	sun.light_energy = 0.59 if day else 0.94
 	sun.directional_shadow_max_distance = 39.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	sun.add_to_group(&"cosmato_quality_shadow")

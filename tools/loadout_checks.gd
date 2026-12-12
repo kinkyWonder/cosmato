@@ -63,12 +63,12 @@ func run() -> void:
 	Prewarm.done = true
 	equip(game, "primary", Catalog.Kind.RIFLE if host_mode else Catalog.Kind.AUTOMATIC)
 	equip(game, "secondary", Catalog.Kind.COMPACT)
-	equip(game, "impulse_only", host_mode)
+	equip(game, "charge", int(host_mode))
 	var saved := {"primary": Catalog.Kind.RIFLE if host_mode else Catalog.Kind.AUTOMATIC,
 		"secondary": Catalog.Kind.COMPACT, "impulse_only": host_mode}
 	game.ui.set_loadout(Catalog.DEFAULT_LOADOUT)
 	game._load_settings()
-	if game.ui.selected_loadout != saved:
+	if game.ui.selected_loadout != Catalog.normalize_loadout(saved):
 		return fail("Gear choice failed to reload from config")
 
 	if host_mode:

@@ -33,7 +33,7 @@ func present(state: Rules, pilot: Node3D, seat: int, names: PackedStringArray, s
 	show()
 	size = Vector2(scoreboard.size.x, 33.0)
 	position = scoreboard.position + Vector2(0, scoreboard.size.y + 5.0)
-	_progress = float(state.progress) / Rules.HOLD_TICKS
+	_progress = float(state.progress) / state.hold_ticks
 	_accent = Relay.MAGENTA if state.contested else (Relay.ORANGE if state.owner >= 0 else Relay.CYAN)
 	var letter := "ABCDEF".substr(state.slot, 1)
 	var seconds := ceili(state.remaining * Rules.STEP_SECONDS)
@@ -63,16 +63,16 @@ func present(state: Rules, pilot: Node3D, seat: int, names: PackedStringArray, s
 				_heading = Vector2.UP
 		else:
 			_heading = Vector2.UP
-		var verb := "Реле" if size.x > 228 else ""
+		var verb := ("До 7" if state.duel else "Реле") if size.x > 228 else ""
 		if state.waiting:
-			caption = "Реле · ждём игроков"
+			caption = "Дуэль · ждём второго" if state.duel else "Реле · ждём игроков"
 		else:
 			if state.contested:
 				verb = "Спор"
 			elif state.owner == seat:
 				verb = "Твоё ×2" if state.bonus == seat else "Твоё"
 			elif state.bonus == seat:
-				verb = "Заряд ×2"
+				verb = "Шанс ×2" if state.duel else "Заряд ×2"
 			elif state.owner >= 0:
 				verb = "Занято"
 			var level := " ↑" if offset.y > 1.4 else (" ↓" if offset.y < -1.4 else "")

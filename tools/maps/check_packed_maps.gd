@@ -4,7 +4,6 @@ extends SceneTree
 
 const MAPS := {
 	"cafeteria_har": "res://game/maps/cafeteria/cafeteria.tscn",
-	"fregat_fab": "res://game/maps/fregat_f/fregat_f.tscn",
 	"zenith": "res://game/maps/drift/zenith.tscn",
 	"rift": "res://game/maps/drift/rift.tscn",
 }
@@ -48,6 +47,12 @@ func _check_equipment() -> void:
 			failures += 1
 			printerr("PACKED_EQUIPMENT_MISSING pulse art for ", kind)
 		item.free()
+	for kind in catalog.PRIMARY + catalog.SECONDARY:
+		var variant: Node3D = catalog.build(kind, 1)
+		if not variant.has_node("Collimator") or not variant.find_child(catalog.ART[kind], true, false):
+			failures += 1
+			printerr("PACKED_EQUIPMENT_MISSING variant for ", kind)
+		variant.free()
 	for sound in ["helix", "helix_far", "wisp", "wisp_far", "pulse_ready"]:
 		_check_dependencies("res://assets/sounds/" + sound + ".wav", {})
 	if failures == before:
@@ -55,6 +60,11 @@ func _check_equipment() -> void:
 
 
 func run() -> void:
+	for retired in ["res://game/maps/fregat/fregat.tscn", "res://game/maps/fregat_f/fregat_f.tscn",
+			"res://game/maps/cafeteria_gem/cafeteria_gem.tscn"]:
+		if ResourceLoader.exists(retired):
+			failures += 1
+			printerr("PACKED_MAP_RETIRED ", retired)
 	_check_equipment()
 	var scene := load("res://game/session/main.tscn") as PackedScene
 	if scene == null:

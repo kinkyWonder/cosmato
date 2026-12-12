@@ -9,17 +9,23 @@ const HOLD_TICKS := 10
 const PAD_POINTS := 4
 const WIN_SCORE := 12
 const RESULT_TICKS := 60
+const DUEL_TARGET := 7
+const DUEL_LIFETIME := 120
+const DUEL_HOLD := 14
 const PADS := {
 	"cafeteria_har": [Vector3(0, 0, 3), Vector3(5, 0, -3), Vector3(-4, 0, 5),
 		Vector3(-2, 0, -6), Vector3(4, 0, 3), Vector3(-6, 0, 1)],
-	"fregat_fab": [Vector3(-5, 0, -1), Vector3(2, 0, -4), Vector3(6, 0, 7),
-		Vector3(-2, 0, 3), Vector3(5, 0, -1), Vector3(-6, 0, -7)],
 	"zenith": [Vector3.ZERO, Vector3(3, 2.8, 0), Vector3(-4, 0, -4),
 		Vector3(2, 0, 5), Vector3(-3, 2.8, 0), Vector3(5, 0, -4)],
 	"rift": [Vector3(3, 0, -1), Vector3(-5, 0, 4), Vector3(-1, 0, -8),
 		Vector3(7, 0, 3), Vector3(-9, 0, -1), Vector3(1, 0, 8)],
 }
 
+var duel := false
+var target := WIN_SCORE
+var hold_ticks := HOLD_TICKS
+var pad_limit := PAD_POINTS
+var lifetime := PAD_TICKS
 var pads: Array = []
 var slot := 0
 var remaining := PAD_TICKS
@@ -35,7 +41,14 @@ var _bonus_key := Vector3i(-1, 0, 0)
 var _last_key := Vector3i(-1, 0, 0)
 
 
-func _init(map_id: String) -> void:
+func _init(map_id: String, short_duel := false) -> void:
+	duel = short_duel
+	if duel:
+		target = DUEL_TARGET
+		lifetime = DUEL_LIFETIME
+		hold_ticks = DUEL_HOLD
+		pad_limit = 1
+		remaining = lifetime
 	pads = PADS.get(map_id, [])
 
 
@@ -61,11 +74,11 @@ func _drop_charge() -> void:
 
 func _rotate() -> void:
 	slot = (slot + 1) % pads.size()
-	remaining = PAD_TICKS
+	remaining = lifetime
 	pieces = 0
 	contested = false
 	_drop_owner()
-	_bonus_key = _last_key
+	_bonus_key = Vector3i(-1, 0, 0) if duel else _last_key
 	bonus = _bonus_key.x
 	_last_key = Vector3i(-1, 0, 0)
 
@@ -79,6 +92,10 @@ func _restart(score: PackedInt32Array) -> void:
 
 func depart(seat: int, score: PackedInt32Array) -> void:
 	if seat < 0 or seat >= score.size():
+		return
+	if duel:
+		_restart(score)
+		waiting = true
 		return
 	score[seat] = 0
 	# A replacement in the same seat must never inherit the winner banner,
@@ -126,7 +143,9 @@ func step(roster: Array[Dictionary], score: PackedInt32Array) -> bool:
 			candidate = token
 			previous_inside = previous_inside or candidate == _owner_key
 			in_zone += 1
-	if not carrier_alive:
+	if duel:
+		_catch_up(score)
+	elif not carrier_alive:
 		_drop_charge()
 	if not last_alive:
 		_last_key = Vector3i(-1, 0, 0)
@@ -138,22 +157,33 @@ func step(roster: Array[Dictionary], score: PackedInt32Array) -> bool:
 		_owner_key = candidate
 		owner = candidate.x
 		progress += 1
-		if progress >= HOLD_TICKS:
-			var amount := 2 if _owner_key == _bonus_key else 1
+		if progress >= hold_ticks:
+			var boost := (owner == bonus) if duel else (_owner_key == _bonus_key)
+			var amount := 2 if boost else 1
 			_drop_charge()
 			_last_key = _owner_key
 			progress = 0
 			pieces += 1
-			score[owner] = mini(WIN_SCORE, score[owner] + amount)
+			score[owner] = mini(target, score[owner] + amount)
 			changed = true
-			if score[owner] >= WIN_SCORE:
+			if score[owner] >= target:
 				winner = owner
 				remaining = RESULT_TICKS
 				_drop_owner()
 				return true
-	if remaining <= 0 or pieces >= PAD_POINTS:
+	if remaining <= 0 or pieces >= pad_limit:
 		_rotate()
+		if duel:
+			_catch_up(score)
 	return changed
+
+
+# In a duel, every capture relocates the pad. Only the player down by two
+# or more gets a one-capture comeback. No chaining, no extra KO points.
+func _catch_up(score: PackedInt32Array) -> void:
+	bonus = -1
+	if score.size() == 2 and absi(score[0] - score[1]) >= 2:
+		bonus = 0 if score[0] < score[1] else 1
 
 
 func snapshot() -> PackedInt32Array:

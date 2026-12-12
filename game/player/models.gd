@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Orbit := preload("res://game/art/orbit.gd")
 const PilotLeg := preload("res://game/player/pilot_leg.gd")
 const AvatarRig := preload("res://game/player/avatar_rig.gd")
 const AVATAR_SCENES := [
@@ -57,6 +58,13 @@ static func build(color_id: int, ears_enabled := false, headgear := -1, avatar :
 		var thigh := _pivot(hips, "Thigh" + suffix, Vector3(side * 0.128, -0.025, 0))
 		var knee := _pivot(thigh, "Knee", Vector3(0, PilotLeg.KNEE_OFFSET, 0))
 		_pivot(knee, "Boot", Vector3(0, -0.293, 0))
+	if normalize_avatar(avatar) == 0:
+		Orbit.mount(head, "Helmet", 0.19)
+		Orbit.mount(head, "Blink", 0.96).position.y = 0.17
+		Orbit.mount(torso, "Patch", 0.22)
+	else:
+		Orbit.mount(head, "Dimples", 0.30)
+		Orbit.mount(torso, "Scarf", 0.29)
 	var driver := AvatarRig.new()
 	if driver.configure(model, AVATAR_SCENES[normalize_avatar(avatar)], suit):
 		model.add_child(driver)

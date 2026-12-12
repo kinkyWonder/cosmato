@@ -28,8 +28,8 @@ func _ready() -> void:
 	hide()
 
 
-func configure(map_id: String) -> void:
-	rules = Rules.new(map_id) if Rules.PADS.has(map_id) else null
+func configure(map_id: String, duel := false) -> void:
+	rules = Rules.new(map_id, duel) if Rules.PADS.has(map_id) else null
 	_accumulator = 0.0
 	_tick = 0
 	_seen = -1

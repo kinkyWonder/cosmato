@@ -24,6 +24,8 @@ func _run() -> void:
 	_expect(deck.is_touch == OS.get_cmdline_user_args().has("--touch-preview"), "selected desktop or touch mode")
 	deck.tabs[1].pressed.emit()
 	_expect(deck.gear_page.visible, "Gear tab opened through its own button")
+	deck.locker_button.pressed.emit()
+	_expect(deck.locker.visible and deck.slot_rows[0].visible, "Locker opens on pilot appearance")
 	for avatar in range(Models.AVATAR_COUNT):
 		deck.avatar_buttons[avatar].pressed.emit()
 		for color in range(Models.COLORS.size()):

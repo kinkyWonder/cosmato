@@ -10,6 +10,8 @@ const Limbs := preload("res://game/player/pilot_limbs.gd")
 
 var item: Node3D
 var kind := Catalog.Kind.NONE
+var optic := -1
+var eye_cup: MeshInstance3D
 var sleeves: Array[MeshInstance3D] = []
 var forearms: Array[MeshInstance3D] = []
 var hands: Array[MeshInstance3D] = []
@@ -29,21 +31,27 @@ func build(color_id: int, avatar := 0) -> void:
 
 
 func present(next_kind: int, pose: Transform3D, hand: int, two_hands: bool, visible_item: bool, phase: int, age: float, kick: float,
-		magazine := Catalog.MAG_LOADED | Catalog.MAG_HAD, shot_age := 999.0) -> void:
-	if next_kind != kind:
+		magazine := Catalog.MAG_LOADED | Catalog.MAG_HAD, shot_age := 999.0, next_optic := -1) -> void:
+	if next_kind != kind or next_optic != optic:
 		if item:
 			remove_child(item)
 			item.queue_free()
 		kind = next_kind
-		item = Catalog.build(kind)
+		optic = next_optic
+		item = Catalog.build(kind, optic)
 		add_child(item)
-		_hide_shadows(item)
+		eye_cup = null
 		optic_stock.clear()
-		if Catalog.has_scope(kind):
-			for part in ["Stock", "ButtPad"]:
+		if kind == Catalog.Kind.RIFLE:
+			# Only the presentation rig swaps the near-intersecting geometry.
+			# The original clip still advances on hidden bones for a smooth exit.
+			eye_cup = Catalog.Orbit.mount(item, "EyeCup", 0.26)
+			eye_cup.hide()
+			for part in ["Stock", "ButtPad", "Bolt", "SafetyLever", "Trigger"]:
 				var mesh := item.get_node_or_null(part) as Node3D
 				if mesh:
 					optic_stock.append(mesh)
+		_hide_shadows(item)
 	visible = visible_item and kind != Catalog.Kind.NONE and hand >= 0
 	if not visible:
 		return
@@ -83,6 +91,8 @@ func set_optic_stock_visible(show_stock: bool) -> void:
 	# still draws them; never let the near-clipped viewmodel cover the scene.
 	for part in optic_stock:
 		part.visible = show_stock
+	if eye_cup:
+		eye_cup.visible = not show_stock
 
 
 func _build_charge_grip(side: int, glove_color: Color) -> Node3D:

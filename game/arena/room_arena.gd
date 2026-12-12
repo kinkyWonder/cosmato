@@ -409,7 +409,7 @@ func _change_held(peer_id: int, held: bool) -> void:
 func charge_release_pose(pilot: Player) -> Dictionary:
 	var yaw := pilot.look_yaw if pilot.is_multiplayer_authority() else pilot.net_yaw
 	var pitch := pilot.look_pitch if pilot.is_multiplayer_authority() else pilot.net_pitch
-	var eye := pilot.arena_position() + Vector3.UP * pilot.inventory_eye_height()
+	var eye := pilot.shot_eye()
 	var view := Transform3D(Basis.from_euler(Vector3(clampf(pitch, -Player.MAX_PITCH, Player.MAX_PITCH), yaw, 0.0)), eye)
 	var hand_pose := ItemMotion.carry(Catalog.Kind.DYNAMITE, Catalog.Phase.THROW_LIT,
 		Catalog.THROW_LIT_TIME, pilot.firing_hand(), 0.0)
@@ -445,12 +445,13 @@ func has_visible_charge(peer_id: int) -> bool:
 	return false
 
 
-func release_charge(peer_id: int, release: Dictionary, lit_for: float, thrown: bool, impulse_only := false) -> bool:
+func release_charge(peer_id: int, release: Dictionary, lit_for: float, thrown: bool, impulse_only := false, effect := 0) -> bool:
 	if release.is_empty() or has_active_charge(peer_id):
 		return false
 	var launched: bool = thrown and release.clear
+	effect = Charge.Effect.PULSE if impulse_only else clampi(effect, 0, Charge.Effect.LIFT)
 	var charge := charge_spawner.spawn({"id": next_charge, "owner": peer_id, "pose": release.pose,
-		"motion": release.motion if launched else Vector3.ZERO, "impulse_only": impulse_only,
+		"motion": release.motion if launched else Vector3.ZERO, "impulse_only": impulse_only, "effect": effect,
 		"remaining": maxf(0.01, Charge.FUSE_SECONDS - lit_for)}) as Charge
 	if charge:
 		next_charge += 1
@@ -464,6 +465,7 @@ func _make_charge(data: Dictionary) -> Node:
 	charge.name = "Charge%d" % data.id
 	charge.owner_id = data.owner
 	charge.impulse_only = bool(data.get("impulse_only", false))
+	charge.effect = clampi(int(data.get("effect", 0)), 0, Charge.Effect.LIFT) as Charge.Effect
 	charge.transform = data.pose
 	charge.remaining = data.remaining
 	charge.net_transform = charge.transform
@@ -484,6 +486,45 @@ func throw_feedback(peer_id: int) -> void:
 		pilot.throw_recoil = 1.0
 
 
+# Two original mobility toys. The host resolves visible, unprotected pilots
+# once; neither path enters the damage, scoring or scenery-destruction code.
+func _emit_orb(point: Vector3, effect: int) -> void:
+	if not multiplayer.is_server() or effect not in [Charge.Effect.VORTEX, Charge.Effect.LIFT]:
+		return
+	var radius := 5.2 if effect == Charge.Effect.VORTEX else 3.9
+	show_orb.rpc(point, effect, radius)
+	var space := get_world_3d().direct_space_state
+	for pilot: Player in players.get_children():
+		var peer := pilot.get_multiplayer_authority()
+		if pilot.is_queued_for_deletion() or pilot.critical or pilot.posture != Player.Posture.UPRIGHT \
+				or pilot.shoulder_carrying or pilot.shoulder_carried or spawn_protected(peer, pilot.arena_life):
+			continue
+		var offset := pilot.arena_position() + Vector3.UP * 0.72 - point
+		var dist := offset.length()
+		if dist > radius or not space.intersect_ray(PhysicsRayQueryParameters3D.create(
+				point + Vector3.UP * 0.06, point + offset, 1)).is_empty():
+			continue
+		var power := 1.0 - smoothstep(0.55 * radius, radius, dist)
+		var flat := Vector3(offset.x, 0, offset.z)
+		var motion := flat.normalized() * 1.35 + Vector3.UP * 8.15
+		if effect == Charge.Effect.VORTEX:
+			motion = -flat.normalized() * minf(8.9, sqrt(flat.length() * 24.0))
+		move_orb.rpc(peer, pilot.arena_life, motion * power)
+
+
+@rpc("authority", "call_local", "reliable")
+func move_orb(peer: int, life: int, motion: Vector3) -> void:
+	var pilot := _pilot(peer)
+	if pilot and pilot.arena_life == life and pilot.is_multiplayer_authority():
+		pilot.apply_orb(motion)
+
+
+@rpc("authority", "call_local", "reliable")
+func show_orb(point: Vector3, effect: int, radius: float) -> void:
+	Effects.orbit(effects, point, Charge.TINT[effect], radius, effect == Charge.Effect.VORTEX)
+	RoomSound.play("pulse_ready", point, -1.5)
+
+
 func _detonate(body: RigidBody3D) -> void:
 	var charge := body as Charge
 	var owner_id := charge.owner_id
@@ -493,6 +534,10 @@ func _detonate(body: RigidBody3D) -> void:
 	var point := charge.global_position
 	var origin := point + Vector3.UP * 0.07
 	var space := get_world_3d().direct_space_state
+	if charge.effect >= Charge.Effect.VORTEX:
+		_emit_orb(point, charge.effect)
+		charge.queue_free()
+		return
 	var burst_seed := rng.randi()
 	var radius := Wave.charge_radius(charge.impulse_only)
 	var flecks := PackedVector3Array()
@@ -501,7 +546,7 @@ func _detonate(body: RigidBody3D) -> void:
 	play_blast.rpc(point, charge.impulse_only, flecks)
 	# All players and all traces see the cover as it stood at detonation.
 	var cover_before: PackedVector3Array = room.active_cover_layout()
-	var rectangular := not room.has_meta("frigate_map")
+	var rectangular := not room.has_meta("authored_map")
 	var cover_changes: Array[Vector2i] = []
 	if not charge.impulse_only:
 		cover_changes = room.cover_blast_changes(space, origin)
@@ -729,7 +774,7 @@ func _blast_losses(book: Damage, mask: int, parts: Array[Dictionary]) -> Array[D
 
 @rpc("authority", "call_local", "reliable")
 func play_blast(point: Vector3, impulse_only := false, flecks := PackedVector3Array()) -> void:
-	Effects.explosion(effects, point, Wave.charge_radius(impulse_only), not room.has_meta("frigate_map"))
+	Effects.explosion(effects, point, Wave.charge_radius(impulse_only), not room.has_meta("authored_map"))
 	if impulse_only:
 		RoomSound.play("explosion", point, -4.5)
 	else:

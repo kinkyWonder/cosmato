@@ -69,7 +69,7 @@ func run() -> void:
 		ui.touch_settings_changed.emit(4.3, 1.2, 0.5)
 		ui.touch_layout_changed.emit(LAYOUT.duplicate(true))
 		game._set_body_expanded(true)
-		var alternate_map := "fregat_fab" if Maps.has_map("fregat_fab") else Maps.DEFAULT
+		var alternate_map := "rift"
 		game._store_host_defaults(alternate_map, 4, true, {"infinite_grenades": true, "mobile_fire": true, "regrow_limbs": true})
 		ui.camera_shake_changed.emit(0.72)
 		expect(game.camera_shake_dirty and game.settings_dirty, "camera shake still in debounce")
@@ -87,7 +87,7 @@ func run() -> void:
 		expect(is_equal_approx(game.mobile.look, 4.3) and is_equal_approx(game.mobile.button_scale, 1.2)
 			and is_equal_approx(game.mobile.opacity, 0.5), "saved touch settings")
 		expect(game.mobile.theme == "ember" and game.mobile.layout == LAYOUT, "saved touch theme and layout")
-		var alternate_map := "fregat_fab" if Maps.has_map("fregat_fab") else Maps.DEFAULT
+		var alternate_map := "rift"
 		expect(ui._selected_host_map() == alternate_map and ui.host_capacity.get_selected_id() == 4
 			and ui.host_unlimited.button_pressed, "saved room creation choices")
 		var rules: Dictionary = ui.selected_host_rules()

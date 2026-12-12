@@ -48,6 +48,7 @@ func _ready() -> void:
 	_build_lights()
 	_build_hangar()
 	_build_crate()
+	Models.Orbit.finish(_art)
 	add_child(_camera)
 	_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	_camera.keep_aspect = Camera3D.KEEP_HEIGHT
@@ -164,19 +165,19 @@ func _build_lights() -> void:
 	var key := DirectionalLight3D.new()
 	key.rotation_degrees = Vector3(-48.0, -116.0, -12.0)
 	key.light_color = Color("#ffe6d4")
-	key.light_energy = 1.06
+	key.light_energy = 0.55
 	key.shadow_enabled = true
 	# Tight shadow coverage: the miniature scene does not need the default
 	# outdoor range, which wastes precision and makes the silhouette jagged.
 	key.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	key.directional_shadow_max_distance = 15.0
 	key.shadow_normal_bias = 0.62
-	key.shadow_opacity = 0.78
+	key.shadow_opacity = 0.54
 	key.add_to_group("cosmato_quality_shadow")
 	add_child(key)
-	_point(Vector3(1.8, 2.1, -0.9), Color("#d5def9"), 1.02, 5.0)
-	_point(Vector3(-2.2, 1.2, 0.9), Color("#fd9b57"), 0.76, 4.3)
-	_point(Vector3(0.7, 2.8, 1.9), Color("#8ab6ff"), 0.82, 5.2)
+	_point(Vector3(1.8, 2.1, -0.9), Color("#d5def9"), 0.45, 5.0)
+	_point(Vector3(-2.2, 1.2, 0.9), Color("#fd9b57"), 0.45, 4.3)
+	_point(Vector3(0.7, 2.8, 1.9), Color("#8ab6ff"), 0.48, 5.2)
 
 
 func _point(at: Vector3, color: Color, strength: float, radius: float) -> void:

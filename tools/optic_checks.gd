@@ -148,6 +148,7 @@ func run() -> void:
 
 	var bolt := player.held_view.item.get_node("Bolt") as Node3D
 	var bolt_rest := bolt.transform
+	expect(not bolt.visible and player.held_view.eye_cup.is_visible_in_tree(), "local scope shows sealed near shell instead of naked bolt")
 	player.pistol_kick(Catalog.shot_kick(Catalog.Kind.RIFLE), Catalog.Kind.RIFLE)
 	await frames(roundi(Catalog.RIFLE_INTERVAL * 0.47 * 60))
 	expect(not bolt.transform.is_equal_approx(bolt_rest), "actual rifle shot presents the authored bolt cycle")
@@ -176,6 +177,20 @@ func run() -> void:
 	await frames(20)
 	expect(not glass.visible and feed.render_target_update_mode == SubViewport.UPDATE_DISABLED,
 		"release/untoggle disables the extra render and hides the lens")
+	await frames(12)
+	expect(bolt.visible and not player.held_view.eye_cup.visible, "return to full animated body on release")
+	if touch:
+		tap_aim(touch)
+	else:
+		mouse_aim(true)
+	await frames(32)
+	expect(glass.visible and not bolt.visible and player.held_view.eye_cup.visible, "repeated ADS restores the complete shroud")
+	if touch:
+		tap_aim(touch)
+		Controls.release_touch()
+	else:
+		mouse_aim(false)
+	await frames(30)
 	player.set_base_fov(53)
 	expect(is_equal_approx(player.camera.fov, 53), "settings continue to set the outside world FOV")
 	if failures == 0:

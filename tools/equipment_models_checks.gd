@@ -27,9 +27,12 @@ func run() -> void:
 			"the authored model and a stable slide pivot are in the catalog")
 		var art := item.get_node_or_null(expected) as MeshInstance3D
 		if art:
-			var surface := art.get_active_material(0) as BaseMaterial3D
-			expect(surface != null and surface.albedo_texture != null and surface.normal_texture != null,
-				"both the embedded albedo and normal detail survive import")
+			var embedded := art.mesh.surface_get_material(0) as BaseMaterial3D
+			var surface := art.get_active_material(0) as ShaderMaterial
+			expect(embedded != null and embedded.albedo_texture != null and embedded.normal_texture != null
+				and surface != null and surface.get_shader_parameter("grain") == embedded.albedo_texture
+				and surface.get_shader_parameter("relief_map") == embedded.normal_texture,
+				"both embedded maps are sampled by the soft shader")
 		var magazine := item.get_node_or_null("Magazine")
 		var loose := item.get_node_or_null("LooseMagazine")
 		expect(magazine != null and magazine.has_node("MagBody") and loose != null

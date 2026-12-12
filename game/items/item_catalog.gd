@@ -38,7 +38,28 @@ const COLLIMATOR_APERTURE := Vector2(0.046, 0.033)
 const COMPACT_SCALE := Vector3(0.94, 0.90, 0.72)
 const PRIMARY := [Kind.AUTOMATIC, Kind.RIFLE, Kind.HELIX]
 const SECONDARY := [Kind.PISTOL, Kind.COMPACT, Kind.WISP]
-const DEFAULT_LOADOUT := {"primary": Kind.AUTOMATIC, "secondary": Kind.PISTOL, "impulse_only": false}
+const DEFAULT_DOTS := 1 << Kind.AUTOMATIC
+const DOT_BITS := (1 << Kind.AUTOMATIC) | (1 << Kind.RIFLE) | (1 << Kind.PISTOL) | (1 << Kind.COMPACT) | (1 << Kind.HELIX) | (1 << Kind.WISP)
+const DEFAULT_LOADOUT := {"primary": Kind.AUTOMATIC, "secondary": Kind.PISTOL, "impulse_only": false,
+	"charge": 0, "optics": DEFAULT_DOTS}
+const NAMES := {
+	Kind.AUTOMATIC: "Аэро", Kind.RIFLE: "Селар", Kind.HELIX: "Кайро",
+	Kind.PISTOL: "Люма", Kind.COMPACT: "Вейла", Kind.WISP: "Нова",
+}
+const SERIES := {
+	Kind.AUTOMATIC: "ОР-01", Kind.RIFLE: "ОР-02", Kind.HELIX: "ОР-03",
+	Kind.PISTOL: "ОР-04", Kind.COMPACT: "ОР-05", Kind.WISP: "ОР-06",
+}
+const ART := {
+	Kind.AUTOMATIC: "Comet", Kind.RIFLE: "Orion", Kind.HELIX: "Halo",
+	Kind.PISTOL: "Pico", Kind.COMPACT: "Vega", Kind.WISP: "Lyra",
+}
+const ROLES := {
+	Kind.AUTOMATIC: "Универсальная серия", Kind.RIFLE: "Дальний обзор", Kind.HELIX: "Импульсная серия",
+	Kind.PISTOL: "Быстрый ответ", Kind.COMPACT: "Плотная серия", Kind.WISP: "Одиночный импульс",
+}
+const DOT_DELAY := 0.045
+const Orbit := preload("res://game/art/orbit.gd")
 const THROW_WINDUP_TIME := 0.20
 const THROW_LIT_TIME := 0.35
 const THROW_RECOVER_TIME := 0.38
@@ -65,10 +86,15 @@ static func normalize_loadout(value: Variant) -> Dictionary:
 	var primary: Variant = source.get("primary", Kind.AUTOMATIC)
 	var secondary: Variant = source.get("secondary", Kind.PISTOL)
 	var impulse: Variant = source.get("impulse_only", false)
+	var effect: Variant = source.get("charge", int(impulse is bool and impulse))
+	var charge: int = effect if effect is int and effect >= 0 and effect < Charge.Effect.size() else 0
+	var optics: Variant = source.get("optics", DEFAULT_DOTS)
 	return {
 		"primary": primary if primary is int and primary in PRIMARY else Kind.AUTOMATIC,
 		"secondary": secondary if secondary is int and secondary in SECONDARY else Kind.PISTOL,
-		"impulse_only": impulse is bool and impulse,
+		"impulse_only": charge == Charge.Effect.PULSE,
+		"charge": charge,
+		"optics": optics if optics is int and optics >= 0 and (optics & DOT_BITS) == optics else DEFAULT_DOTS,
 	}
 
 
@@ -99,8 +125,16 @@ static func has_long_grip(kind: int) -> bool:
 	return is_automatic(kind) or kind == Kind.RIFLE
 
 
-static func has_scope(kind: int) -> bool:
-	return kind == Kind.RIFLE
+static func uses_dot(kind: int, optic := -1) -> bool:
+	return is_firearm(kind) and ((kind == Kind.AUTOMATIC) if optic < 0 else optic == 1)
+
+
+static func optic_for(preset: Dictionary, kind: int) -> int:
+	return int(is_firearm(kind) and (int(preset.get("optics", DEFAULT_DOTS)) & (1 << kind)) != 0)
+
+
+static func has_scope(kind: int, optic := -1) -> bool:
+	return kind == Kind.RIFLE and not uses_dot(kind, optic)
 
 
 static func muzzle(kind: int) -> Vector3:
@@ -134,7 +168,11 @@ static func fire_interval(kind: int) -> float:
 	return FIRE_INTERVAL
 
 
-static func aim_seconds(kind: int) -> float:
+static func aim_seconds(kind: int, optic := -1) -> float:
+	return _base_seconds(kind) + (DOT_DELAY if uses_dot(kind, optic) else 0.0)
+
+
+static func _base_seconds(kind: int) -> float:
 	match kind:
 		Kind.HELIX: return 0.20
 		Kind.WISP: return 0.11
@@ -170,13 +208,25 @@ static func shot_kick(kind: int) -> float:
 	return 0.0
 
 
-static func muzzle_grip(kind: int, aimed: bool, side: float) -> Vector3:
+static func dot_at(kind: int) -> Vector3:
+	match kind:
+		Kind.RIFLE: return Vector3(0, 0.097, 0.022)
+		Kind.PISTOL: return Vector3(0, 0.108, -0.07)
+		Kind.HELIX: return Vector3(0, 0.114, -0.109)
+		Kind.COMPACT: return Vector3(0, 0.099, -0.078)
+		Kind.WISP: return Vector3(0, 0.096, -0.072)
+	return COLLIMATOR_GLASS
+
+
+static func muzzle_grip(kind: int, aimed: bool, side: float, optic := -1) -> Vector3:
 	if aimed:
+		if uses_dot(kind, optic):
+			return Vector3(0, 0, -0.258) - dot_at(kind)
 		match kind:
 			Kind.HELIX: return Vector3(0, -0.095, -0.29)
 			Kind.WISP: return Vector3(0, -0.077, -0.27)
 			Kind.RIFLE: return RIFLE_SIGHT_GRIP
-			Kind.AUTOMATIC: return Vector3(0, 0, -0.240) - COLLIMATOR_GLASS
+			Kind.AUTOMATIC: return Vector3(0, -REAR.y, -0.31)
 			Kind.PISTOL: return Vector3(0, -REAR.y, -0.275)
 		return Vector3(0, -REAR.y, -SIGHT_DEPTH)
 	var position := HIP
@@ -184,7 +234,26 @@ static func muzzle_grip(kind: int, aimed: bool, side: float) -> Vector3:
 	return position
 
 
-static func build(kind: int) -> Node3D:
+static func build(kind: int, optic := -1) -> Node3D:
+	var item := _build_base(kind)
+	if not is_firearm(kind):
+		return item
+	Orbit.finish(item, true)
+	var trim := Orbit.mount(item, ART[kind], 0.22)
+	if kind == Kind.PISTOL and item.has_node("Slide"):
+		var parent := item.get_node("Slide") as Node3D
+		item.remove_child(trim)
+		parent.add_child(trim)
+		trim.transform = parent.transform.affine_inverse()
+	if uses_dot(kind, optic):
+		var scope := item.get_node_or_null("Scope") as Node3D
+		if scope:
+			scope.hide()
+		_add_collimator(item, kind)
+	return item
+
+
+static func _build_base(kind: int) -> Node3D:
 	if kind == Kind.MEDKIT:
 		return _build_medkit()
 	if kind == Kind.DYNAMITE:
@@ -200,8 +269,6 @@ static func build(kind: int) -> Node3D:
 	if cosmetic != null:
 		return cosmetic
 	var fallback := _build_automatic() if has_long_grip(kind) else _build_pistol()
-	if kind == Kind.AUTOMATIC:
-		_add_collimator(fallback)
 	if kind == Kind.COMPACT:
 		_fit_compact(fallback)
 	elif kind == Kind.RIFLE:
@@ -269,8 +336,6 @@ static func _build_equipment_art(kind: int) -> Node3D:
 		item.free()
 		return null
 	_hide_display_round(magazine)
-	if kind == Kind.AUTOMATIC:
-		_add_collimator(item)
 	if kind == Kind.COMPACT:
 		_fit_compact(item)
 	var loose := magazine.duplicate() as Node3D
@@ -282,12 +347,12 @@ static func _build_equipment_art(kind: int) -> Node3D:
 	return item
 
 
-static func _add_collimator(item: Node3D) -> void:
+static func _add_collimator(item: Node3D, kind: int) -> void:
 	var unit := Node3D.new()
 	unit.name = "Collimator"
-	unit.position = COLLIMATOR_GLASS
+	unit.position = dot_at(kind)
 	item.add_child(unit)
-	var shell := Color("#202f37")
+	var shell := Color("#2a394f")
 	var half := COLLIMATOR_APERTURE * 0.5
 	Models.box(unit, Vector3(0.060, 0.015, 0.066), Vector3(0, -half.y - 0.009, -0.007), shell)
 	Models.box(unit, Vector3(0.061, 0.006, 0.040), Vector3(0, half.y + 0.004, -0.004), shell)
@@ -422,6 +487,8 @@ static func build_magazine(kind := Kind.PISTOL) -> Node3D:
 			if kind == Kind.COMPACT:
 				magazine.scale = COMPACT_SCALE
 			_hide_display_round(magazine)
+			if DisplayServer.get_name() != "headless":
+				Orbit.finish(magazine, true)
 			return magazine
 		item.free()
 	return _build_basic_magazine()

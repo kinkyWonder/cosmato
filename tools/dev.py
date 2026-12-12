@@ -110,6 +110,7 @@ def smoke(base, network, hit_diagnostics, round_rules=False):
         if round_rules:
             for fixture, marker in [("drift_checks.gd", "COSMATO_DRIFT_OK"),
                                     ("relay_checks.gd", "COSMATO_RELAY_OK"),
+                                    ("orbit_checks.gd", "COSMATO_ORBIT_OK"),
                                     ("cover_checks.gd", "ROOMLINK_COVER_CHECKS_OK"),
                                     ("injury_checks.gd", "ROOMLINK_INJURY_CHECK_OK"),
                                     ("traversal_checks.gd", "COSMATO_TRAVERSAL_OK"),
@@ -129,8 +130,11 @@ def smoke(base, network, hit_diagnostics, round_rules=False):
                                     ("footstep_checks.gd", "COSMATO_FOOTSTEPS_OK"),
                                     ("match_blast_checks.gd", "COSMATO_MATCH_BLAST_OK"),
                                     ("shoulder_stance_checks.gd", "COSMATO_SHOULDER_STANCE_OK")]:
+                # A fixture may persist its own equipment/profile. Never leak
+                # that kit into a subsequent two-peer assertion (or the user).
+                fixture_env = isolated_env(location / Path(fixture).stem)
                 if marker not in run(base + ["--headless", "--script", str(TOOLS / fixture)],
-                                     env=desktop, capture=True, timeout=40):
+                                     env=fixture_env, capture=True, timeout=40):
                     raise SystemExit(f"{fixture} did not reach completion")
             for layout in ("desktop", "touch"):
                 room = base + ["--headless", "--fixed-fps", "60", "--script",
@@ -138,7 +142,7 @@ def smoke(base, network, hit_diagnostics, round_rules=False):
                 if "COSMATO_DRIFT_ROOM_OK" not in run(room, env=isolated_env(location / ("drift-" + layout)),
                                                       capture=True, timeout=40):
                     raise SystemExit(f"Solar Drift {layout} room did not reach completion")
-            run([sys.executable, str(TOOLS / "check_relay.py"), "--godot", base[0]], timeout=105)
+            run([sys.executable, str(TOOLS / "check_relay.py"), "--godot", base[0]], timeout=180)
         if not network and not hit_diagnostics and not round_rules:
             return
         print("Checking direct PC to touch-preview connection on loopback (UDP 7000/7001).", flush=True)

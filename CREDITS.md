@@ -30,3 +30,8 @@
 ## Solar Drift · оригинальные ресурсы
 
 Модели Helix и Wisp, кристаллы, цветы, текстуры палубы и камня в `assets/drift/` созданы для Cosmato. Исходник: `tools/maps/forge_drift.py`. Повторный экспорт в чистом сеансе Blender 4.3: `blender --background --factory-startup --python tools/maps/forge_drift.py` (перезаписывает эти шесть ресурсов). Авторские синтетические эффекты `helix`, `wisp`, их дальние варианты и `pulse_ready` воспроизводятся командой `python tools/drift_sounds.py`. Новые карты строятся в движке из `game/maps/drift/`.
+
+
+## Новая геометрия
+
+Общая библиотека `assets/orbit/orbit.glb` создана процедурно для Cosmato в Blender. Для воспроизведения запусти `blender --background --factory-startup --python tools/build_orbit.py` из корня проекта и заново импортируй проект в Godot. Существующие модели сохранены как основа анимаций, скелета и точек крепления. Новые меши и шейдеры не требуют внешних дополнений при запуске.
